@@ -1,0 +1,186 @@
+package workspace
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+const maxToolBytes = 64 << 10
+
+// Source is an owned, read-only capability over admitted bytes, with no host paths.
+// Concurrent reads are safe; no filesystem, command or network tool is exposed.
+type Source struct {
+	base, head map[string]File
+}
+
+// Entry describes captured context without disclosing its full content.
+type Entry struct {
+	Side  string `json:"side"`
+	Path  string `json:"path"`
+	Bytes int    `json:"bytes"`
+	Text  bool   `json:"text"`
+}
+
+// SourceLine retains original one-based positions, including CR bytes in CRLF.
+type SourceLine struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// ReadResult never silently drops excess source; Truncated indicates unread data.
+type ReadResult struct {
+	Lines     []SourceLine `json:"lines"`
+	Truncated bool         `json:"truncated"`
+}
+
+// NewSource clones a trusted admitted snapshot so callers cannot mutate tool input.
+func NewSource(snapshot Snapshot) *Source {
+	clone := func(files map[string]File) map[string]File {
+		out := make(map[string]File, len(files))
+		for name, file := range files {
+			file.Content = bytes.Clone(file.Content)
+			out[name] = file
+		}
+		return out
+	}
+	return &Source{base: clone(snapshot.BaseFiles), head: clone(snapshot.Files)}
+}
+
+// Manifest returns deterministic admitted file metadata, not live checkout paths.
+func (s *Source) Manifest() []Entry {
+	var entries []Entry
+	for _, side := range []string{"base", "head"} {
+		files, _ := s.files(side)
+		for name, file := range files {
+			entries = append(entries, Entry{side, name, len(file.Content), textSource(file.Content)})
+		}
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].Side != entries[j].Side {
+			return entries[i].Side < entries[j].Side
+		}
+		return entries[i].Path < entries[j].Path
+	})
+	return entries
+}
+
+// Read returns up to 200 numbered lines and 64 KiB of text from one admitted file.
+func (s *Source) Read(ctx context.Context, side, name string, start, count int) (ReadResult, error) {
+	if err := ctx.Err(); err != nil {
+		return ReadResult{}, err
+	}
+	if start < 1 || count < 1 || count > 200 {
+		return ReadResult{}, fmt.Errorf("start must be positive and count between 1 and 200")
+	}
+	files, err := s.files(side)
+	if err != nil {
+		return ReadResult{}, err
+	}
+	file, ok := files[name]
+	if !ok || !safePath(name) {
+		return ReadResult{}, fmt.Errorf("path is not admitted on this side")
+	}
+	if !textSource(file.Content) {
+		return ReadResult{}, fmt.Errorf("binary source is not readable as text")
+	}
+	lines := sourceLines(file.Content)
+	if start > len(lines)+1 {
+		return ReadResult{}, fmt.Errorf("start is beyond source")
+	}
+	result := ReadResult{Lines: []SourceLine{}}
+	used := 0
+	for i := start - 1; i < len(lines); i++ {
+		if err := ctx.Err(); err != nil {
+			return ReadResult{}, err
+		}
+		if len(result.Lines) == count || used+len(lines[i]) > maxToolBytes {
+			if len(result.Lines) == 0 {
+				return ReadResult{}, fmt.Errorf("source line exceeds tool byte limit")
+			}
+			result.Truncated = true
+			break
+		}
+		result.Lines = append(result.Lines, SourceLine{name, i + 1, lines[i]})
+		used += len(lines[i])
+	}
+	return result, nil
+}
+
+// Search performs literal, case-sensitive text search, with a path prefix filter.
+// It returns at most 50 complete matches/64 KiB and explicit truncation.
+func (s *Source) Search(ctx context.Context, side, query, prefix string) (ReadResult, error) {
+	if err := ctx.Err(); err != nil {
+		return ReadResult{}, err
+	}
+	if query == "" || len(query) > 1024 || strings.ContainsAny(query, "\n\r\x00") {
+		return ReadResult{}, fmt.Errorf("query must be a nonempty single-line literal of at most 1024 bytes")
+	}
+	if prefix != "" && !safePath(strings.TrimSuffix(prefix, "/")) {
+		return ReadResult{}, fmt.Errorf("invalid path prefix")
+	}
+	files, err := s.files(side)
+	if err != nil {
+		return ReadResult{}, err
+	}
+	names := make([]string, 0, len(files))
+	for name := range files {
+		if strings.HasPrefix(name, prefix) {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	result := ReadResult{Lines: []SourceLine{}}
+	used := 0
+	for _, name := range names {
+		if err := ctx.Err(); err != nil {
+			return ReadResult{}, err
+		}
+		file := files[name]
+		if !textSource(file.Content) {
+			continue
+		}
+		for i, line := range sourceLines(file.Content) {
+			if err := ctx.Err(); err != nil {
+				return ReadResult{}, err
+			}
+			if !strings.Contains(line, query) {
+				continue
+			}
+			if len(result.Lines) == 50 || used+len(line) > maxToolBytes {
+				result.Truncated = true
+				return result, nil
+			}
+			result.Lines = append(result.Lines, SourceLine{name, i + 1, line})
+			used += len(line)
+		}
+	}
+	return result, nil
+}
+
+// files only selects captured revisions; side is never interpreted as a path.
+func (s *Source) files(side string) (map[string]File, error) {
+	switch side {
+	case "base":
+		return s.base, nil
+	case "head":
+		return s.head, nil
+	default:
+		return nil, fmt.Errorf("side must be base or head")
+	}
+}
+
+// textSource prevents lossy UTF-8 conversion or binary injection into tool output.
+func textSource(content []byte) bool { return utf8.Valid(content) && !bytes.ContainsRune(content, 0) }
+
+// sourceLines treats a terminal LF as a separator, not an additional empty line.
+func sourceLines(content []byte) []string {
+	if len(content) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
+}

@@ -13,6 +13,10 @@ if [ "$#" -eq 2 ]; then
 fi
 "$binary" version
 "$binary" help > /dev/null
+"$binary" review --help > /dev/null 2>&1
+code=0
+"$binary" review > /dev/null 2>&1 || code=$?
+test "$code" -eq 2
 directory=$(mktemp -d "${TMPDIR:-/tmp}/diffuse-smoke.XXXXXX")
 trap 'rm -rf "$directory"' 0
 trap 'exit 130' INT
@@ -23,11 +27,21 @@ git init -q
 printf 'before\n' > example.txt
 git add example.txt
 git -c user.name='Diffuse smoke test' -c user.email=smoke@example.invalid commit -qm fixture
+base=$(git rev-parse HEAD)
+printf 'committed\n' > example.txt
+git add example.txt
+git -c user.name='Diffuse smoke test' -c user.email=smoke@example.invalid commit -qm feature
 printf 'staged\n' > example.txt
 git add example.txt
 printf 'after\n' > example.txt
 printf 'untracked\n' > extra.txt
 index=$(git hash-object --no-filters .git/index)
+"$binary" capture --committed --base "$base" > "$directory/committed.json"
+grep -q '"text": "committed"' "$directory/committed.json"
+if grep -q '"text": "after"' "$directory/committed.json"; then
+    echo 'Committed capture included dirty source.' >&2
+    exit 1
+fi
 "$binary" capture > "$directory/default.json"
 grep -q '"text": "after"' "$directory/default.json"
 if grep -q '"path": "extra.txt"' "$directory/default.json"; then

@@ -8,7 +8,9 @@ code. Include the revision, OS/architecture, command/deployment, affected bounda
 minimal reproduction and expected impact. Sanitize capture manifests and logs.
 
 V2 is pre-release development software, not ready for production or untrusted
-agent execution. There is no published v2 release/support matrix or bug bounty.
+external-agent process execution. The bounded API path exposes only captured
+read/search tools; it is not a production service. There is no published v2
+release/support matrix or bug bounty.
 Do not infer a response-time SLA from these reporting instructions.
 
 ## Implemented controls
@@ -22,6 +24,15 @@ Do not infer a response-time SLA from these reporting instructions.
   lazy fetches and replacement objects are not used for capture.
 - Reports must match the full captured identity and validated changed locations.
   Partial, failed and cancelled outcomes cannot be relabelled clean completion.
+- Shared backend preparation filters both source revisions with exact operator
+  overrides, strips withheld quotes, and prevents excluded-file coverage claims.
+  Private materialization uses captured copies and detects lifecycle tampering.
+- API investigations expose no shell, host-file or network tool. HTTP endpoints
+  are explicitly selected; redirects/proxies/retries/fallbacks are disabled.
+  Provider keys are header-only; requests, responses, tools and time are bounded.
+- Durable jobs use scoped idempotency, generation CAS and per-attempt lease tokens.
+  Superseded/cancelled/expired workers cannot accept new results. Migrations are
+  checksummed and explicit; connection errors omit credential-bearing driver text.
 - The image is non-root. Its runtime test uses read-only root, no network,
   dropped capabilities, no-new-privileges and disposable writable tmpfs.
 
@@ -41,18 +52,26 @@ changes, not every possible cross-file race. Source maps are mutable trusted Go
 data, not a signed transport. Evidence/coverage checks do not prove a claimed
 defect is real or that an agent understood every file.
 
-No agent, provider authentication, source-disclosure policy, remote API, database
-store, webhook/publication path, archive transport or multi-user authorization
+No external-agent process adapter, subscription login, remote service API,
+webhook/publication path, archive transport or multi-user authorization
 exists yet. No source is intentionally uploaded by the current capture command.
+The separate `review` command intentionally sends admitted source to the selected
+model endpoint. Its heuristics can miss secrets, and provider retention policy
+is not enforced by local validation. See [review](docs/review.md).
+Optional history stores source-bearing anchors/findings, not full trees or keys.
+Protect the PostgreSQL role and backups. Scopes are not access-control boundaries;
+leases are not exactly-once provider/publication guarantees. See [storage](docs/storage.md).
 
 ## Requirements before agent or network exposure
 
 Treat source, diffs, repository configuration, webhooks and agent output as
 untrusted. Do not execute repository-supplied code simply to inspect it.
 
-- Implement visible sensitive-source exclusions and scoped operator overrides
-  before provider calls. Source destinations must remain operator-controlled.
-- Isolate agent processes with verified OS/platform boundaries, explicit tools,
+- Use shared preparation's visible exclusions and scoped operator overrides
+  before provider calls. Its heuristics are not complete secret detection;
+  source destinations must remain operator-controlled. See
+  [preparation](docs/preparation.md) for the implemented rules and limitations.
+- Isolate external agent processes with verified OS/platform boundaries, explicit tools,
   budgets, cancellation, cleanup and safe configuration discovery. Tool
   allowlists and container YAML alone are not proof of containment.
 - Keep SCM/database/operator authority out of agent execution. Give provider

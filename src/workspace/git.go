@@ -70,7 +70,7 @@ func (g gitReader) revision(ref string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// tree reads base objects directly, avoiding smudge filters and checkout hooks.
+// tree reads committed objects directly, avoiding smudge filters and checkout hooks.
 func (g gitReader) tree(revision string, total *int) (map[string]File, error) {
 	listing, err := g.run(maxFileBytes, "ls-tree", "-r", "-z", revision)
 	if err != nil {
@@ -84,10 +84,10 @@ func (g gitReader) tree(revision string, total *int) (map[string]File, error) {
 		header, name, ok := strings.Cut(string(entry), "\t")
 		fields := strings.Fields(header)
 		if !ok || len(fields) != 3 || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") || !safePath(name) {
-			return nil, fmt.Errorf("unsupported base tree entry")
+			return nil, fmt.Errorf("unsupported committed tree entry")
 		}
 		if len(files) >= maxFiles {
-			return nil, fmt.Errorf("base exceeds %d files", maxFiles)
+			return nil, fmt.Errorf("committed tree exceeds %d files", maxFiles)
 		}
 		content, err := g.run(maxFileBytes, "cat-file", "blob", fields[2])
 		if err != nil {

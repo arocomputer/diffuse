@@ -8,12 +8,12 @@ or published. Proposed interfaces are labelled explicitly.
 
 | Area | Implemented now | Not implemented yet |
 | --- | --- | --- |
-| CLI | Help, version, temporary local `capture` diagnostic | Agent-backed `review`, history, status, resume, settings |
-| Change input | Bounded in-memory base/worktree capture, content identities, added-line anchors | Committed-only public review mode, durable agent workspace, disclosure policy |
-| Findings | Deterministic identity/location/evidence/coverage checks | Proof of defect validity, publication, continuity, semantic verification |
-| Agents | No provider calls | Execution adapter, authentication handling, isolation, budgets |
+| CLI | Capture/review, optional persisted show/status/cancel, text/JSON | Safe resume, history listing, settings |
+| Change input | Bounded capture, base discovery, identities, anchors, disclosure filtering and private base/head materialization | Durable artifact transport and external-process isolation |
+| Findings | Identity/location/evidence/coverage checks and exact-duplicate rejection | Proof of defect validity, publication, continuity, semantic deduplication/verification |
+| Agents | Bounded API loop, header credentials, captured read/search, cancellation and limits | External-agent/subscription adapters, process isolation, measured model choice |
 | Quality measurement | Deterministic behavior tests and local binary smoke test | Operator-run agent comparison and labelled review corpus |
-| Server/data | Optional development PostgreSQL image setup | API, queue, application schema, migrations, multi-user authorization |
+| Server/data | PostgreSQL jobs/history, CAS generations, fenced leases, validated completion, checksummed migrations | HTTP API, daemon, GitHub ingestion/publication, multi-user authorization |
 | Infrastructure | Go checks, local docs/pin checks, security tools, native container CI | Product releases, signing/provenance/SBOM distribution, production operations |
 
 ## Reference map
@@ -24,6 +24,9 @@ or published. Proposed interfaces are labelled explicitly.
 | [Testing](testing.md) | Offline tests, runtime checks, CI gates, evaluation boundaries |
 | [Capture](capture.md) | Current diagnostic command, identity, limits and sensitive-source caveats |
 | [Report contract](contracts.md) | Data model, validation, coverage and outcome semantics |
+| [Preparation](preparation.md) | Shared backend, disclosure rules, artifact ownership and limitations |
+| [Local review](review.md) | Supported API protocol, operator setup, tool boundaries and execution budgets |
+| [Durable jobs](storage.md) | PostgreSQL setup, migrations, history, lease/retry semantics and limits |
 | [Architecture](architecture.md) | Package responsibilities, dependencies and trust boundaries |
 | [Proposed CLI roadmap](cli.md) | Intended review interface; not current command help |
 | [Delivery plan](plan.md) | Milestones, acceptance criteria and deliberately deferred work |

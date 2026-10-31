@@ -10,12 +10,21 @@ vet, and `go test -race -count=1 ./...`. Keep tests beside the package they cove
 
 - `src/core`: exact change identity, evidence/locations, coverage and outcomes.
 - `src/workspace`: captured bytes, dirty edit identity, index preservation,
-  hostile paths/extensions, limits, cancellation and head-side diff locations.
-- `src/cli`: argument handling and refusing to pretend unsupported reviews ran.
+  committed-context isolation, base discovery/merge ambiguity, hostile
+  paths/extensions, limits, cancellation and head-side diff locations.
+- `src/workspace` preparation: both-revision exclusions, quote removal, overrides,
+  context identity, traversal rejection, artifact tampering and cleanup.
+- `src/engine`: real disposable Git input through capture/filter/materialization,
+  defensive ownership, excluded coverage, API orchestration and artifact cleanup.
+- `src/runner`: fake HTTP transport protocol tests, tool boundaries, credentials,
+  redirects, invalid/truncated results, budgets and cancellation, without sockets.
+- `src/cli`: explicit profile validation, terminal escaping and review exit codes.
 - `scripts`: broken documentation links and toolchain drift.
+- `src/store` unit tests: explicit connection policy and migration checksum pins,
+  without opening a database. Transaction/worker tests use the integration tag.
 
-Fixtures are synthetic temporary Git repositories without remotes. Tests must
-not read `.env`, call providers, fetch repositories, or connect to databases.
+Fixtures are synthetic temporary Git repositories without remotes. Unit tests
+must not read operator `.env`, call providers, fetch repositories, or connect to databases.
 Use focused regressions, not test-count targets or assertions that Git/Go work.
 
 ## Documentation and supply chain
@@ -51,14 +60,24 @@ CI validation on the exact revision before merging relevant changes.
 
 CI starts the optional PostgreSQL image with an isolated project/volume and
 checks `SELECT 1`, then removes only that job's disposable data. It validates
-image startup, not a schema, query or application store. There is no v2 database
-integration suite yet. Introduce one with the first schema/store and make
-missing test infrastructure fail explicitly instead of silently skipping it.
+image startup, not a schema, query or application store.
+
+`./x integration` separately creates a socket-only, owned PostgreSQL 17 cluster
+and runs real migration/store/worker tests under the race detector. It checks
+idempotency, concurrent claims/submissions, leases, expiry, supersession,
+cancellation and durable validated results. HTTP transport is fake, not a live
+provider. A built-CLI test uses a disposable loopback HTTP provider stub to verify
+migration, execution, history and no duplicate model request. Native PostgreSQL
+tools or a dedicated Docker target are required;
+missing infrastructure fails rather than skips. Both native CI architecture jobs
+run the same command. No operator DSN, `.env` or existing database is used. See
+[storage](storage.md).
 
 ## Review-quality evaluations
 
 There is no evaluation dataset or live scoring harness in the repository.
-Once an agent works, evaluate locally with operator-selected labelled changes;
+The API investigation is implemented but has not undergone live quality validation.
+Evaluate locally with operator-selected labelled changes;
 keep private source and expected answers outside the reviewer workspace and
 version control. Future provider runs must be explicit and operator-authorized,
 kept separate from offline CI. Record complete execution profiles and assess
@@ -68,7 +87,7 @@ available usage. A future `./x evals` is a proposal, not an available command.
 ## Local binary smoke test
 
 `./x smoke` builds the actual CLI and runs `scripts/smoke.sh` against disposable
-input, without Docker. It checks dirty versus staged bytes, explicit untracked
+input, without Docker. It checks committed versus dirty/staged bytes, explicit untracked
 inclusion, byte-for-byte index preservation, and a missing-base failure with no
 success JSON. The script uses a clean Git environment and private temporary
 files, cleans them up on exit, and does not read operator credentials or call

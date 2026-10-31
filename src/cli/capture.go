@@ -18,7 +18,8 @@ import (
 func capture(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("capture", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	base := flags.String("base", "HEAD", "explicit comparison revision; no fetch or merge-base inference")
+	base := flags.String("base", "", "comparison revision; defaults to HEAD, or a locally discovered branch in committed mode")
+	committed := flags.Bool("committed", false, "capture committed branch changes from their unique merge-base, ignoring dirty files")
 	untracked := flags.Bool("include-untracked", false, "include non-ignored untracked files")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -30,11 +31,15 @@ func capture(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse capture: unexpected positional argument")
 		return 2
 	}
+	if *committed && *untracked {
+		fmt.Fprintln(stderr, "diffuse capture: --committed cannot include untracked files")
+		return 2
+	}
 	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, time.Minute)
 	defer cancel()
-	snapshot, err := workspace.Capture(ctx, ".", workspace.Options{Base: *base, IncludeUntracked: *untracked})
+	snapshot, err := workspace.Capture(ctx, ".", workspace.Options{Base: *base, IncludeUntracked: *untracked, Committed: *committed})
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse capture:", err)
 		return 1

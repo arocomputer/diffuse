@@ -1,8 +1,11 @@
 # Working on Diffuse v2
 
 Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
-Implemented today: local source capture and deterministic report validation.
-There is no working review agent, server, schema, or SDK. Licensing is pending.
+Implemented today: capture, disclosure-filtered private preparation, bounded
+Chat Completions investigation, report validation and PostgreSQL-backed fenced
+jobs/history. Model quality is not evaluated; no HTTP service, GitHub integration,
+external-agent adapter or SDK exists yet.
+Licensing is pending.
 
 ## Start here
 
@@ -54,6 +57,7 @@ for the current capture/race tests. `./x help` lists commands.
 ./x smoke           # built CLI against disposable local Git input; no Docker
 ./x docs            # local Markdown file links and toolchain pin consistency
 ./x audit           # installed audit tools; advisory lookup uses the network
+./x integration     # disposable PostgreSQL 17; native binaries or Docker
 ./x container       # native image build and constrained capture test; Docker
 ```
 
@@ -62,7 +66,8 @@ unrelated code. Run check/build/smoke after code changes, docs after documentati
 changes, and container for packaging, dependencies, process or filesystem work.
 Report missing infrastructure; never claim an unexecuted or skipped check passed.
 See [testing](docs/testing.md) for the difference between unit, container,
-database-image and model-quality validation.
+database integration and model-quality validation. Run integration for store or
+durable-worker changes; unit checks intentionally exclude database tests.
 
 ## Security and test boundaries
 
@@ -75,7 +80,7 @@ database-image and model-quality validation.
 - Bind findings to the full captured identity, not HEAD alone. Fail unsupported
   or over-limit capture explicitly; do not silently manufacture complete coverage.
 - Capture is not a sandbox, a secret detector, or an atomic filesystem snapshot.
-  Keep these limitations visible; implement source-disclosure policy before agents.
+  Keep these limitations visible; use shared disclosure preparation before agents.
 - Keep provider credentials away from the control plane and SCM/database/operator
   credentials away from agent sessions. Never mount a Docker socket for an agent.
 - No entitlement gateway, mandatory relay, phone-home or silent provider fallback.
@@ -87,7 +92,7 @@ the same `./x` commands. Preserve the `v2-ci` aggregate check and fail closed wh
 required jobs fail, cancel or skip. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.
 
-There is no v2 application schema or integration suite yet. Add checksummed,
-append-only migrations and disposable database tests with the first real store;
-do not copy v1's frozen schema or add a no-op migration as scaffolding. Do not
+The store has checksummed, append-only migrations and disposable PostgreSQL tests.
+Never change an applied migration; append a new one. Do not copy v1's frozen
+schema or add no-op migrations as scaffolding. Do not
 publish releases before licensing, artifact identity and release policy are set.

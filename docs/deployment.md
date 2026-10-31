@@ -10,6 +10,9 @@ Install Go 1.27.3, Git, and a C compiler. Run `./x check`, `./x build`, and
 `./bin/diffuse help`. No provider key, database or `.env` is required.
 The `capture` command reads the current local repository, without an agent or
 network call. See [capture](capture.md) before sharing its JSON output.
+The separate `review` command needs an explicitly configured model endpoint;
+it may disclose admitted source. See [review](review.md). No external agent CLI
+or process sandbox is required for its captured-only read/search tools.
 
 ## Container
 
@@ -56,12 +59,13 @@ docker compose down
 
 The project `diffuse-v2-dev` owns its own `pgdata` volume. The default host
 binding is `127.0.0.1:5433`, not v1's `5432`. Do not override the project name
-or attach v1 volumes. No application connects to this database yet, and no
-migrations run. `pg_isready` checks availability, not application permissions or
+or attach v1 volumes. Optional review persistence can use this development database
+only through an explicit URL and `database migrate`; Compose does not run migrations.
+`pg_isready` checks availability, not application permissions or
 migration correctness. The volume persists after `down`; deleting it is a
 separate, explicit destructive action. Changing the env password does not
 change an already-initialized database role password.
 
-Tests must never inherit this `.env`. Add a separate disposable database test
-path with the first store; do not call this development database an integration
-suite. Backups, recovery, upgrades and production deployment remain unimplemented.
+Tests must never inherit this `.env`. `./x integration` creates a separate owned
+cluster; the development database is not a test target. See [storage](storage.md).
+Backups, recovery, upgrades and production deployment remain unimplemented.
