@@ -1,4 +1,4 @@
-# Development database ONLY. There is no running v2 server or schema yet.
+# Development database ONLY. Schema migration is explicit; no HTTP service runs here.
 # This project and volume are intentionally separate from the v1 stack.
 name: diffuse-v2-dev
 services:

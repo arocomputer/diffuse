@@ -10,9 +10,10 @@
 - Docker Engine with BuildKit and Compose for container/database-image checks.
   Docker is not required for the native CLI or offline test suite.
 
-There are no third-party application Go modules or `go.sum` yet. Do not invent
-an empty lock file. No provider credentials, `.env`, database or model calls are
-needed for native development. See [configuration](configuration.md).
+`pgx` and its transitive modules are pinned in `go.mod`/`go.sum` for optional
+PostgreSQL persistence. No provider credentials, `.env`, database or model calls
+are needed for native unit development. Integration uses its own disposable
+PostgreSQL 17 cluster. See [configuration](configuration.md).
 
 ## Checkout and commands
 
@@ -25,6 +26,7 @@ See [contributing](../CONTRIBUTING.md) for the branch and PR workflow.
 | `./x docs` | Inline Markdown local-file links and shared Go version pins, with no URL fetching |
 | `./x lint` | Go formatting check, module tidy diff and vet |
 | `./x test -run TestDirtyEditsChangeIdentityWithoutChangingHead` | Race-enabled tests; arguments forwarded after `./...` |
+| `./x integration` | Real disposable PostgreSQL 17 store/worker tests; native binaries or Docker, no provider calls |
 | `./x fmt --check` | Check formatting without writes |
 | `./x fmt` | Rewrite Go formatting under `src/` and `scripts/` |
 | `./x build` | Build `bin/diffuse` from `src/cli`, without installing globally |
@@ -67,8 +69,8 @@ on a scanner as permission to commit credentials.
 
 Use the standard Go module workflow. Review direct/transitive changes and
 checksums, run `go mod tidy`, then check/build/audit/container. On the first
-module dependency, include `go.sum` in the Docker context and copy/download
-dependencies in a separate network-enabled builder step. Compilation/tests
+module dependency update, retain `go.sum` in the Docker context and download
+dependencies in the separate network-enabled builder step. Compilation/tests
 should remain network-disabled. Never put credentials in build args or layers.
 
 For a Go update, change `go.mod`, `.go-version`, and the builder image tag/digest

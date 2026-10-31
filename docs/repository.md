@@ -48,8 +48,9 @@ CI uses pinned Ubuntu 24.04 runner labels and full-commit Action references.
 Workflows hold read-only permissions by default and do not persist checkout
 credentials. Tests use no provider secrets or operator repositories.
 
-See [testing](testing.md) for exact scope: PostgreSQL image startup is not an
-application integration suite, and synthetic examples are not model-quality CI.
+See [testing](testing.md) for exact scope: the image-startup check is distinct
+from the real disposable PostgreSQL integration suite in the native jobs.
+Neither synthetic examples nor fake provider replies are model-quality CI.
 
 ## Dependency maintenance
 

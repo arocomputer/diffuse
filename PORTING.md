@@ -75,9 +75,9 @@ and external integrations remain compatible without verification.
 - Replace PyInstaller and the three vendor-specific runtime images. Do not
   bundle every agent into the server image.
 - Use plain PostgreSQL 17 for development, not pgvector retained solely for a
-  legacy migration. There is no v2 schema or queue decision implemented yet.
+  legacy migration. V2 now uses original PostgreSQL jobs/scopes and fenced leases.
 - Keep migration integrity and disposable integration databases when stores
-  arrive; do not copy 23 historical migrations or add a no-op baseline now.
+  evolve; do not copy 23 historical migrations or add a no-op baseline.
 - Do not copy the mandatory relay, ten-service topology, static-binary claim,
   old registry names, automated PR-writing workflow or release pipeline.
 - Preserve v1 brand assets in `assets/` as reference; import them only when
@@ -99,3 +99,20 @@ and external integrations remain compatible without verification.
    retrieval, richer policy and independent verification based on evidence.
 
 The foundation does not mark any of these ports complete.
+
+## API investigation provenance
+
+The v2 API loop is an original implementation of the public Chat Completions
+protocol, not a translation of v1's licensed process adapters. V1 failure categories
+in this map informed checks for cancellation, bounded consumption, malformed
+results and full result/input binding. Intentional differences: no forced vendor
+pair, separate verifier, external process, shell, repository-configured tools or
+live-checkout access. The first tool baseline is captured read/literal search.
+Offline fake-transport tests do not constitute a live differential comparison,
+subscription compatibility test or model-quality evaluation.
+
+The original v2 durable store addresses duplicate delivery, stale completion,
+lease loss, process interruption and cancellation categories in the v1 map.
+Its schema and worker are not translated from v1. Deliberate differences: no
+frozen schema, separate broker or implied exactly-once provider/publication
+guarantee. A lease retry is a new attempt, never advertised as resumed reasoning.

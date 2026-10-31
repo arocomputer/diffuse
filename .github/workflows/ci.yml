@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache: false # No module dependencies or go.sum yet.
+          cache: false # Keep the native build independent of a restored module cache.
       - name: Check Go
         run: ./x check
       - name: Check build and CLI
@@ -37,7 +37,7 @@ jobs:
         run: |
           GOTOOLCHAIN=local go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           actionlint -shellcheck=shellcheck
-          shellcheck x scripts/smoke.sh
+          shellcheck x scripts/smoke.sh scripts/integration.sh
 
   security:
     runs-on: ubuntu-24.04
@@ -92,6 +92,12 @@ jobs:
           persist-credentials: false
       - name: Build and check the native runtime
         run: ./x container
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check durable workflows against disposable PostgreSQL
+        run: ./x integration
       - name: Validate development database configuration
         run: docker compose config --quiet
       - name: Check database startup with disposable CI data

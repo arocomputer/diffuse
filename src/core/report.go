@@ -16,20 +16,23 @@ type ChangedLine struct {
 }
 
 // ChangeIdentity binds base/head commits and the SHA-256 digests of the captured
-// workspace and canonical change data. HeadSHA alone cannot identify dirty edits.
+// workspace, canonical change data and admitted disclosure context. HeadSHA alone
+// cannot identify dirty edits or operator policy.
 type ChangeIdentity struct {
 	BaseSHA         string `json:"base_sha"`
 	HeadSHA         string `json:"head_sha"`
 	WorkspaceDigest string `json:"workspace_digest"`
 	DiffDigest      string `json:"diff_digest"`
+	ContextDigest   string `json:"context_digest"`
 }
 
 // ReviewRequest binds a review's commentable lines to captured source content.
 // It is not the full agent context; other source files may be read during investigation.
 type ReviewRequest struct {
-	Identity     ChangeIdentity `json:"identity"`
-	ChangedFiles []string       `json:"changed_files"` // Includes deletion-only files.
-	Lines        []ChangedLine  `json:"lines"`
+	Identity      ChangeIdentity `json:"identity"`
+	ChangedFiles  []string       `json:"changed_files"` // Includes deletion-only files.
+	Lines         []ChangedLine  `json:"lines"`
+	ExcludedFiles []string       `json:"excluded_files,omitempty"` // Changed files withheld by disclosure policy.
 }
 
 // Finding is an agent's proposed failure explanation, anchored on the head-side diff.
@@ -68,7 +71,7 @@ type ReviewReport struct {
 func ValidateReport(request ReviewRequest, report ReviewReport) error {
 	identity := request.Identity
 	if !validSHA(identity.HeadSHA) || !validSHA(identity.BaseSHA) ||
-		!validDigest(identity.WorkspaceDigest) || !validDigest(identity.DiffDigest) || report.Identity != identity {
+		!validDigest(identity.WorkspaceDigest) || !validDigest(identity.DiffDigest) || !validDigest(identity.ContextDigest) || report.Identity != identity {
 		return fmt.Errorf("report must match the captured change identity")
 	}
 	files := make(map[string]map[int]string)
@@ -78,8 +81,15 @@ func ValidateReport(request ReviewRequest, report ReviewReport) error {
 		}
 		files[file] = make(map[int]string)
 	}
+	excluded := make(map[string]bool)
+	for _, file := range request.ExcludedFiles {
+		if files[file] == nil || excluded[file] {
+			return fmt.Errorf("invalid or duplicate excluded changed file")
+		}
+		excluded[file] = true
+	}
 	for _, line := range request.Lines {
-		if !validPath(line.Path) || line.Line < 1 || files[line.Path] == nil {
+		if !validPath(line.Path) || line.Line < 1 || files[line.Path] == nil || excluded[line.Path] {
 			return fmt.Errorf("invalid changed-line location")
 		}
 		if _, exists := files[line.Path][line.Line]; exists {
@@ -89,7 +99,7 @@ func ValidateReport(request ReviewRequest, report ReviewReport) error {
 	}
 	covered := make(map[string]bool)
 	for _, file := range report.ReviewedFiles {
-		if _, exists := files[file]; !exists || covered[file] {
+		if _, exists := files[file]; !exists || covered[file] || excluded[file] {
 			return fmt.Errorf("invalid or duplicate reviewed file")
 		}
 		covered[file] = true
@@ -109,7 +119,12 @@ func ValidateReport(request ReviewRequest, report ReviewReport) error {
 	default:
 		return fmt.Errorf("unknown review outcome")
 	}
+	seenFindings := make(map[Finding]bool)
 	for _, finding := range report.Findings {
+		if seenFindings[finding] {
+			return fmt.Errorf("duplicate finding")
+		}
+		seenFindings[finding] = true
 		text, exists := files[finding.Path][finding.Line]
 		if !exists || !covered[finding.Path] {
 			return fmt.Errorf("finding must anchor to a reviewed changed line")

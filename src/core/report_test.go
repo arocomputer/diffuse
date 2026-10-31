@@ -8,7 +8,7 @@ import (
 // exampleReview supplies trusted diff input and a matching candidate without an agent.
 func exampleReview() (ReviewRequest, ReviewReport) {
 	request := ReviewRequest{
-		Identity:     ChangeIdentity{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), WorkspaceDigest: strings.Repeat("c", 64), DiffDigest: strings.Repeat("d", 64)},
+		Identity:     ChangeIdentity{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), WorkspaceDigest: strings.Repeat("c", 64), DiffDigest: strings.Repeat("d", 64), ContextDigest: strings.Repeat("e", 64)},
 		ChangedFiles: []string{"expiry.go"},
 		Lines:        []ChangedLine{{Path: "expiry.go", Line: 8, Text: "return now.After(expiry)"}},
 	}
@@ -64,6 +64,36 @@ func TestIncompleteCoverageCannotClaimCompletion(t *testing.T) {
 	report.Reason = "Work budget exhausted before other.go"
 	if err := ValidateReport(request, report); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestExcludedChangedFilesCannotBeClaimedReviewed(t *testing.T) {
+	request, report := exampleReview()
+	request.ExcludedFiles = []string{"expiry.go"}
+	request.Lines = nil
+	report.Findings = nil
+	if err := ValidateReport(request, report); err == nil {
+		t.Fatal("accepted coverage of excluded source")
+	}
+	report.ReviewedFiles = nil
+	if err := ValidateReport(request, report); err == nil {
+		t.Fatal("accepted completed review with exclusions")
+	}
+	report.Outcome, report.Reason = Partial, "Source withheld by operator policy"
+	if err := ValidateReport(request, report); err != nil {
+		t.Fatal(err)
+	}
+	report.Identity.ContextDigest = strings.Repeat("f", 64)
+	if err := ValidateReport(request, report); err == nil {
+		t.Fatal("accepted different disclosure context")
+	}
+}
+
+func TestExactDuplicateFindingsAreRejected(t *testing.T) {
+	request, report := exampleReview()
+	report.Findings = append(report.Findings, report.Findings[0])
+	if err := ValidateReport(request, report); err == nil {
+		t.Fatal("accepted duplicate findings")
 	}
 }
 

@@ -42,17 +42,23 @@ type Snapshot struct {
 	BaseFiles map[string]File    `json:"-"`
 }
 
-// Options selects the explicit comparison base and optional non-ignored untracked
-// files. An empty base means HEAD, so the default captures staged/unstaged work.
+// Options selects working-tree or committed-branch input. Working-tree capture
+// defaults to HEAD as an exact base. Committed mode uses a unique merge-base,
+// discovering a single local remote HEAD only when no explicit base is supplied.
 type Options struct {
 	Base             string
 	IncludeUntracked bool
+	Committed        bool
 }
 
-// Capture reads a bounded local snapshot. Symlinks, submodules, conflicted indexes
-// and sparse index entries are unsupported and fail explicitly in this first slice.
-// Capturing is not an atomic filesystem transaction; detected concurrent edits fail.
+// Capture reads a bounded local snapshot. Unsupported objects fail explicitly;
+// working-tree mode also rejects conflicted and sparse/skip-worktree indexes.
+// Committed mode never reads live source. Working-tree capture is not an atomic
+// filesystem transaction; detected concurrent edits fail.
 func Capture(ctx context.Context, directory string, options Options) (Snapshot, error) {
+	if options.Committed && options.IncludeUntracked {
+		return Snapshot{}, fmt.Errorf("committed capture cannot include untracked files")
+	}
 	git, err := exec.LookPath("git")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("Git is required: %w", err)
@@ -74,56 +80,35 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	}
 	baseRef := options.Base
 	if baseRef == "" {
-		baseRef = "HEAD"
+		if options.Committed {
+			baseRef, err = g.defaultBase()
+			if err != nil {
+				return Snapshot{}, err
+			}
+		} else {
+			baseRef = "HEAD"
+		}
 	}
 	base, err := g.revision(baseRef)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	listing, err := g.run(maxFileBytes, "ls-files", "--stage", "-v", "-z")
-	if err != nil {
-		return Snapshot{}, err
-	}
-	paths, err := indexPaths(listing)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	if options.IncludeUntracked {
-		other, err := g.run(maxFileBytes, "ls-files", "--others", "--exclude-standard", "-z")
+	if options.Committed {
+		base, err = g.mergeBase(base, head)
 		if err != nil {
 			return Snapshot{}, err
 		}
-		for _, name := range bytes.Split(other, []byte{0}) {
-			if len(name) != 0 {
-				paths = append(paths, string(name))
-			}
-		}
 	}
-	if len(paths) > maxFiles {
-		return Snapshot{}, fmt.Errorf("workspace exceeds %d files", maxFiles)
-	}
-	root, err := os.OpenRoot(g.directory)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	defer root.Close()
-	files := make(map[string]File)
 	total := 0
-	for _, name := range paths {
-		if err := ctx.Err(); err != nil {
-			return Snapshot{}, err
-		}
-		file, exists, err := readFile(root, name)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		if exists {
-			total += len(file.Content)
-			if total > maxTotalBytes {
-				return Snapshot{}, fmt.Errorf("captured source exceeds 64 MiB")
-			}
-			files[name] = file
-		}
+	var files map[string]File
+	var listing []byte
+	if options.Committed {
+		files, err = g.tree(head, &total)
+	} else {
+		files, listing, err = g.working(options.IncludeUntracked, &total)
+	}
+	if err != nil {
+		return Snapshot{}, err
 	}
 	before, err := g.tree(base, &total)
 	if err != nil {
@@ -174,16 +159,21 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		}
 		request.Lines = append(request.Lines, lines...)
 	}
-	indexAfter, err := g.run(maxFileBytes, "ls-files", "--stage", "-v", "-z")
-	if err != nil {
-		return Snapshot{}, err
+	if !options.Committed {
+		indexAfter, err := g.run(maxFileBytes, "ls-files", "--stage", "-v", "-z")
+		if err != nil {
+			return Snapshot{}, err
+		}
+		if !bytes.Equal(indexAfter, listing) {
+			return Snapshot{}, fmt.Errorf("index changed during capture; retry")
+		}
 	}
 	headAfter, err := g.revision("HEAD")
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if headAfter != head || !bytes.Equal(indexAfter, listing) {
-		return Snapshot{}, fmt.Errorf("HEAD or index changed during capture; retry")
+	if headAfter != head {
+		return Snapshot{}, fmt.Errorf("HEAD changed during capture; retry")
 	}
 	workspaceDigest := digest(files)
 	change, err := json.Marshal(struct {
@@ -195,8 +185,58 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		return Snapshot{}, err
 	}
 	changeHash := sha256.Sum256(change)
-	request.Identity = core.ChangeIdentity{BaseSHA: base, HeadSHA: head, WorkspaceDigest: workspaceDigest, DiffDigest: hex.EncodeToString(changeHash[:])}
+	request.Identity = core.ChangeIdentity{BaseSHA: base, HeadSHA: head, WorkspaceDigest: workspaceDigest, DiffDigest: hex.EncodeToString(changeHash[:]), ContextDigest: contextDigest(before, files, nil, nil)}
 	return Snapshot{Request: request, Files: files, BaseFiles: before}, nil
+}
+
+// working copies index-selected source from the confined worktree. It is never
+// called by committed mode, even for unchanged surrounding context files.
+func (g gitReader) working(includeUntracked bool, total *int) (map[string]File, []byte, error) {
+	listing, err := g.run(maxFileBytes, "ls-files", "--stage", "-v", "-z")
+	if err != nil {
+		return nil, nil, err
+	}
+	paths, err := indexPaths(listing)
+	if err != nil {
+		return nil, nil, err
+	}
+	if includeUntracked {
+		other, err := g.run(maxFileBytes, "ls-files", "--others", "--exclude-standard", "-z")
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, name := range bytes.Split(other, []byte{0}) {
+			if len(name) != 0 {
+				paths = append(paths, string(name))
+			}
+		}
+	}
+	if len(paths) > maxFiles {
+		return nil, nil, fmt.Errorf("workspace exceeds %d files", maxFiles)
+	}
+	root, err := os.OpenRoot(g.directory)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	files := make(map[string]File)
+	for _, name := range paths {
+		if err := g.ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		file, exists, err := readFile(root, name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if exists {
+			*total += len(file.Content)
+			if *total > maxTotalBytes {
+				return nil, nil, fmt.Errorf("captured source exceeds 64 MiB")
+			}
+			files[name] = file
+		}
+	}
+	return files, listing, nil
 }
 
 // readFile confines reads to the root and refuses symlink components/special files.

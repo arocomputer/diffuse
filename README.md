@@ -4,9 +4,12 @@ A fresh Go foundation for a developer-controlled, self-hosted code reviewer.
 The goal is useful codebase-aware review for solo developers and enterprises,
 with their choice of agents, supported subscriptions, API keys, or local models.
 
-**Status: local input capture, not a working reviewer.** The binary supports
-`help`, `version`, and `capture`. There is no server, schema, runner, or review
-engine yet. The core defines content-bound findings and report validation.
+**Status: early local review implementation; quality not yet evaluated.** The
+binary supports `help`, `version`, `capture`, and `review`. The shared backend
+prepares disclosure-filtered input, runs a bounded Chat Completions investigation
+and validates reports. Optional PostgreSQL persistence adds fenced jobs, history,
+status and cancellation. No HTTP service, GitHub integration or external-agent
+process adapter exists yet. Offline tests are not evidence of useful model findings.
 No license has been selected for v2; do not treat this tree as
 already licensed open source. V1's license is unchanged.
 
@@ -21,7 +24,9 @@ reference environment is Linux/POSIX. Base new work on `v2`, not default `v1`:
 ./x smoke             # built CLI against a disposable local Git fixture
 ./bin/diffuse help
 ./bin/diffuse capture --base HEAD
+./bin/diffuse capture --committed --base origin/v2
 ./x container         # Docker required; native image build and runtime checks
+./x integration       # disposable PostgreSQL 17; native tools or Docker
 ```
 
 Docker is optional for native development. The container is a development
@@ -33,6 +38,32 @@ Its default includes staged and unstaged tracked changes relative to HEAD.
 Use `--base <revision>` for an explicit comparison and `--include-untracked`
 to include non-ignored untracked files. Source quotes in the manifest may be
 sensitive: inspect locally before sharing. See [capture constraints](docs/capture.md).
+`--committed` reads source from Git objects only and compares HEAD with the
+unique merge-base of the selected branch. Dirty source/index content is ignored,
+including surrounding context. This still produces input, not an agent review.
+
+## Local review
+
+An explicit endpoint/model is required; there is no chosen default or fallback.
+For a local server implementing the supported Chat Completions protocol:
+
+```sh
+./bin/diffuse review --base origin/v2 \
+  --endpoint http://127.0.0.1:8000/v1/chat/completions --model YOUR_MODEL
+```
+
+For a remote HTTPS endpoint, set `DIFFUSE_API_KEY` through your secret manager or
+shell environment, not a key-valued command argument. Running `review` authorizes
+disclosure of admitted source to that endpoint. It never launches a shell or
+executes repository code; read/search tools see captured copies only. See
+[review setup and limits](docs/review.md) before use. Provider compatibility and
+review quality require explicit operator validation; no live model run has been
+performed as part of the offline checks.
+
+To record reviews, explicitly migrate an operator-owned PostgreSQL database and
+use `review --database-env NAME --scope SCOPE --job-key KEY`. `review show`,
+`review status` and `review cancel` then operate on stored IDs without a model.
+See [durable jobs and history](docs/storage.md); database-free review remains supported.
 
 ## Layout
 
@@ -40,10 +71,11 @@ sensitive: inspect locally before sharing. See [capture constraints](docs/captur
 src/
   cli/           command-line application
   core/          change identity, report contracts and validation
-  workspace/     bounded local Git/source capture
-  engine/        planned: agent adapters, review planning, verification
-  server/        planned: API, worker, persistence, GitHub integration
-  runner/        planned: isolated external agent execution
+  workspace/     bounded capture and disclosure
+  engine/        shared preparation, investigation and report acceptance
+  server/        durable review orchestration; HTTP/GitHub still planned
+  store/         PostgreSQL jobs, leases, history and migrations
+  runner/        bounded model API loop; external-agent processes still planned
 ```
 
 One Go module, source under `src/`, and no speculative shared framework. Folder

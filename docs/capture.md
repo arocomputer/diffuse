@@ -10,15 +10,35 @@ default must not be confused with this diagnostic's HEAD/dirty-worktree default.
 ./x build
 ./bin/diffuse capture --base HEAD
 ./bin/diffuse capture --base origin/v2 --include-untracked
+./bin/diffuse capture --committed --base origin/v2
 ```
 
 Use a locally available base appropriate for your checkout; `origin/v2` is this
 repository's development base, not a required branch name in reviewed projects.
-The base is resolved locally as an exact commit. No implicit fetch or merge-base
-selection occurs. The default HEAD comparison includes staged/unstaged tracked
+In working-tree mode, the base is resolved locally as an exact commit with no
+merge-base inference. The default HEAD comparison includes staged/unstaged tracked
 work; specifying another revision includes committed differences as well.
 Non-ignored untracked files require the explicit flag; ignored files stay out.
 Renames are represented as removal/addition, not inferred identities.
+
+## Committed branch input
+
+`--committed` captures the entire HEAD context directly from committed blobs,
+not the index or live source. Staged, unstaged and untracked edits cannot leak
+into either changed files or surrounding context. It cannot be combined with
+`--include-untracked`.
+
+The comparison begins at the unique merge-base of HEAD and the selected base,
+so unrelated updates to the base branch are not attributed to this branch.
+Unrelated histories or multiple merge bases fail explicitly. With no `--base`,
+exactly one locally recorded symbolic remote HEAD must exist; absent/ambiguous
+metadata requires an explicit base. No server, origin remote or network fetch
+is required when a base is supplied. No branch names are guessed.
+
+`Identity.BaseSHA` is the actual merge-base in this mode, not the selected base
+branch tip. A moved HEAD observed before capture completes still fails the run.
+Committed capture does not require a clean index or worktree. Unsupported modes
+in the committed trees (such as submodules/symlinks) still fail.
 
 ## Captured identity
 
@@ -43,7 +63,9 @@ consumers must treat the returned source copies as read-only.
 
 - The reference capture environment is Linux/POSIX, using Go's confined root
   file APIs. Symlinks (including internal ones), submodules, sparse index
-  entries, skip-worktree files, conflicts and unsupported paths fail explicitly. No sandbox for
+  entries, skip-worktree files and conflicts fail in working-tree mode. Committed
+  mode does not read index flags or live source. Unsupported paths/objects in
+  selected trees fail explicitly. No sandbox for
   agent execution is claimed by this capture implementation.
 - Git is run without ambient Git override variables or global/system config.
   Filesystem monitors, hooks, lazy fetches, replacement objects, external diffs,
@@ -58,7 +80,8 @@ consumers must treat the returned source copies as read-only.
   do not supply added text anchors. Reports must still account for their coverage.
 - Tracked secrets are not automatically removed in this slice. The manifest
   quotes changed source lines and can contain confidential information. No
-  provider receives it; source-disclosure policy is required before agent use.
+  provider receives it; use shared [disclosure preparation](preparation.md)
+  before agent use. The raw capture diagnostic does not apply that policy.
 
 These are explicit first-slice constraints, not permanent enterprise limits.
 There is no provider invocation, publication, verification pass, persistent
