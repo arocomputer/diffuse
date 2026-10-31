@@ -1,74 +1,82 @@
-# Branches, protection and publication
+# Repository policy and automation
 
-## Fresh local repository
+## Branches and history
 
-- `v1` is the intended default branch: the original Python files, with one new
-  root commit and no old ancestry. Its file tree, including LICENSE, is preserved.
-- `v2` contains this Go foundation in a separate new root commit.
-- There is no `main` branch, old tag, remote configuration or imported old commit
-  history in the prepared local repository.
+The repository is private while v2 is developed. `v1` is the default branch and
+Python reference; `v2` is the Go development base. Always choose PR base `v2`
+explicitly for new product work. Topic branches may exist while PRs are open;
+they are deleted after merge. There is no `main` development branch.
 
-The old repository and uncommitted foundation were backed up separately. Do not
-push those backups or use `--mirror`, `--all`, or `--allow-unrelated-histories`
-to move them into the new repository. Compare files through `git show v1:<path>`;
-port useful behavior in focused v2 PRs rather than merging the branch histories.
+Both version branches started as independent fresh root snapshots, without old
+ancestry or release tags. V1's branch automation was subsequently retargeted to
+`v1` through a reviewed PR. Its original source snapshot and historical backups
+remain reference material. Do not push old mirrors, tags or bundles into this
+repository, merge unrelated histories, or use history removal to disregard
+license/attribution obligations.
 
-## GitHub setup still required
+Use `git show v1:<path>` when consulting reference code. Prefer focused ports
+with explicit behavior/test provenance; see [PORTING.md](../PORTING.md).
 
-The maintainer is handling deletion and recreation of the remote repository.
-The local preparation did not delete, create, push, or change settings on GitHub.
-Create the replacement as **private and empty**, without a README, license,
-initial commit, or initial branch. Verify it is a new repository, not the old
-repository with its visibility changed. Removing ancestry does not remove
-license obligations or other people's public copies.
+## Protection and merge policy
 
-Only from the fresh local repository, after verifying that the remote is the
-new, private, empty repository:
+Configured policy for both branches: required PR, up-to-date checks, resolved
+review conversations, linear history, admin enforcement, no force pushes and
+no branch deletion. Repository merges are squash-only. Required checks differ:
 
-```sh
-git remote add origin https://github.com/arocomputer/diffuse.git
-git push --atomic origin v1 v2
-gh repo edit arocomputer/diffuse --default-branch v1
-```
+| Branch | Required checks |
+| --- | --- |
+| `v1` | `static-checks`, `test` |
+| `v2` | `v2-ci` |
 
-Do not run these commands from the old clone or either history backup. Confirm
-that the remote has exactly two branches, no old tags, and `v1` as default.
+Approval count is currently zero; do not claim independent approval or code-owner
+review is mandatory. CODEOWNERS identifies ownership, not protection by itself.
+Settings live on the server and can drift; verify them before administrative
+changes instead of assuming a file here enforces them. No admin bypass or force
+push is part of the normal workflow. No merge queue is configured; add
+`merge_group` handling before enabling one.
 
-Restore protections from the saved branch/ruleset metadata, adapting check names
-to each branch. Require the v2 workflow's aggregate **`v2-ci`** gate on `v2`,
-up-to-date branches, resolved review conversations, and no force pushes/deletion.
-The old settings also required PRs and squash-only, linear-history changes via a
-ruleset; do not mistake classic branch protection alone for the complete policy.
-Do not require a merge queue until workflows handle `merge_group`.
+## V2 CI
 
-The v1 snapshot is intentionally byte-for-byte unchanged. Its workflows still
-target `main` in several places; retarget them explicitly before expecting v1
-checks or automation to run. Do not configure required v1 check names until the
-corresponding workflows actually report them. `CODEOWNERS` and workflow files
-do not enforce protection by themselves.
+Runs on pushes to `v2`, PRs targeting `v2`, and manual dispatch. The default
+branch carries a different workflow at the same path; dispatch explicitly with
+`--ref v2`. Job/action display names may reflect workflow registration rather
+than the source branch, so verify the checked revision and job results.
 
-Repository secrets, Actions settings, webhooks, deploy keys and integrations
-are not restored by a Git push. GitHub cannot export secret values or private
-keys; recreate them from the operator's secret manager. Review obsolete v1
-automation before enabling it on the new default branch.
+The aggregate `v2-ci` depends on Go/docs checks, security scans, and native
+amd64/arm64 container jobs. It fails closed on failure, cancellation or skipping.
+CI uses pinned Ubuntu 24.04 runner labels and full-commit Action references.
+Workflows hold read-only permissions by default and do not persist checkout
+credentials. Tests use no provider secrets or operator repositories.
 
-## CI and dependency updates
+See [testing](testing.md) for exact scope: PostgreSQL image startup is not an
+application integration suite, and synthetic examples are not model-quality CI.
 
-V2 CI runs on PRs targeting `v2`, pushes to `v2`, and manual dispatch once the
-workflow is available to GitHub. All required jobs feed `v2-ci`, which fails if
-any job fails, is cancelled, or is skipped. It tests the Go scaffold, not the
-future reviewer, schema or provider integrations.
+## Dependency maintenance
 
-The dependency-update configuration targets `v2`, but GitHub reads Dependabot
-configuration from the repository's default branch. It is dormant here until
-explicitly installed on `v1` or `v2` becomes default. Do not change `v1`'s
-updater just to make the scaffold appear complete. Go toolchain pins,
-scanner versions and OS package updates still need review; Dependabot is not a
-complete supply-chain policy.
+The v2 dependency configuration targets `v2`, but the hosting service reads it
+from the default branch. It is dormant until deliberately installed on `v1` or
+the default changes. Do not replace v1's updater as an accidental side effect
+of v2 work. Toolchain/scanner versions and OS packages still need review;
+dependency automation is not a complete supply-chain policy.
 
-There is no publishing workflow. Before the first release: choose the license
-and audit v1 reuse rights, settle version/tag and registry naming, enforce
-reviewed-commit provenance, build/test native architectures, generate SBOMs and
-provenance, sign image digests, verify anonymous artifact access, and test a
-durable install/upgrade/backup/recovery path. Do not copy v1's old registry
-namespace or publish an unlicensed development scaffold as a usable reviewer.
+Changes to server settings, access, hooks, secrets, deployment keys, registry
+ownership or external integrations need explicit scope and validation. They
+are not restored by a Git push. Never export credentials into repository docs.
+
+## V2 release prerequisites
+
+There is no publishing workflow. Before the first product release:
+
+1. Select the license, resolve v1 reuse rights and include required notices.
+2. Agree version/tag, registry and support/platform policy.
+3. Build/test native architectures from reviewed commits and inventory runtime
+   packages; base digests alone do not freeze apt package resolution.
+4. Generate SBOM/provenance, sign immutable artifact digests, and document
+   verification with narrow publishing permissions.
+5. Verify artifacts can be obtained through the intended distribution channel,
+   with durable release records and a tested install/upgrade/recovery path.
+
+V1's legacy release workflow is not a v2 release mechanism. Do not enable it by
+publishing a v2 tag or copying its registry names. A future public repository
+or paid hosting offering does not authorize plan gates or mandatory cloud calls
+in the self-hosted product.

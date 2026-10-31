@@ -1,19 +1,22 @@
 # Development deployment
 
-There is no deployable review service yet. These commands build the CLI scaffold
+There is no deployable review service yet. These commands build the CLI
 and optionally provision a local development database. Do not expose either as
 a production reviewer or migrate a v1 database with v2 tooling.
 
 ## Native CLI
 
-Install Go 1.27.3 and a C compiler. Run `./x check`, `./x build`, and
+Install Go 1.27.3, Git, and a C compiler. Run `./x check`, `./x build`, and
 `./bin/diffuse help`. No provider key, database or `.env` is required.
+The `capture` command reads the current local repository, without an agent or
+network call. See [capture](capture.md) before sharing its JSON output.
 
 ## Container
 
 `./x container` needs Docker Engine. It builds the image (running Go tests in
 the builder) and checks the CLI under non-root, read-only, no-network runtime
-constraints. It also checks that Git and CA roots exist in the final image.
+constraints. It checks Git/CA roots, captures an edit in a synthetic tmpfs
+repository, validates an anchor and confirms the index was not staged.
 CI does this on native Linux amd64 and arm64 machines.
 CI also starts PostgreSQL with an isolated job-specific project/volume and
 checks a SQL connection before removing that disposable data. This tests the
@@ -30,6 +33,14 @@ docker run --rm --read-only --network none --cap-drop ALL \
 No listening ports or pretend `/ready` endpoint are supplied. Docker is a
 packaging option, not the future agent sandbox. Agent credentials must not be
 put in this build context or image.
+
+The full `./x container` check uses `scripts/smoke.sh` in container mode on stdin, not a
+host checkout mounted into the image. Only its disposable tmpfs is writable.
+There is no production service, health endpoint or agent container to start.
+Use `./x smoke` for the same CLI behavior test natively when Docker is unavailable;
+it does not prove the container restrictions work.
+The builder's test/compile step has networking disabled. Base image digests
+are pinned; later apt downloads are not bit-for-bit reproducible package pins.
 
 ## Optional PostgreSQL
 

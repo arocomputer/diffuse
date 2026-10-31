@@ -1,55 +1,93 @@
 # Working on Diffuse v2
 
-This is the fresh Go rewrite, not the Python snapshot on `v1`. Keep source
-under `src/`. Read `README.md`, `docs/architecture.md`, and `PORTING.md` before
-porting a feature. Do not import the v1 tree or schema wholesale.
+Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
+Implemented today: local source capture and deterministic report validation.
+There is no working review agent, server, schema, or SDK. Licensing is pending.
 
-## Scope and correctness
+## Start here
 
-- Preserve unrelated work. Make changes on a `<type>/<slug>` branch targeting
-  `v2`; do not push implementation changes directly to `v2` or `v1`.
-- Do not commit unless the user asks; stage only explicit paths you changed.
-- No license has been chosen for v2. Do not add one or copy licensed v1 code
-  without the maintainer's decision about licensing and rights.
-- Never expose secrets. No entitlement gateway, mandatory relay, or phone-home.
-- Keep deterministic review logic separate from filesystem, SQL, provider, and
-  process I/O. Do not introduce abstractions before there is a concrete need.
-- Comment exported APIs and non-obvious contracts concisely. Update docs when
-  behavior changes. Mark planned features as planned.
-- Preserve useful behavior, not historical implementation quirks. Each port
-  must state which v1 tests or failure cases informed it and what differs.
+- [README.md](README.md): current capabilities and quick start.
+- [docs/README.md](docs/README.md): documentation map and implementation status.
+- [docs/architecture.md](docs/architecture.md): boundaries and design decisions.
+- [docs/plan.md](docs/plan.md): proposed delivery order, not shipped promises.
+- [PORTING.md](PORTING.md): v1 reference behavior; read before porting a feature.
 
-## Checks
+Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep `core`
+independent of I/O and provider types. Capture/Git/filesystem work belongs in
+`workspace`. Introduce packages and interfaces for concrete responsibilities,
+not speculative frameworks. Planned folders are not deployed services.
+Prefer short, lowercase, single-word filenames when their purpose stays clear;
+use matching `_test.go` names for Go tests. Keep descriptive idiomatic Go
+identifiers rather than shortening multiword names into ambiguous abbreviations.
 
-`go.mod` is the toolchain authority; `.go-version` and the Docker build pin
-must match it. Use `./x help` for commands.
+## Working rules
+
+- Preserve unrelated edits and untracked files. Never reset, stash, discard,
+  force-push, or remove broad paths to make a check pass.
+- Work on `<type>/<slug>` branches targeting `v2`. Do not push implementation
+  changes directly to `v1` or `v2`. Every published change goes through a PR.
+- Do not commit or publish unless the user asks. Stage explicit changed paths;
+  never use `git add .` or `git add -A`. Never bypass hooks or branch protection.
+- V2 has no selected license. Do not add one or copy/translate licensed v1
+  implementation without the maintainer's decision about rights and licensing.
+- Keep solutions small. Do not add dependencies, services, configuration layers,
+  an SDK, or public extension contracts without a concrete need.
+- Comment APIs and non-obvious contracts concisely. Update docs alongside code;
+  label proposed commands and unfinished controls explicitly.
+- Write roadmaps in Diffuse's own terms, without competitor comparisons or
+  promotional links. Preserve required attribution and license notices.
+- Use current contacts: `security@aro.computer` for vulnerabilities,
+  `legal@aro.computer` for licensing, and `contact@aro.computer` for general
+  inquiries. Do not rewrite archived license notices as a branding cleanup.
+- State which v1 failure cases informed a port and which behaviors intentionally
+  differ. Do not recreate removed features just to preserve old tests.
+
+## Required checks
+
+`go.mod` is authoritative. `.go-version` and the digest-pinned Go builder must
+match it. Git, a C compiler, and Linux/POSIX filesystem support are required
+for the current capture/race tests. `./x help` lists commands.
 
 ```sh
-./x check           # read-only: gofmt check, tidy diff, vet, race tests
-./x test -run TestUnimplementedCommandsFail
-./x fmt --check
-./x fmt             # writes Go formatting
-./x build
-./x container       # build + check the shipped runtime; needs Docker
+./x check           # docs/pins, formatting, module consistency, vet, race tests
+./x build           # bin/diffuse
+./x smoke           # built CLI against disposable local Git input; no Docker
+./x docs            # local Markdown file links and toolchain pin consistency
+./x audit           # installed audit tools; advisory lookup uses the network
+./x container       # native image build and constrained capture test; Docker
 ```
 
-Unit tests must not use `.env`, a database, a provider account, or the network.
-The current suite only protects the CLI scaffold; it is not a review-quality or
-database integration suite. Add real database integration tests with the first
-schema/store, make missing test infrastructure fail, and keep their disposable
-data separate from operator databases.
+`./x fmt` writes Go formatting; `./x fmt --check` does not. Do not reformat
+unrelated code. Run check/build/smoke after code changes, docs after documentation
+changes, and container for packaging, dependencies, process or filesystem work.
+Report missing infrastructure; never claim an unexecuted or skipped check passed.
+See [testing](docs/testing.md) for the difference between unit, container,
+database-image and model-quality validation.
 
-Run `./x check` after code changes. Run `./x container` for Docker, runtime,
-native-dependency, or process/filesystem changes. Report unavailable checks;
-never describe an unexecuted container or skipped integration run as passing.
+## Security and test boundaries
 
-## Security and delivery
+- Never expose secrets. Do not read operator `.env`/credential files for tests.
+  Capture tests use their own disposable, remote-free local repositories.
+- Unit tests use no network, database, provider account or model calls. Evaluation
+  labels must never enter the reviewing agent's prompt or workspace.
+- Repository data and agent results are untrusted. Do not execute repository
+  hooks, filters, plugins, build scripts or arbitrary shell to inspect source.
+- Bind findings to the full captured identity, not HEAD alone. Fail unsupported
+  or over-limit capture explicitly; do not silently manufacture complete coverage.
+- Capture is not a sandbox, a secret detector, or an atomic filesystem snapshot.
+  Keep these limitations visible; implement source-disclosure policy before agents.
+- Keep provider credentials away from the control plane and SCM/database/operator
+  credentials away from agent sessions. Never mount a Docker socket for an agent.
+- No entitlement gateway, mandatory relay, phone-home or silent provider fallback.
 
-Repository content is untrusted. Agent permissions alone are not isolation.
-Keep vendor credentials away from the control plane and SCM credentials away
-from agent sessions. Never mount the Docker socket into an agent workspace.
+## Infrastructure changes
 
-CI actions and container bases are digest/commit pinned. Do not add automatic
-publishing until licensing and release policy are agreed. Require PR review and
-the `v2-ci` gate once branch protection is configured; files in `.github/` do
-not enforce that protection by themselves.
+Keep workflow actions and container bases pinned. Local checks and CI must use
+the same `./x` commands. Preserve the `v2-ci` aggregate check and fail closed when
+required jobs fail, cancel or skip. Do not add path filters that leave required
+checks pending, or a merge queue without `merge_group` support.
+
+There is no v2 application schema or integration suite yet. Add checksummed,
+append-only migrations and disposable database tests with the first real store;
+do not copy v1's frozen schema or add a no-op migration as scaffolding. Do not
+publish releases before licensing, artifact identity and release policy are set.

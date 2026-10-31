@@ -7,13 +7,19 @@ import (
 	"os"
 )
 
-const usage = `Usage: diffuse [version|help]
+const usage = `Usage: diffuse [version|help|capture]
 
-Diffuse v2 is under construction. Server and review commands are not implemented.
+  capture [--base REV] [--include-untracked]
+    Print a captured local change manifest as JSON. Default base: HEAD.
+
+No agent runs and no review is produced. Server and review commands are not implemented.
 `
 
-// run handles the scaffold's CLI without exiting, so callers can test its status.
+// run handles the CLI without exiting, so callers can test its status.
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "capture" {
+		return capture(args[1:], stdout, stderr)
+	}
 	if len(args) == 0 {
 		fmt.Fprint(stdout, usage)
 		return 0

@@ -6,12 +6,12 @@ export GOTOOLCHAIN=local
 export GOFLAGS=-mod=readonly
 
 usage() {
-    echo 'usage: ./x [check|lint|test|fmt [--check]|build|container|help]' >&2
+    echo 'usage: ./x [check|docs|lint|test|fmt [--check]|build|smoke|audit|container|help]' >&2
     echo 'test forwards arguments to go test; other commands reject extra arguments.' >&2
 }
 
 check_format() {
-    files=$(gofmt -l src)
+    files=$(gofmt -l src scripts)
     if [ -n "$files" ]; then
         printf 'Run ./x fmt to format:\n%s\n' "$files" >&2
         return 1
@@ -33,6 +33,7 @@ esac
 case "$command" in
     check)
         check_format
+        go run ./scripts
         go mod tidy -diff
         go vet ./...
         go test -race -count=1 ./...
@@ -42,11 +43,31 @@ case "$command" in
         go mod tidy -diff
         go vet ./...
         ;;
+    docs) go run ./scripts ;;
+    audit)
+        for tool in govulncheck actionlint shellcheck gitleaks; do
+            command -v "$tool" >/dev/null 2>&1 || {
+                echo "$tool is required; see docs/development.md for audit tools." >&2
+                exit 1
+            }
+        done
+        govulncheck ./...
+        actionlint -shellcheck=shellcheck
+        shellcheck x scripts/smoke.sh
+        gitleaks dir . --config .gitleaks.toml --redact --no-banner
+        gitleaks git . --log-opts=HEAD --config .gitleaks.toml --redact --no-banner
+        ;;
     test) go test -race -count=1 ./... "$@" ;;
     fmt)
-        if [ "$#" -eq 1 ]; then check_format; else gofmt -w src; fi
+        if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts; fi
         ;;
-    build) go build -trimpath -o bin/diffuse ./src/cmd/diffuse ;;
+    build) go build -trimpath -o bin/diffuse ./src/cli ;;
+    smoke)
+        go build -trimpath -o bin/diffuse ./src/cli
+        env -i PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
+            GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+            /bin/sh scripts/smoke.sh "$PWD/bin/diffuse"
+        ;;
     container)
         command -v docker >/dev/null 2>&1 || {
             echo 'Docker is required for the container check.' >&2; exit 1
@@ -55,9 +76,12 @@ case "$command" in
         docker run --rm --read-only --network none --cap-drop ALL \
             --security-opt no-new-privileges:true \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m diffuse:v2-dev version
-        docker run --rm --read-only --network none --cap-drop ALL \
-            --security-opt no-new-privileges:true --entrypoint /bin/sh diffuse:v2-dev \
-            -ec 'test "$(id -u)" = 10001; git --version; test -s /etc/ssl/certs/ca-certificates.crt'
+        docker run --rm --interactive --read-only --network none --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001 \
+            --env GIT_CONFIG_NOSYSTEM=1 --env GIT_CONFIG_GLOBAL=/dev/null \
+            --env GIT_TERMINAL_PROMPT=0 \
+            --entrypoint /bin/sh diffuse:v2-dev -s -- /usr/local/bin/diffuse container < scripts/smoke.sh
         ;;
     help|-h|--help) usage ;;
     *) usage; exit 2 ;;

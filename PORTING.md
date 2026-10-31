@@ -62,7 +62,8 @@ locations and publication payloads. Record intentional changes rather than
 assuming v1 is the oracle. Do not compare nondeterministic model prose byte
 for byte. Evaluate reviewer quality separately with human-labelled changes.
 
-V1 is preserved, but its Docker build has not been rerun here. It still needs
+V1's container, PostgreSQL and deployment checks passed during the branch
+automation migration; that does not validate any new v2 port. V1 still needs
 its original dependencies (including pgvector for the frozen initial schema).
 Do not point it at a v2 database, invoke production agents, or assume old images
 and external integrations remain compatible without verification.

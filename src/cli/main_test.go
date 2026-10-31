@@ -20,3 +20,10 @@ func TestUnimplementedCommandsFail(t *testing.T) {
 		})
 	}
 }
+
+func TestCaptureRejectsUnknownArgumentsBeforeReadingRepository(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"capture", "--unknown"}, &stdout, &stderr); code != 2 || stdout.Len() != 0 {
+		t.Fatalf("status %d; output %q", code, stdout.String())
+	}
+}
