@@ -235,3 +235,24 @@ func TestIndexRejectsConflictsAndGitlinks(t *testing.T) {
 		}
 	}
 }
+
+func TestExecutableModeChangesArePartOfCapturedIdentity(t *testing.T) {
+	dir := fixture(t)
+	before, err := Capture(context.Background(), dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(dir, "code.txt"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	after, err := Capture(context.Background(), dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Files["code.txt"].Mode != "100755" || before.Request.Identity.WorkspaceDigest == after.Request.Identity.WorkspaceDigest {
+		t.Fatal("executable mode missing from identity")
+	}
+	if !reflect.DeepEqual(after.Request.ChangedFiles, []string{"code.txt"}) || len(after.Request.Lines) != 0 {
+		t.Fatal("mode-only change must count without inventing source lines")
+	}
+}

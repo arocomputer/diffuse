@@ -97,5 +97,6 @@ digest, and a digest of captured change data; HEAD alone cannot identify local
 dirty edits. The validator checks identity, head-side diff anchors, verbatim
 anchor evidence, and declared coverage. Reports distinguish completed, partial, failed and
 cancelled runs. Rejected data fails the report instead of being silently
-removed to manufacture an apparently clean result. The three evaluation seeds
-in `evals/` are synthetic starting material, not measured agent results.
+removed to manufacture an apparently clean result. Agent-quality comparisons
+are future operator-run local work, not a committed synthetic benchmark or
+part of the offline unit suite.

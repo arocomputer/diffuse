@@ -6,6 +6,7 @@ What changes, and why?
 
 - [ ] `./x check`
 - [ ] `./x build` for application/build changes
+- [ ] `./x smoke` for CLI/capture changes
 - [ ] `./x audit` (or explain unavailable tools/network)
 - [ ] `./x container` for runtime, dependency, or Docker changes
 - [ ] Relevant docs updated; unimplemented behavior is not described as shipped

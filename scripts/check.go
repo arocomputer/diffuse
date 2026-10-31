@@ -1,4 +1,4 @@
-// Command checkrepo checks local documentation links and shared toolchain pins.
+// Command check checks local documentation links and shared toolchain pins.
 // It uses only the standard library and never fetches documentation URLs.
 package main
 

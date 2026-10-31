@@ -12,3 +12,13 @@ func TestAddedLinesKeepHunkLocationsAndLiteralPlusPrefixes(t *testing.T) {
 		t.Fatal(lines)
 	}
 }
+
+func TestAddedLinesPreserveCRLFBytes(t *testing.T) {
+	lines, err := addedLines("file.txt", []byte("@@ -0,0 +1,2 @@\n+hello\r\n+\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 2 || lines[0].Text != "hello\r" || lines[1].Text != "\r" {
+		t.Fatal("line evidence lost CRLF bytes", lines)
+	}
+}

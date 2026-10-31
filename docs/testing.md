@@ -37,7 +37,7 @@ image intentionally contains Git, CA roots and a non-root user, not agent CLIs.
 The runtime check runs as UID 10001 with a read-only root, no network, all
 capabilities dropped and `no-new-privileges`. A small writable tmpfs is used for
 an entirely synthetic repository. It captures one edit, verifies its source
-anchor, and checks that the index remains unstaged. No operator repository,
+anchor, and checks that the staged index is byte-for-byte unchanged. No operator repository,
 credential directory or Docker socket is mounted. This is a packaging/process
 regression test, **not** a validated agent sandbox.
 
@@ -57,11 +57,23 @@ missing test infrastructure fail explicitly instead of silently skipping it.
 
 ## Review-quality evaluations
 
-The three [evaluation seeds](../evals/README.md) are synthetic examples with
-separate hidden expectations. There is no live execution/scoring harness yet.
-Future provider runs must be explicit and operator-authorized, kept separate
-from offline CI. Record complete execution profiles and assess actionable
-failures, misses, noise, duplicates, incomplete runs, latency and available usage.
+There is no evaluation dataset or live scoring harness in the repository.
+Once an agent works, evaluate locally with operator-selected labelled changes;
+keep private source and expected answers outside the reviewer workspace and
+version control. Future provider runs must be explicit and operator-authorized,
+kept separate from offline CI. Record complete execution profiles and assess
+actionable failures, misses, noise, duplicates, incomplete runs, latency and
+available usage. A future `./x evals` is a proposal, not an available command.
+
+## Local binary smoke test
+
+`./x smoke` builds the actual CLI and runs `scripts/smoke.sh` against disposable
+input, without Docker. It checks dirty versus staged bytes, explicit untracked
+inclusion, byte-for-byte index preservation, and a missing-base failure with no
+success JSON. The script uses a clean Git environment and private temporary
+files, cleans them up on exit, and does not read operator credentials or call
+models. CI uses the same script for native and container execution; container
+mode additionally checks runtime UID and CA roots. This is not a quality score.
 
 ## CI gate
 

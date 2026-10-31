@@ -28,6 +28,7 @@ See [contributing](../CONTRIBUTING.md) for the branch and PR workflow.
 | `./x fmt --check` | Check formatting without writes |
 | `./x fmt` | Rewrite Go formatting under `src/` and `scripts/` |
 | `./x build` | Build `bin/diffuse` from `src/cli`, without installing globally |
+| `./x smoke` | Build and test the binary against a disposable local repository; no Docker or model |
 | `./x audit` | Workflow/shell lint, advisory scan and secret scans; needs installed tools |
 | `./x container` | Build image and run a constrained synthetic capture against that artifact |
 | `./x help` | Command usage |

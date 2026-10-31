@@ -34,9 +34,11 @@ No listening ports or pretend `/ready` endpoint are supplied. Docker is a
 packaging option, not the future agent sandbox. Agent credentials must not be
 put in this build context or image.
 
-The full `./x container` check uses `scripts/runtime-check.sh` on stdin, not a
+The full `./x container` check uses `scripts/smoke.sh` in container mode on stdin, not a
 host checkout mounted into the image. Only its disposable tmpfs is writable.
 There is no production service, health endpoint or agent container to start.
+Use `./x smoke` for the same CLI behavior test natively when Docker is unavailable;
+it does not prove the container restrictions work.
 The builder's test/compile step has networking disabled. Base image digests
 are pinned; later apt downloads are not bit-for-bit reproducible package pins.
 

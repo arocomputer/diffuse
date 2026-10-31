@@ -6,8 +6,7 @@ with their choice of agents, supported subscriptions, API keys, or local models.
 
 **Status: local input capture, not a working reviewer.** The binary supports
 `help`, `version`, and `capture`. There is no server, schema, runner, or review
-engine yet. The core defines content-bound findings and report validation;
-three synthetic evaluation seeds are in [evals](evals/README.md).
+engine yet. The core defines content-bound findings and report validation.
 No license has been selected for v2; do not treat this tree as
 already licensed open source. V1's license is unchanged.
 
@@ -19,6 +18,7 @@ reference environment is Linux/POSIX. Base new work on `v2`, not default `v1`:
 ```sh
 ./x check             # docs/pins, formatting, module consistency, vet, race tests
 ./x build             # bin/diffuse
+./x smoke             # built CLI against a disposable local Git fixture
 ./bin/diffuse help
 ./bin/diffuse capture --base HEAD
 ./x container         # Docker required; native image build and runtime checks

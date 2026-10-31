@@ -24,12 +24,16 @@ the code is correct. Local and GitHub review should share the same review logic.
    boundary. Supply diff, guidance and source access, then validate/render its
    result. Acceptance: `diffuse review` genuinely works without a database or
    hosted account, with cancellation, failure reporting and explicit limits.
-3. **Measured baseline.** Grow the three synthetic seeds toward 20–30 labelled
-   changes, including contextual bugs and realistic clean cases. Keep labels
-   private from the reviewer; repeat identical-input comparisons. Record valid
+3. **Measured baseline.** Once one agent works, compare it locally against
+   operator-selected labelled changes, including contextual bugs and realistic
+   clean changes. Keep private source and evaluator answers out of the repository
+   and reviewer workspace; repeat identical-input comparisons. Record valid
    findings, misses, unsupported/duplicate findings, incomplete runs, latency,
    available usage, and full execution profile identity. A second agent/profile
    should demonstrate value before we generalize adapters or recommend it.
+   A future `./x evals` command may run these explicit local comparisons; there
+   is no such command or committed evaluation dataset today. Do not add a
+   success-only placeholder or confuse this with the offline unit suite.
 4. **GitHub PR review.** Direct GitHub App auth, signed webhook ingestion,
    durable scheduling, supersession and retry-safe findings/Checks. Introduce
    the minimal PostgreSQL schema with real disposable integration tests.

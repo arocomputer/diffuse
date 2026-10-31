@@ -16,6 +16,9 @@ Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep `core`
 independent of I/O and provider types. Capture/Git/filesystem work belongs in
 `workspace`. Introduce packages and interfaces for concrete responsibilities,
 not speculative frameworks. Planned folders are not deployed services.
+Prefer short, lowercase, single-word filenames when their purpose stays clear;
+use matching `_test.go` names for Go tests. Keep descriptive idiomatic Go
+identifiers rather than shortening multiword names into ambiguous abbreviations.
 
 ## Working rules
 
@@ -48,13 +51,14 @@ for the current capture/race tests. `./x help` lists commands.
 ```sh
 ./x check           # docs/pins, formatting, module consistency, vet, race tests
 ./x build           # bin/diffuse
+./x smoke           # built CLI against disposable local Git input; no Docker
 ./x docs            # local Markdown file links and toolchain pin consistency
 ./x audit           # installed audit tools; advisory lookup uses the network
 ./x container       # native image build and constrained capture test; Docker
 ```
 
 `./x fmt` writes Go formatting; `./x fmt --check` does not. Do not reformat
-unrelated code. Run check/build after code changes, docs after documentation
+unrelated code. Run check/build/smoke after code changes, docs after documentation
 changes, and container for packaging, dependencies, process or filesystem work.
 Report missing infrastructure; never claim an unexecuted or skipped check passed.
 See [testing](docs/testing.md) for the difference between unit, container,

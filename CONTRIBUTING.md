@@ -37,6 +37,9 @@ See [development](docs/development.md) for commands and audit-tool setup.
 - Put CLI wiring in `src/cli`, deterministic contracts in `src/core`, and local
   capture/I/O in `src/workspace`. Planned packages are not an invitation to build
   an unused general framework. See [architecture](docs/architecture.md).
+- Prefer simple lowercase filenames such as `capture.go`, `report.go`, `git.go`
+  and matching `_test.go` files. Descriptive camelCase/PascalCase identifiers
+  remain idiomatic Go; clarity matters more than forcing every name to one word.
 - Keep tests next to the behavior. Use local synthetic repositories, fixed
   inputs and explicit expectations; never use an operator checkout as a fixture.
 - Tests should protect a meaningful behavior, not a historical implementation
@@ -53,6 +56,7 @@ See [development](docs/development.md) for commands and audit-tool setup.
 ```sh
 ./x check
 ./x build
+./x smoke       # built CLI, disposable local Git input; no Docker/model
 ./x audit       # additional installed tools; uses advisory network access
 ./x container   # packaging/process/filesystem/native-dependency changes
 ```

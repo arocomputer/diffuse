@@ -30,16 +30,14 @@ jobs:
         run: ./x check
       - name: Check build and CLI
         run: |
-          ./x build
-          ./bin/diffuse version
-          ./bin/diffuse help
+          ./x smoke
           git diff --exit-code
           git diff --check
       - name: Lint workflow and shell
         run: |
           GOTOOLCHAIN=local go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           actionlint -shellcheck=shellcheck
-          shellcheck x scripts/runtime-check.sh
+          shellcheck x scripts/smoke.sh
 
   security:
     runs-on: ubuntu-24.04

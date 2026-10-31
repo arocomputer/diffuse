@@ -12,7 +12,7 @@ or published. Proposed interfaces are labelled explicitly.
 | Change input | Bounded in-memory base/worktree capture, content identities, added-line anchors | Committed-only public review mode, durable agent workspace, disclosure policy |
 | Findings | Deterministic identity/location/evidence/coverage checks | Proof of defect validity, publication, continuity, semantic verification |
 | Agents | No provider calls | Execution adapter, authentication handling, isolation, budgets |
-| Evaluations | Three synthetic inputs with separate expectations | Realistic labelled corpus, agent runs, scoring harness |
+| Quality measurement | Deterministic behavior tests and local binary smoke test | Operator-run agent comparison and labelled review corpus |
 | Server/data | Optional development PostgreSQL image setup | API, queue, application schema, migrations, multi-user authorization |
 | Infrastructure | Go checks, local docs/pin checks, security tools, native container CI | Product releases, signing/provenance/SBOM distribution, production operations |
 
@@ -30,7 +30,6 @@ or published. Proposed interfaces are labelled explicitly.
 | [Development deployment](deployment.md) | Native/container builds and optional local database |
 | [Configuration](configuration.md) | Implemented flags/env, precedence and absent configuration surfaces |
 | [Repository policy](repository.md) | Branches, required checks, dependency maintenance and release boundaries |
-| [Evaluations](../evals/README.md) | Synthetic cases, hidden expectations and comparison discipline |
 | [V1 porting map](../PORTING.md) | Reference behaviors and tests, not a mechanical rewrite checklist |
 | [Contributing](../CONTRIBUTING.md) | Development workflow and contribution expectations |
 | [Security](../SECURITY.md) | Private reporting, current controls and unresolved requirements |
