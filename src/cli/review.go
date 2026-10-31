@@ -104,7 +104,6 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 		return 3
 	}
-	defer prepared.Close()
 	fmt.Fprintf(stderr, "Review endpoint: %s; model: %s\n", terminalText(*endpoint), terminalText(*model))
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", terminalText(excluded.Path), terminalText(excluded.Reason))
@@ -114,11 +113,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	superseded := false
 	if database == nil {
 		result = prepared.Review(ctx, client)
-		if err := prepared.Close(); err != nil {
-			result.Report = core.ReviewReport{Identity: result.Report.Identity, Outcome: core.Failed, Reason: "Private workspace cleanup failed"}
-		}
 	} else {
-		// RecordReview closes the artifact itself and persists that outcome; do not re-close.
 		job, persistErr := server.RecordReview(ctx, database, prepared, client, *scope, *jobKey, generation)
 		jobID = job.ID
 		if job.ID != "" {

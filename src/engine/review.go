@@ -16,29 +16,22 @@ type ReviewResult struct {
 	Exclusions []workspace.Exclusion `json:"exclusions"`
 }
 
-// Review executes the shared local workflow and always cleans its private artifact.
-// Preparation/cleanup failures return errors; model failures have terminal reports.
+// Review executes the shared local workflow.
+// Preparation failures return errors; model failures have terminal reports.
 // The supplied client must be constructed from operator-owned configuration.
-func Review(ctx context.Context, directory string, preparation Preparation, client *runner.Client) (result ReviewResult, err error) {
+func Review(ctx context.Context, directory string, preparation Preparation, client *runner.Client) (ReviewResult, error) {
 	if client == nil {
-		return result, fmt.Errorf("an explicit model client is required")
+		return ReviewResult{}, fmt.Errorf("an explicit model client is required")
 	}
 	prepared, err := Prepare(ctx, directory, preparation)
 	if err != nil {
-		return result, err
+		return ReviewResult{}, err
 	}
-	defer func() {
-		if cleanupErr := prepared.Close(); cleanupErr != nil {
-			result.Report = core.ReviewReport{Identity: prepared.Request().Identity, Outcome: core.Failed, Reason: "Private workspace cleanup failed"}
-			err = fmt.Errorf("private workspace cleanup failed")
-		}
-	}()
-	result = prepared.Review(ctx, client)
-	return result, nil
+	return prepared.Review(ctx, client), nil
 }
 
-// Review investigates only cloned admitted bytes, never paths in the artifact/host.
-// It rejects artifact tampering before disclosure and before accepting any report.
+// Review investigates only cloned admitted bytes, never host paths, and accepts a
+// report only if it validates against the pinned input.
 func (p *Prepared) Review(ctx context.Context, client *runner.Client) ReviewResult {
 	result := ReviewResult{Exclusions: p.Exclusions()}
 	fail := func(reason string) ReviewResult {
@@ -52,12 +45,9 @@ func (p *Prepared) Review(ctx context.Context, client *runner.Client) ReviewResu
 		return fail("An explicit model client is required")
 	}
 	result.Profile = client.Profile()
-	if err := p.artifact.Verify(p.snapshot); err != nil {
-		return fail("Private workspace integrity check failed")
-	}
 	result.Result = client.Run(ctx, p.Request(), workspace.NewSource(p.snapshot), result.Exclusions)
 	if err := p.Validate(result.Report); err != nil {
-		return fail("Review result failed artifact or report validation")
+		return fail("Review result failed report validation")
 	}
 	if ctx.Err() != nil {
 		return fail("Review cancelled")

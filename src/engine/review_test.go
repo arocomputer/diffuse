@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,9 +18,8 @@ type providerFunc func(*http.Request) (*http.Response, error)
 
 func (f providerFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestSharedReviewFiltersSourceValidatesResultAndCleansArtifacts(t *testing.T) {
+func TestSharedReviewFiltersSourceAndValidatesResult(t *testing.T) {
 	directory := preparationFixture(t)
-	parent := t.TempDir()
 	calls := 0
 	client, err := runner.New(runner.Config{Endpoint: "https://model.example/chat", Model: "test-model", Transport: providerFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -59,38 +56,11 @@ func TestSharedReviewFiltersSourceValidatesResultAndCleansArtifacts(t *testing.T
 		t.Fatal(err)
 	}
 	defer client.Close()
-	result, err := Review(context.Background(), directory, Preparation{Parent: parent, Capture: workspace.Options{Base: "HEAD"}}, client)
+	result, err := Review(context.Background(), directory, Preparation{Capture: workspace.Options{Base: "HEAD"}}, client)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if calls != 1 || result.Report.Outcome != core.Partial || len(result.Report.Findings) != 1 || len(result.Exclusions) != 1 || result.Stats.Requests != 1 {
 		t.Fatal("shared review did not run correctly", result)
-	}
-	entries, err := os.ReadDir(parent)
-	if err != nil || len(entries) != 0 {
-		t.Fatal("review left private artifact", err)
-	}
-}
-
-func TestTamperedPreparationNeverDisclosesToProvider(t *testing.T) {
-	prepared, err := Prepare(context.Background(), preparationFixture(t), Preparation{Parent: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer prepared.Close()
-	if err := os.Remove(filepath.Join(prepared.Directory(), "head/code.go")); err != nil {
-		t.Fatal(err)
-	}
-	client, err := runner.New(runner.Config{Endpoint: "https://model.example/chat", Model: "model", Transport: providerFunc(func(*http.Request) (*http.Response, error) {
-		t.Fatal("provider contacted after tampering")
-		return nil, nil
-	})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-	result := prepared.Review(context.Background(), client)
-	if result.Report.Outcome != core.Failed || result.Stats.Requests != 0 {
-		t.Fatal("tampering was accepted", result)
 	}
 }

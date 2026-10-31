@@ -13,9 +13,9 @@ vet, and `go test -race -count=1 ./...`. Keep tests beside the package they cove
   committed-context isolation, base discovery/merge ambiguity, hostile
   paths/extensions, limits, cancellation and head-side diff locations.
 - `src/workspace` preparation: both-revision exclusions, quote removal, overrides,
-  context identity, traversal rejection, artifact tampering and cleanup.
-- `src/engine`: real disposable Git input through capture/filter/materialization,
-  defensive ownership, excluded coverage, API orchestration and artifact cleanup.
+  context identity and traversal rejection.
+- `src/engine`: real disposable Git input through capture and filtering,
+  defensive ownership, excluded coverage and API orchestration.
 - `src/runner`: fake HTTP transport protocol tests, tool boundaries, credentials,
   redirects, invalid/truncated results, budgets and cancellation, without sockets.
 - `src/cli`: explicit profile validation, terminal escaping and review exit codes.

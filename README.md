@@ -71,7 +71,7 @@ See [durable jobs and history](docs/storage.md); database-free review remains su
 src/
   cli/           command-line application
   core/          change identity, report contracts and validation
-  workspace/     bounded capture, disclosure and private materialization
+  workspace/     bounded capture and disclosure
   engine/        shared preparation, investigation and report acceptance
   server/        durable review orchestration; HTTP/GitHub still planned
   store/         PostgreSQL jobs, leases, history and migrations

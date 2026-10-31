@@ -18,8 +18,8 @@ The manifest encodes only `Request`; full source maps are omitted from JSON.
 The request still quotes added source lines and is not safe to share blindly.
 The maps own byte copies rather than live file paths, but are mutable Go data:
 trusted callers must treat them as read-only. Shared engine preparation clones
-admitted bytes into private ownership and materializes them; there is no signed
-archive or durable artifact transport yet.
+admitted bytes into private in-memory ownership; there is no signed archive,
+workspace artifact or durable transport yet.
 
 ## Change identity
 

@@ -66,13 +66,11 @@ func TestDurableWorkerRunsOnceAndReopensStoredResult(t *testing.T) {
 	database, _ := database(t)
 	ctx := context.Background()
 	directory := workerFixture(t)
-	prepared, err := engine.Prepare(ctx, directory, engine.Preparation{Parent: t.TempDir()})
+	prepared, err := engine.Prepare(ctx, directory, engine.Preparation{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer prepared.Close()
 	request := prepared.Request()
-	artifact := prepared.Directory()
 	calls := 0
 	client, err := runner.New(runner.Config{Endpoint: "https://model.example/chat", Model: "model", Transport: protocolFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -93,14 +91,10 @@ func TestDurableWorkerRunsOnceAndReopensStoredResult(t *testing.T) {
 	if job.State != "completed" || job.Result == nil || calls != 1 {
 		t.Fatal("worker did not persist validated execution", job)
 	}
-	if _, err := os.Stat(artifact); !os.IsNotExist(err) {
-		t.Fatal("worker retained private artifact", err)
-	}
-	second, err := engine.Prepare(ctx, directory, engine.Preparation{Parent: t.TempDir()})
+	second, err := engine.Prepare(ctx, directory, engine.Preparation{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer second.Close()
 	replayed, err := server.RecordReview(ctx, database, second, client, t.Name(), "delivery", 0)
 	if err != nil || replayed.ID != job.ID || calls != 1 {
 		t.Fatal("duplicate delivery repeated provider execution", err)
@@ -110,11 +104,10 @@ func TestDurableWorkerRunsOnceAndReopensStoredResult(t *testing.T) {
 func TestDurableWorkerCannotOverwriteOperatorCancellation(t *testing.T) {
 	database, admin := database(t)
 	ctx := context.Background()
-	prepared, err := engine.Prepare(ctx, workerFixture(t), engine.Preparation{Parent: t.TempDir()})
+	prepared, err := engine.Prepare(ctx, workerFixture(t), engine.Preparation{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer prepared.Close()
 	request := prepared.Request()
 	client, err := runner.New(runner.Config{Endpoint: "https://model.example/chat", Model: "model", Transport: protocolFunc(func(*http.Request) (*http.Response, error) {
 		var id string
@@ -147,7 +140,7 @@ func TestSupersededDuplicateDeliveryStillReturnsItsStoredResult(t *testing.T) {
 	calls := 0
 	var client *runner.Client
 	record := func(key string, generation int64) (store.Job, error) {
-		prepared, err := engine.Prepare(ctx, directory, engine.Preparation{Parent: t.TempDir()})
+		prepared, err := engine.Prepare(ctx, directory, engine.Preparation{})
 		if err != nil {
 			t.Fatal(err)
 		}

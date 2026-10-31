@@ -1,8 +1,8 @@
 # Local model review
 
 `diffuse review` uses the shared engine, not an independent CLI implementation.
-It captures source, applies disclosure rules, owns a private workspace, runs a
-bounded model investigation and validates the report. Optional PostgreSQL
+It captures source, applies disclosure rules, runs a bounded model investigation
+over in-memory admitted source and validates the report. Optional PostgreSQL
 [jobs/history](storage.md) add persistence, show/status and cancellation. There
 is no required database, hosted account, safe resume, external-agent process or
 GitHub publication yet.
@@ -55,7 +55,7 @@ errors, credentials and source transcripts are not printed or retained.
 | `0` | Completed with no findings; not proof the code is safe |
 | `1` | Completed with findings |
 | `2` | Invalid arguments or execution configuration; no model request |
-| `3` | Preparation, provider, budget, output, validation or cleanup failure |
+| `3` | Preparation, provider, budget, output, validation or output failure |
 | `4` | Partial review, whether or not it has findings |
 | `130` | Cancelled by interrupt/termination |
 

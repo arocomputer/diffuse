@@ -24,7 +24,7 @@ alone do not establish isolation.
 | Package | Current responsibility | Allowed direction |
 | --- | --- | --- |
 | `cli` | Arguments, cancellation, capture JSON and review text/JSON | Calls engine/workspace/runner; no Git parsing or review domain logic |
-| `workspace` | Capture, disclosure, private materialization, anchors and identity | Uses core; no CLI/server/provider dependency |
+| `workspace` | Capture, disclosure, anchors and identity | Uses core; no CLI/server/provider dependency |
 | `core` | Report/input types and pure validation | Standard library only; no filesystem, network, storage or subprocesses |
 | `engine` | Shared preparation, investigation lifecycle and report acceptance | Uses workspace/core/runner; no CLI/server dependency |
 | `runner` | Bounded API investigation and captured-source tool dispatch | Uses workspace/core; no control-plane or publication authority |
@@ -49,10 +49,9 @@ No durable state, provider calls, background worker or server participates.
 See [contracts](contracts.md) and [capture](capture.md) for exact guarantees.
 
 The shared `engine.Prepare` path additionally filters both revisions, strips
-withheld quotes, binds disclosure context identity and materializes private
-base/head directories. It accepts reports only after artifact integrity checks
-and core validation. `Prepared.Review` gives the API runner an owned read-only
-source capability, not the artifact path. There is no shell or live-file tool.
+withheld quotes and binds disclosure context identity. It accepts reports only
+after core validation. `Prepared.Review` gives the API runner an owned read-only
+in-memory source capability. There is no shell, live-file or on-disk workspace tool.
 The diagnostic CLI deliberately remains raw capture. See
 [preparation](preparation.md) for lifecycle and security boundaries.
 

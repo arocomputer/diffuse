@@ -8,22 +8,19 @@ import (
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
-// Preparation selects local input, operator disclosure rules and artifact parent.
+// Preparation selects local input and operator disclosure rules.
 type Preparation struct {
 	Capture    workspace.Options
 	Disclosure workspace.Policy
-	Parent     string
 }
 
-// Prepared owns frozen admitted context and its private materialized artifact.
-// Do not use it concurrently with Close or an untrusted writer.
+// Prepared owns frozen admitted context held in memory; it holds no files.
 type Prepared struct {
 	snapshot   workspace.Snapshot
 	exclusions []workspace.Exclusion
-	artifact   *workspace.Materialized
 }
 
-// Prepare captures, filters and materializes source without invoking any agent.
+// Prepare captures and filters source without invoking any agent.
 // Both local and future server workflows must pass through this boundary.
 func Prepare(ctx context.Context, directory string, options Preparation) (*Prepared, error) {
 	captured, err := workspace.Capture(ctx, directory, options.Capture)
@@ -37,15 +34,7 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	artifact, err := workspace.Materialize(options.Parent, admitted)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		artifact.Close()
-		return nil, err
-	}
-	return &Prepared{snapshot: admitted, exclusions: exclusions, artifact: artifact}, nil
+	return &Prepared{snapshot: admitted, exclusions: exclusions}, nil
 }
 
 // Request returns an owned copy of trusted coverage and admitted diff anchors.
@@ -62,16 +51,7 @@ func (p *Prepared) Exclusions() []workspace.Exclusion {
 	return append([]workspace.Exclusion(nil), p.exclusions...)
 }
 
-// Directory identifies admitted base/head source only, not the original checkout.
-func (p *Prepared) Directory() string { return p.artifact.Directory() }
-
-// Validate checks artifact integrity before accepting a report against pinned input.
+// Validate checks a report against the pinned identity, evidence and coverage.
 func (p *Prepared) Validate(report core.ReviewReport) error {
-	if err := p.artifact.Verify(p.snapshot); err != nil {
-		return err
-	}
 	return core.ValidateReport(p.snapshot.Request, report)
 }
-
-// Close releases the private artifact after execution or cancellation.
-func (p *Prepared) Close() error { return p.artifact.Close() }

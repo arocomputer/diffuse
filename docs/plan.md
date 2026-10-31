@@ -21,8 +21,8 @@ works. Each checkpoint must be real, tested and integrated with the others.
    later edits; bind findings to base/head plus workspace/change digests. Handle
    tracked changes and explicit untracked inclusion. Reject unsupported or
    incomplete inputs rather than manufacturing a clean result. The current
-   in-memory capture, disclosure and private base/head materialization are
-   implemented. Durable artifact transport and proven execution isolation remain.
+   in-memory capture and disclosure are implemented. A delivered workspace
+   artifact and proven execution isolation remain.
 2. **One real local review.** Compare practical process/auth/structured-output
    interfaces, choose one adapter, and prove a bounded read-only execution
    boundary. Supply diff, guidance and source access, then validate/render its
@@ -72,7 +72,7 @@ provider's terms, not assumptions about where the runner happens to execute.
 
 | Area | Required outcome | State |
 | --- | --- | --- |
-| Change input | Exact committed/working source, deterministic identity, explicit base and coverage semantics | Capture, disclosure and private workspace implemented; isolated delivery pending |
+| Change input | Exact committed/working source, deterministic identity, explicit base and coverage semantics | Capture and disclosure implemented in memory; isolated delivery pending |
 | Execution | One proven adapter, supported auth, isolated tools/configuration, budgets, cancellation and cleanup | API loop/header auth/captured tools/limits implemented; live validation, external-agent adapters and process isolation pending |
 | Review result | Actionable findings, deterministic validation, deduplication and honest completion state | Bounded agent-output validation and exact dedup rejection implemented; semantic quality/dedup pending |
 | CLI | Real review, human/text/JSON output, captured diff excerpts, diagnostics and script exit contracts | API-backed review, text/JSON, captured evidence and exit codes implemented; richer diff layout pending |

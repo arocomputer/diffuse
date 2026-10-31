@@ -7,9 +7,8 @@ boundaries only where credentials or independent deployment require them.
 `server` is not `cloud`: a solo developer and an enterprise must be able to run
 the same product without registration, entitlements, or a mandatory relay.
 `RecordReview` now submits a pinned review, acquires/renews its execution lease,
-uses the shared engine, cleans its artifact and persists validated terminal
-output. Duplicate completed deliveries reuse the result without another model
-request. Generation changes and cancellation fence late workers. PostgreSQL
+uses the shared engine and persists validated terminal output. Duplicate
+deliveries with a stored result reuse it without another model request. Generation changes and cancellation fence late workers. PostgreSQL
 storage/migrations live in `src/store`, not core.
 
 No HTTP listener, daemon, repository fetcher, multi-user authorization or GitHub

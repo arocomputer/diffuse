@@ -26,7 +26,7 @@ Do not infer a response-time SLA from these reporting instructions.
   Partial, failed and cancelled outcomes cannot be relabelled clean completion.
 - Shared backend preparation filters both source revisions with exact operator
   overrides, strips withheld quotes, and prevents excluded-file coverage claims.
-  Private materialization uses captured copies and detects lifecycle tampering.
+  Admitted source is held as captured in-memory copies; no workspace is written.
 - API investigations expose no shell, host-file or network tool. HTTP endpoints
   are explicitly selected; redirects/proxies/retries/fallbacks are disabled.
   Provider keys are header-only; requests, responses, tools and time are bounded.

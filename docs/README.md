@@ -9,7 +9,7 @@ or published. Proposed interfaces are labelled explicitly.
 | Area | Implemented now | Not implemented yet |
 | --- | --- | --- |
 | CLI | Capture/review, optional persisted show/status/cancel, text/JSON | Safe resume, history listing, settings |
-| Change input | Bounded capture, base discovery, identities, anchors, disclosure filtering and private base/head materialization | Durable artifact transport and external-process isolation |
+| Change input | Bounded capture, base discovery, identities, anchors, disclosure filtering and in-memory admitted source | Durable artifact transport and external-process isolation |
 | Findings | Identity/location/evidence/coverage checks and exact-duplicate rejection | Proof of defect validity, publication, continuity, semantic deduplication/verification |
 | Agents | Bounded API loop, header credentials, captured read/search, cancellation and limits | External-agent/subscription adapters, process isolation, measured model choice |
 | Quality measurement | Deterministic behavior tests and local binary smoke test | Operator-run agent comparison and labelled review corpus |
@@ -24,7 +24,7 @@ or published. Proposed interfaces are labelled explicitly.
 | [Testing](testing.md) | Offline tests, runtime checks, CI gates, evaluation boundaries |
 | [Capture](capture.md) | Current diagnostic command, identity, limits and sensitive-source caveats |
 | [Report contract](contracts.md) | Data model, validation, coverage and outcome semantics |
-| [Preparation](preparation.md) | Shared backend, disclosure rules, artifact ownership and limitations |
+| [Preparation](preparation.md) | Shared backend, disclosure rules and limitations |
 | [Local review](review.md) | Supported API protocol, operator setup, tool boundaries and execution budgets |
 | [Durable jobs](storage.md) | PostgreSQL setup, migrations, history, lease/retry semantics and limits |
 | [Architecture](architecture.md) | Package responsibilities, dependencies and trust boundaries |

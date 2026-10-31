@@ -47,25 +47,19 @@ func preparationFixture(t *testing.T) string {
 
 func TestPreparationFreezesAdmittedSourceAndValidatesCoverage(t *testing.T) {
 	directory := preparationFixture(t)
-	prepared, err := Prepare(context.Background(), directory, Preparation{Parent: t.TempDir(), Capture: workspace.Options{Base: "HEAD"}})
+	prepared, err := Prepare(context.Background(), directory, Preparation{Capture: workspace.Options{Base: "HEAD"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := prepared.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	if err := os.WriteFile(filepath.Join(directory, "code.go"), []byte("later mutation\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(prepared.Directory(), "head/code.go"))
-	if err != nil || string(data) != "admitted\n" {
-		t.Fatal("preparation did not freeze source", err)
+	if string(prepared.snapshot.Files["code.go"].Content) != "admitted\n" {
+		t.Fatal("preparation did not freeze source")
 	}
-	for _, side := range []string{"head", "base"} {
-		if _, err := os.Stat(filepath.Join(prepared.Directory(), side, ".env")); !os.IsNotExist(err) {
-			t.Fatal("excluded source materialized", err)
+	for _, files := range []map[string]workspace.File{prepared.snapshot.Files, prepared.snapshot.BaseFiles} {
+		if _, ok := files[".env"]; ok {
+			t.Fatal("excluded source admitted")
 		}
 	}
 	r := prepared.Request()
@@ -83,12 +77,5 @@ func TestPreparationFreezesAdmittedSourceAndValidatesCoverage(t *testing.T) {
 	report.Outcome = core.Completed
 	if err := prepared.Validate(report); err == nil {
 		t.Fatal("excluded coverage claimed complete")
-	}
-	report.Outcome = core.Partial
-	if err := os.Remove(filepath.Join(prepared.Directory(), "head/code.go")); err != nil {
-		t.Fatal(err)
-	}
-	if err := prepared.Validate(report); err == nil {
-		t.Fatal("accepted report after artifact tampering")
 	}
 }

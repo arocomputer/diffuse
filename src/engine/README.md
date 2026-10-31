@@ -7,12 +7,11 @@ model; do not require two vendors or a connection to an Aro service.
 
 Keep external agent processes behind an execution boundary. An agent proposes
 findings; deterministic validation and publication remain Diffuse's job.
-`Prepare` now captures local input, applies operator disclosure policy and owns
-a private base/head workspace. `Request` and `Exclusions` return defensive copies;
-`Validate` checks artifact integrity and then core report semantics. Call `Close`
-after use. `Prepared.Review` invokes the API runner over cloned admitted source;
-the package-level `Review` also owns preparation and cleanup. Tampered artifacts
-are rejected before disclosure and before result acceptance. Optional durable
+`Prepare` now captures local input, applies operator disclosure policy and holds
+the admitted base/head source in memory. `Request` and `Exclusions` return
+defensive copies; `Validate` checks core report semantics. `Prepared.Review`
+invokes the API runner over cloned admitted source; the package-level `Review`
+also performs preparation. Optional durable
 orchestration lives in `server`/`store`, without making database-free review depend
 on either. No GitHub workflow or external-agent process adapter is implemented yet.
 See [preparation contracts](../../docs/preparation.md).

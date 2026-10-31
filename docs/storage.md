@@ -55,7 +55,7 @@ inspection succeeds, independent of the saved outcome, and invoke no model.
   results cannot overwrite it, even before the next worker heartbeat.
 
 `server.RecordReview` consumes preparation, renews its 30-second lease every ten
-seconds, executes the shared engine, cleans the artifact and persists output.
+seconds, executes the shared engine and persists output.
 Renewal failure cancels investigation. The CLI allows one attempt by default,
 avoiding automatic repeat calls after uncertain process failure. The store can
 accept explicit attempt limits from one to ten for future workers. Expired

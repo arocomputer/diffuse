@@ -12,14 +12,12 @@ these rules.
 2. Inspect both revisions and clone admitted bytes under operator policy.
 3. Strip excluded added-line quotes while retaining the full changed-file set.
 4. Bind admitted trees, policy and exclusion reasons into `ContextDigest`.
-5. Write private `base/` and `head/` trees from copies only, without `.git`.
 
-The returned `Prepared` owns source and artifact lifecycle. `Request()` and
-`Exclusions()` return copies. Always call `Close()` after use, including failed
-execution. `Validate(report)` checks source integrity before deterministic report
-validation. It rejects modified/missing/extra files, unexpected directories,
-symlinks and permission changes. This is a quiescent lifecycle check, not atomic
-verification against concurrent attackers. There is no resume/transport format.
+The returned `Prepared` holds admitted source in memory only and needs no cleanup.
+`Request()` and `Exclusions()` return copies. `Validate(report)` runs deterministic
+report validation against the pinned input. There is no resume/transport format,
+and no on-disk workspace: a future external-agent adapter that needs one must
+add and verify it then.
 
 ## Disclosure policy
 
@@ -42,13 +40,10 @@ Excluded context-only files are visible in `Exclusions()` but not changed covera
 
 ## Filesystem boundary
 
-The artifact parent must be operator-controlled. Owned directories are mode 0700;
-files are 0400 regardless of captured executable bits. Normal cleanup removes
-only the owned temporary directory. Forced kills may leave artifacts. Protect
-temporary storage; deletion is not secure erasure.
+Preparation writes no files. Admitted source lives in process memory, so swap,
+core dumps and the provider request are the remaining disclosure surfaces.
 
-This is **not a process sandbox**. Same-UID processes can alter permissions or
-read other host files. No external agent process may be launched against this alone: isolation,
+This is **not a process sandbox**. No external agent process may be launched against this alone: isolation,
 credential separation, safe configuration discovery, resource budgets and
 cancellation still need implementation and platform verification. No original
 checkout access should be granted to an agent. The implemented API runner avoids
