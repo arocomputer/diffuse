@@ -1,0 +1,125 @@
+name: V2 CI
+
+on:
+  push:
+    branches: [v2]
+  pull_request:
+    branches: [v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false # No module dependencies or go.sum yet.
+      - name: Check Go
+        run: ./x check
+      - name: Check build and CLI
+        run: |
+          ./x build
+          ./bin/diffuse version
+          ./bin/diffuse help
+          git diff --exit-code
+          git diff --check
+      - name: Lint workflow and shell
+        run: |
+          GOTOOLCHAIN=local go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          actionlint -shellcheck=shellcheck
+          shellcheck x
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check Go advisories
+        run: |
+          GOTOOLCHAIN=local go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          govulncheck ./...
+      - name: Install pinned secret scanner
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}" \
+            --output "$RUNNER_TEMP/$archive"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/$archive" gitleaks
+      - name: Scan source and reachable v2 history
+        run: |
+          "$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --redact --no-banner
+          "$RUNNER_TEMP/gitleaks" git . --log-opts=HEAD --config .gitleaks.toml --redact --no-banner
+
+  container:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-latest
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: diffuse-v2-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.architecture }}
+      POSTGRES_PASSWORD: ci-only-not-a-credential
+      DIFFUSE_POSTGRES_PORT: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and check the native runtime
+        run: ./x container
+      - name: Validate development database configuration
+        run: docker compose config --quiet
+      - name: Check database startup with disposable CI data
+        run: |
+          docker compose up --detach --wait --wait-timeout 120 db
+          docker compose exec --no-TTY db psql -U diffuse -d diffuse_v2 --set ON_ERROR_STOP=1 --command 'SELECT 1'
+      - name: Database failure logs
+        if: failure()
+        run: docker compose logs db
+      - name: Remove only this job's database and volume
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+  gate:
+    name: v2-ci
+    if: always()
+    needs: [check, security, container]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every check, including both runtime architectures
+        env:
+          CHECK: ${{ needs.check.result }}
+          SECURITY: ${{ needs.security.result }}
+          CONTAINER: ${{ needs.container.result }}
+        run: |
+          test "$CHECK" = success
+          test "$SECURITY" = success
+          test "$CONTAINER" = success

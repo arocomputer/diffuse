@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security report
+    url: mailto:security@intuitum.sh
+    about: Report vulnerabilities privately; never post credentials in an issue.

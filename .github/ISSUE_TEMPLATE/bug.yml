@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a reproducible problem in the v2 scaffold.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        V2 does not run reviews yet. Report vulnerabilities privately to
+        security@intuitum.sh. Do not attach secrets, .env files, or proprietary source.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Include the revision, OS/architecture, command and minimal steps.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result
+      description: Include sanitized error output and which checks you ran.
+    validations:
+      required: true

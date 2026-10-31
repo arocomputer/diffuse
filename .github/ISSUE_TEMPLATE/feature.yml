@@ -1,0 +1,15 @@
+name: Feature discussion
+description: Discuss a self-hosted review workflow or requirement.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should Diffuse solve?
+      description: Describe the workflow and constraints rather than a proposed implementation alone.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a useful result look like?
+      description: Include solo/enterprise deployment or agent requirements if relevant.

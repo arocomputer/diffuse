@@ -1,0 +1,56 @@
+# Development deployment
+
+There is no deployable review service yet. These commands build the CLI scaffold
+and optionally provision a local development database. Do not expose either as
+a production reviewer or migrate a v1 database with v2 tooling.
+
+## Native CLI
+
+Install Go 1.27.3 and a C compiler. Run `./x check`, `./x build`, and
+`./bin/diffuse help`. No provider key, database or `.env` is required.
+
+## Container
+
+`./x container` needs Docker Engine. It builds the image (running Go tests in
+the builder) and checks the CLI under non-root, read-only, no-network runtime
+constraints. It also checks that Git and CA roots exist in the final image.
+CI does this on native Linux amd64 and arm64 machines.
+CI also starts PostgreSQL with an isolated job-specific project/volume and
+checks a SQL connection before removing that disposable data. This tests the
+database image setup, not any application schema or store.
+
+For a manual invocation:
+
+```sh
+docker build --tag diffuse:v2-dev .
+docker run --rm --read-only --network none --cap-drop ALL \
+  --security-opt no-new-privileges:true diffuse:v2-dev help
+```
+
+No listening ports or pretend `/ready` endpoint are supplied. Docker is a
+packaging option, not the future agent sandbox. Agent credentials must not be
+put in this build context or image.
+
+## Optional PostgreSQL
+
+```sh
+cp .env.example .env
+chmod 600 .env
+# Edit .env and set a unique POSTGRES_PASSWORD.
+docker compose config --quiet
+docker compose up --detach --wait db
+docker compose exec db pg_isready -U diffuse -d diffuse_v2
+docker compose down
+```
+
+The project `diffuse-v2-dev` owns its own `pgdata` volume. The default host
+binding is `127.0.0.1:5433`, not v1's `5432`. Do not override the project name
+or attach v1 volumes. No application connects to this database yet, and no
+migrations run. `pg_isready` checks availability, not application permissions or
+migration correctness. The volume persists after `down`; deleting it is a
+separate, explicit destructive action. Changing the env password does not
+change an already-initialized database role password.
+
+Tests must never inherit this `.env`. Add a separate disposable database test
+path with the first store; do not call this development database an integration
+suite. Backups, recovery, upgrades and production deployment remain unimplemented.
