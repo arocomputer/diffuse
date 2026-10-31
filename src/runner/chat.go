@@ -80,6 +80,7 @@ type Client struct {
 
 // New validates configuration before source capture or provider disclosure.
 // HTTPS is required except for literal loopback HTTP; redirects and proxies are disabled.
+// Responses are not streamed, so only the Timeout bounds a slow completion.
 func New(config Config) (*Client, error) {
 	u, err := url.Parse(config.Endpoint)
 	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(config.Endpoint, "#") || u.Opaque != "" {
@@ -122,7 +123,7 @@ func New(config Config) (*Client, error) {
 	profile.Digest = hex.EncodeToString(hash[:])
 	transport := config.Transport
 	if transport == nil {
-		transport = &http.Transport{DialContext: (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: time.Minute, IdleConnTimeout: 30 * time.Second, MaxIdleConnsPerHost: 1, DisableCompression: true, MaxResponseHeaderBytes: 64 << 10}
+		transport = &http.Transport{DialContext: (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext, TLSHandshakeTimeout: 15 * time.Second, IdleConnTimeout: 30 * time.Second, MaxIdleConnsPerHost: 1, DisableCompression: true, MaxResponseHeaderBytes: 64 << 10}
 	}
 	return &Client{config: config, profile: profile, http: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
@@ -158,7 +159,6 @@ func (c *Client) Run(parent context.Context, request core.ReviewRequest, source 
 		return fail("Review input exceeds request byte budget")
 	}
 	messages := []message{{Role: "system", Content: reviewPrompt}, {Role: "user", Content: string(input)}}
-	ids := map[string]bool{}
 	usageComplete := true
 	for result.Stats.Requests < c.config.MaxRequests {
 		if ctx.Err() != nil {
@@ -216,11 +216,13 @@ func (c *Client) Run(parent context.Context, request core.ReviewRequest, source 
 		if answer.Role != "assistant" || answer.Refusal != "" {
 			return fail("Provider refused or returned an invalid assistant message")
 		}
-		switch choice.FinishReason {
+		// Some compatible servers report "stop" alongside tool calls; the calls decide.
+		finish := choice.FinishReason
+		if finish == "stop" && len(answer.ToolCalls) != 0 {
+			finish = "tool_calls"
+		}
+		switch finish {
 		case "stop":
-			if len(answer.ToolCalls) != 0 {
-				return fail("Provider returned inconsistent tool state")
-			}
 			var report core.ReviewReport
 			if err := decodeStrict([]byte(answer.Content), &report); err != nil {
 				return fail("Agent returned an invalid report document")
@@ -238,12 +240,13 @@ func (c *Client) Run(parent context.Context, request core.ReviewRequest, source 
 				return fail("Agent exceeded tool call budget or returned invalid tool state")
 			}
 			messages = append(messages, message{Role: "assistant", Content: answer.Content, ToolCalls: answer.ToolCalls})
+			ids := map[string]bool{}
 			for _, call := range answer.ToolCalls {
 				if ctx.Err() != nil {
 					return fail("Review stopped")
 				}
 				if call.Type != "function" || call.ID == "" || len(call.ID) > 200 || strings.IndexFunc(call.ID, unicode.IsControl) >= 0 || ids[call.ID] {
-					return fail("Agent returned invalid or repeated tool call identity")
+					return fail("Agent returned invalid or duplicate tool call identity")
 				}
 				ids[call.ID] = true
 				result.Stats.ToolCalls++

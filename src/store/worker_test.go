@@ -139,3 +139,40 @@ func TestDurableWorkerCannotOverwriteOperatorCancellation(t *testing.T) {
 		t.Fatal("operator cancellation overwritten", err)
 	}
 }
+
+func TestSupersededDuplicateDeliveryStillReturnsItsStoredResult(t *testing.T) {
+	database, _ := database(t)
+	ctx := context.Background()
+	directory := workerFixture(t)
+	calls := 0
+	var client *runner.Client
+	record := func(key string, generation int64) (store.Job, error) {
+		prepared, err := engine.Prepare(ctx, directory, engine.Preparation{Parent: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if client == nil {
+			request := prepared.Request()
+			client, err = runner.New(runner.Config{Endpoint: "https://model.example/chat", Model: "model", Transport: protocolFunc(func(*http.Request) (*http.Response, error) {
+				calls++
+				return reply(request), nil
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.Close)
+		}
+		return server.RecordReview(ctx, database, prepared, client, t.Name(), key, generation)
+	}
+	first, err := record("delivery", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := record("newer", first.Generation); err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := record("delivery", 0)
+	if err != nil || replayed.ID != first.ID || !replayed.Superseded || replayed.Result == nil || calls != 2 {
+		t.Fatal("superseded duplicate lost its historical result", replayed, err, calls)
+	}
+}

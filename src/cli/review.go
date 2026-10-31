@@ -114,7 +114,11 @@ func review(args []string, stdout, stderr io.Writer) int {
 	superseded := false
 	if database == nil {
 		result = prepared.Review(ctx, client)
+		if err := prepared.Close(); err != nil {
+			result.Report = core.ReviewReport{Identity: result.Report.Identity, Outcome: core.Failed, Reason: "Private workspace cleanup failed"}
+		}
 	} else {
+		// RecordReview closes the artifact itself and persists that outcome; do not re-close.
 		job, persistErr := server.RecordReview(ctx, database, prepared, client, *scope, *jobKey, generation)
 		jobID = job.ID
 		if job.ID != "" {
@@ -136,9 +140,6 @@ func review(args []string, stdout, stderr io.Writer) int {
 		if superseded {
 			fmt.Fprintln(stderr, "Review was superseded by newer work; this result is historical.")
 		}
-	}
-	if err := prepared.Close(); err != nil {
-		result.Report = core.ReviewReport{Identity: result.Report.Identity, Outcome: core.Failed, Reason: "Private workspace cleanup failed"}
 	}
 	var outputErr error
 	if *format == "json" && jobID != "" {

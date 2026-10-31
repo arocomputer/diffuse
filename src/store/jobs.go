@@ -175,9 +175,14 @@ func (s *Store) Get(ctx context.Context, id string) (Job, error) {
 	if !validID(id) {
 		return Job{}, ErrNotFound
 	}
+	return scanJob(s.pool.QueryRow(ctx, jobSelect, id))
+}
+
+// scanJob decodes and revalidates one jobSelect row, on the pool or inside a transaction.
+func scanJob(row pgx.Row) (Job, error) {
 	var job Job
 	var request, profile, exclusions, result []byte
-	err := s.pool.QueryRow(ctx, jobSelect, id).Scan(&job.ID, &job.Scope, &job.Generation, &job.State, &job.Superseded, &job.LeaseExpired, &job.Attempts, &job.AttemptLimit, &request, &profile, &exclusions, &result, &job.CreatedAt, &job.UpdatedAt)
+	err := row.Scan(&job.ID, &job.Scope, &job.Generation, &job.State, &job.Superseded, &job.LeaseExpired, &job.Attempts, &job.AttemptLimit, &request, &profile, &exclusions, &result, &job.CreatedAt, &job.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
 	}

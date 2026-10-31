@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/arocomputer/diffuse/src/workspace"
@@ -101,8 +102,8 @@ func uniqueJSON(data []byte) error {
 					return err
 				}
 				key, ok := keyToken.(string)
-				// Go struct decoding accepts ASCII case aliases; they must not overwrite a prior key.
-				key = strings.ToLower(key)
+				// Go struct decoding folds key case; aliases must not overwrite a prior key.
+				key = foldKey(key)
 				if !ok || keys[key] {
 					return fmt.Errorf("duplicate or invalid JSON key")
 				}
@@ -122,4 +123,17 @@ func uniqueJSON(data []byte) error {
 		return fmt.Errorf("trailing or invalid JSON")
 	}
 	return nil
+}
+
+// foldKey maps each rune to the smallest member of its Unicode simple-folding class,
+// the equivalence encoding/json uses to match object keys to struct fields
+// (so "side", "SIDE" and "\u017fide" collide).
+func foldKey(key string) string {
+	return strings.Map(func(r rune) rune {
+		smallest := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			smallest = min(smallest, f)
+		}
+		return smallest
+	}, key)
 }

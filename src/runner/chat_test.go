@@ -144,7 +144,7 @@ func TestRequestBudgetAndCancellationStopInvestigation(t *testing.T) {
 	}
 }
 
-func TestToolBudgetAndRepeatedCallIDsFailClosed(t *testing.T) {
+func TestToolBudgetAndDuplicateCallIDsFailClosed(t *testing.T) {
 	request, source := reviewInput()
 	call := `{"id":"same-id","type":"function","function":{"name":"search","arguments":"{\"side\":\"head\",\"query\":\"after\",\"path_prefix\":\"\"}"}}`
 	for _, test := range []struct {
@@ -154,7 +154,7 @@ func TestToolBudgetAndRepeatedCallIDsFailClosed(t *testing.T) {
 		wantRequests int
 	}{
 		{"budget", 1, call + "," + strings.ReplaceAll(call, "same-id", "other-id"), 1},
-		{"replayed ID", 64, call, 2},
+		{"duplicate ID in one response", 64, call + "," + call, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client, err := New(Config{Endpoint: "https://model.example/chat", Model: "model", MaxToolCalls: test.budget, Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -169,6 +169,27 @@ func TestToolBudgetAndRepeatedCallIDsFailClosed(t *testing.T) {
 				t.Fatal("unsafe tool execution continued", result)
 			}
 		})
+	}
+}
+
+// Compatible servers number calls per response and may report "stop" with tool calls.
+func TestPerResponseCallIDsAndStopWithToolCallsContinueInvestigation(t *testing.T) {
+	request, source := reviewInput()
+	call := `{"id":"call_0","type":"function","function":{"name":"search","arguments":"{\"side\":\"head\",\"query\":\"after\",\"path_prefix\":\"\"}"}}`
+	turns := 0
+	client, err := New(Config{Endpoint: "https://model.example/chat", Model: "model", Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		turns++
+		if turns <= 2 {
+			return response(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","tool_calls":[` + call + `]}}]}`), nil
+		}
+		return response(finalResponse(core.ReviewReport{Identity: request.Identity, Outcome: core.Completed, ReviewedFiles: []string{"code.go"}})), nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if result := client.Run(context.Background(), request, source, nil); result.Report.Outcome != core.Completed || result.Stats.ToolCalls != 2 {
+		t.Fatal("compatible tool turns were rejected", result.Report)
 	}
 }
 

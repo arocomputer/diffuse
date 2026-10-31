@@ -49,13 +49,22 @@ func TestSearchIsLiteralDeterministicAndExplicitlyBounded(t *testing.T) {
 	}
 }
 
-func TestReadAndSearchDoNotSilentlyTruncateLongLines(t *testing.T) {
-	source := NewSource(Snapshot{Files: map[string]File{"a": {Content: []byte(strings.Repeat("x", maxToolBytes+1))}}})
-	if _, err := source.Read(context.Background(), "head", "a", 1, 1); err == nil {
-		t.Fatal("overlong line silently dropped")
+func TestOverlongLinesDoNotBlockPaginationOrHideLaterMatches(t *testing.T) {
+	long := strings.Repeat("x", maxToolBytes+1)
+	source := NewSource(Snapshot{Files: map[string]File{"a": {Content: []byte("before\n" + long + "\nxafter\n")}}})
+	ctx := context.Background()
+	window, err := source.Read(ctx, "head", "a", 1, 3)
+	if err != nil || !window.Truncated || len(window.Lines) != 1 {
+		t.Fatal("window did not stop before the overlong line", window, err)
 	}
-	read, err := source.Search(context.Background(), "head", "x", "")
-	if err != nil || !read.Truncated {
-		t.Fatal("search truncation hidden", read, err)
+	if _, err := source.Read(ctx, "head", "a", 2, 1); err == nil || !strings.Contains(err.Error(), "start=3") {
+		t.Fatal("overlong line error does not say how to continue", err)
+	}
+	if next, err := source.Read(ctx, "head", "a", 3, 1); err != nil || next.Lines[0].Text != "xafter" {
+		t.Fatal("pagination blocked past overlong line", next, err)
+	}
+	found, err := source.Search(ctx, "head", "x", "")
+	if err != nil || !found.Truncated || len(found.Lines) != 2 || len(found.Lines[0].Text) != clippedLineBytes || found.Lines[1].Line != 3 {
+		t.Fatal("search hid or silently clipped matches", found, err)
 	}
 }

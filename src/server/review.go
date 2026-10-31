@@ -15,7 +15,8 @@ import (
 const leaseDuration = 30 * time.Second
 
 // RecordReview submits and executes prepared input under a durable fenced lease.
-// Completed duplicate deliveries return stored results without another model call.
+// Duplicate deliveries with a stored result, even a since-superseded one, return it
+// without another model call; superseded work without a result is a conflict.
 // It consumes/closes preparation; the caller must read generation before capture.
 // No database/lease authority is sent to the model. This is not a daemon or SCM publisher.
 func RecordReview(ctx context.Context, database *store.Store, prepared *engine.Prepared, client *runner.Client, scope, key string, generation int64) (record store.Job, failure error) {
@@ -31,11 +32,11 @@ func RecordReview(ctx context.Context, database *store.Store, prepared *engine.P
 	if err != nil {
 		return store.Job{}, err
 	}
-	if job.Superseded {
-		return job, store.ErrConflict
-	}
 	if job.Result != nil {
 		return job, nil
+	}
+	if job.Superseded {
+		return job, store.ErrConflict
 	}
 	lease, err := database.Claim(ctx, job.ID, leaseDuration)
 	if err != nil {

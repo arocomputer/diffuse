@@ -61,7 +61,8 @@ errors, credentials and source transcripts are not printed or retained.
 
 Optional `--database-env NAME --scope SCOPE --job-key KEY` records the same
 workflow durably. JSON then includes `job_id` and `superseded`; a superseded
-historical result returns `4`. Stored IDs can be inspected with
+historical result returns `4`, including when a retried delivery's job has since
+been superseded. A superseded job without a stored result is a conflict (`3`). Stored IDs can be inspected with
 `review show/status/cancel`, whose successful-inspection exits are separate.
 
 Failed/cancelled reports contain no publishable findings. Partial output requires
@@ -86,9 +87,11 @@ The initial message includes admitted added-line anchors, file metadata, capture
 identity and exclusions. Tools expose only owned in-memory source:
 
 - `read(side, path, start, count)`: base/head only, at most 200 complete text
-  lines and 64 KiB per call, with one-based positions and explicit truncation.
+  lines and 64 KiB per call, with one-based positions and explicit truncation. A
+  single line over 64 KiB is never returned; the error names the next `start`.
 - `search(side, query, path_prefix)`: literal case-sensitive search, up to 50
-  matches/64 KiB, deterministic path order and explicit truncation. Binary files
+  matches/64 KiB, deterministic path order and explicit truncation. A matching line
+  over 64 KiB is clipped to 1 KiB and marks the result truncated. Binary files
   are not text-searchable. A prefix narrows paths; it is not a regex or glob.
 
 Paths are exact captured map lookups, never host-path resolution. There is no
@@ -114,7 +117,9 @@ not fit; oversized input is not silently presented as fully reviewed. Large
 diff pagination is not implemented yet.
 
 Cancellation reaches the HTTP request and source tools. Exhausted budgets,
-truncated/refused replies, invalid JSON, repeated tool-call identities and invalid
+truncated/refused replies, invalid JSON, duplicate tool-call identities within one
+response (reuse across turns is allowed; `stop` with tool calls is treated as a tool
+turn for compatible servers) and invalid
 identity/evidence/coverage produce failure. There are no automatic repairs or
 retries. Invalid tool arguments receive a bounded error, counting toward budget.
 

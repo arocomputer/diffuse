@@ -13,8 +13,10 @@ func TestToolArgumentsRejectAmbiguousJSONAndHostCapabilities(t *testing.T) {
 			t.Fatal("accepted unsafe or ambiguous read", output)
 		}
 	}
-	if err := uniqueJSON([]byte(`{"path":"code.go","Path":"other"}`)); err == nil {
-		t.Fatal("case alias overwrote a JSON field")
+	for _, document := range []string{`{"path":"code.go","Path":"other"}`, `{"side":"head","\u017fide":"base"}`, `{"k":1,"\u212a":2}`} {
+		if err := uniqueJSON([]byte(document)); err == nil {
+			t.Fatal("case alias overwrote a JSON field", document)
+		}
 	}
 	if output := executeTool(context.Background(), source, "shell", `{}`); !strings.Contains(output, "unsupported tool") {
 		t.Fatal("host tool was available")

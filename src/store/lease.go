@@ -60,15 +60,16 @@ func (s *Store) Claim(ctx context.Context, id string, duration time.Duration) (L
 	if err := tx.QueryRow(ctx, `UPDATE diffuse.jobs SET state='running',attempts=attempts+1,lease_token=$2,lease_until=clock_timestamp()+($3::bigint*interval '1 millisecond'),updated_at=clock_timestamp() WHERE id=$1 RETURNING lease_until`, chosen, lease.Token, duration.Milliseconds()).Scan(&lease.Until); err != nil {
 		return Lease{}, fmt.Errorf("cannot acquire review lease")
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return Lease{}, fmt.Errorf("review claim outcome unknown; do not execute without confirmed lease")
-	}
-	lease.Job, err = s.Get(ctx, chosen)
+	// Read inside the transaction: a failed read after commit would strand a consumed attempt.
+	lease.Job, err = scanJob(tx.QueryRow(ctx, jobSelect, chosen))
 	if err != nil {
 		return Lease{}, err
 	}
 	if lease.Job.State != "running" || lease.Job.Superseded {
 		return Lease{}, ErrLease
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Lease{}, fmt.Errorf("review claim outcome unknown; do not execute without confirmed lease")
 	}
 	return lease, nil
 }
@@ -104,6 +105,7 @@ func (s *Store) Finish(ctx context.Context, id, token string, result engine.Revi
 		return fmt.Errorf("result does not match pinned review input and execution profile")
 	}
 	if result.Exclusions == nil {
+		// Equality above admits nil only for a job with no exclusions; store [] not null.
 		result.Exclusions = job.Exclusions
 	}
 	data, err := json.Marshal(result)

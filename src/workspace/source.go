@@ -11,6 +11,9 @@ import (
 
 const maxToolBytes = 64 << 10
 
+// clippedLineBytes bounds the prefix Search shows of a line too long to return whole.
+const clippedLineBytes = 1 << 10
+
 // Source is an owned, read-only capability over admitted bytes, with no host paths.
 // Concurrent reads are safe; no filesystem, command or network tool is exposed.
 type Source struct {
@@ -32,7 +35,8 @@ type SourceLine struct {
 	Text string `json:"text"`
 }
 
-// ReadResult never silently drops excess source; Truncated indicates unread data.
+// ReadResult never silently drops excess source; Truncated indicates unread data,
+// including Search lines clipped because they exceed the tool byte limit.
 type ReadResult struct {
 	Lines     []SourceLine `json:"lines"`
 	Truncated bool         `json:"truncated"`
@@ -70,6 +74,7 @@ func (s *Source) Manifest() []Entry {
 }
 
 // Read returns up to 200 numbered lines and 64 KiB of text from one admitted file.
+// A line over 64 KiB is never returned; the error names the start that skips it.
 func (s *Source) Read(ctx context.Context, side, name string, start, count int) (ReadResult, error) {
 	if err := ctx.Err(); err != nil {
 		return ReadResult{}, err
@@ -100,7 +105,7 @@ func (s *Source) Read(ctx context.Context, side, name string, start, count int) 
 		}
 		if len(result.Lines) == count || used+len(lines[i]) > maxToolBytes {
 			if len(result.Lines) == 0 {
-				return ReadResult{}, fmt.Errorf("source line exceeds tool byte limit")
+				return ReadResult{}, fmt.Errorf("source line %d exceeds tool byte limit; continue at start=%d", i+1, i+2)
 			}
 			result.Truncated = true
 			break
@@ -112,7 +117,8 @@ func (s *Source) Read(ctx context.Context, side, name string, start, count int) 
 }
 
 // Search performs literal, case-sensitive text search, with a path prefix filter.
-// It returns at most 50 complete matches/64 KiB and explicit truncation.
+// It returns at most 50 matches/64 KiB and explicit truncation. A matching line over
+// 64 KiB is returned clipped to its first 1 KiB and marks the result truncated.
 func (s *Source) Search(ctx context.Context, side, query, prefix string) (ReadResult, error) {
 	if err := ctx.Err(); err != nil {
 		return ReadResult{}, err
@@ -151,6 +157,10 @@ func (s *Source) Search(ctx context.Context, side, query, prefix string) (ReadRe
 			if !strings.Contains(line, query) {
 				continue
 			}
+			if len(line) > maxToolBytes {
+				line = clipLine(line)
+				result.Truncated = true
+			}
 			if len(result.Lines) == 50 || used+len(line) > maxToolBytes {
 				result.Truncated = true
 				return result, nil
@@ -183,4 +193,13 @@ func sourceLines(content []byte) []string {
 		return nil
 	}
 	return strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
+}
+
+// clipLine keeps a valid UTF-8 prefix of at most clippedLineBytes.
+func clipLine(line string) string {
+	n := clippedLineBytes
+	for n > 0 && !utf8.RuneStart(line[n]) {
+		n--
+	}
+	return line[:n]
 }
