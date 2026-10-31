@@ -7,7 +7,7 @@
 # digests into one multi-architecture manifest.
 #
 # UNCHANGED and load-bearing - do not simplify these away:
-#   * semver validation and the check that the tag descends from main
+#   * semver validation and the check that the tag descends from v1
 #   * cosign signing of the DIGEST, not a tag
 #   * SBOM and provenance mode=max
 #   * the digest-pinned self-host bundle and its sha256
@@ -63,7 +63,7 @@ jobs:
         with:
           fetch-depth: 0   # the ancestry check below needs full history
 
-      # A tag that does not descend from main would publish an image built from code that
+      # A tag that does not descend from v1 would publish an image built from code that
       # was never reviewed on the default branch.
       - name: Validate release tag
         env:
@@ -74,8 +74,8 @@ jobs:
             echo "Release tags must be semantic versions such as v1.2.3" >&2
             exit 1
           fi
-          if ! git merge-base --is-ancestor "$RELEASE_COMMIT" origin/main; then
-            echo "Release tags must point to a commit on main" >&2
+          if ! git merge-base --is-ancestor "$RELEASE_COMMIT" origin/v1; then
+            echo "Release tags must point to a commit on v1" >&2
             exit 1
           fi
 

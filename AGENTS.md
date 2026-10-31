@@ -98,7 +98,7 @@ does not live in this repository.
 
 - Before the first push, name the branch `<type>/<slug>`. Use the PR title's
   conventional type or scope plus two or three lowercase words, for example
-  `bench/real-launches` or `fix/tool-tree-compaction`. Never push `main`, a bare
+  `bench/real-launches` or `fix/tool-tree-compaction`. Never push `v1`, a bare
   SHA, or a vague generated name.
 - Only commit files you changed in this session. Stage explicit paths; never
   `git add .` or `git add -A`.
@@ -109,7 +109,7 @@ does not live in this repository.
 - After code changes, run `./x check`. Run `./x integration` when the change
   touches `subprocess`, filesystem paths, the sandbox, or the mirror.
 - Review a PR without checking it out. Use `gh pr view`, `gh pr diff`, and
-  local `main`.
+  local `v1`.
 - Write GitHub comments to a temp file and post with
   `gh issue/pr comment --body-file`.
 - Planned PRs include `closes #<issue>` when they are tied to one GitHub issue.
