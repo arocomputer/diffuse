@@ -11,21 +11,44 @@ of the self-hosted path. Licensing is not decided yet.
 
 Go is the chosen backend language because the application orchestrates Git,
 HTTP, persistence, indexing and external agent processes. Its operational
-footprint and concurrency model fit a self-hosted service. It does not make
-review quality automatic, and Python or TypeScript are not inherently incapable
-of running workers. There is no evidence for the earlier numerical rewrite
-schedule or productivity claims; do not plan around those estimates.
+footprint and concurrency model fit a self-hosted service. Language selection
+does not establish review quality; do not make performance or delivery-time
+claims without measurements.
 
-Use one module with source under `src/`: `cmd/diffuse`, `core`, `engine`,
-`server`, and `runner`. Do not create a `cloud` package, separate SDK, public
+Use one module with packages under `src/`: `cli`, `core`, `workspace`,
+`engine`, `server`, and `runner`. Do not create a `cloud` package, separate SDK, public
 wire protocol, or fleet of microservices before a concrete use needs them.
 Separate execution processes when credentials require it; directory names
 alone do not establish isolation.
 
+| Package | Current responsibility | Allowed direction |
+| --- | --- | --- |
+| `cli` | Process entry/arguments, cancellation, JSON manifest output | Calls workspace; no Git parsing or review domain logic |
+| `workspace` | Git reads, confined source capture, diff anchors and content identity | Uses core; no CLI/server/provider dependency |
+| `core` | Report/input types and pure validation | Standard library only; no filesystem, network, storage or subprocesses |
+| `engine`, `runner`, `server` | Planned responsibilities documented in their READMEs | No implementations or stable extension APIs yet |
+| `scripts` | Repository docs/pins and runtime artifact checks | Development tooling, not application imports |
+
+## Current capture data flow
+
+```text
+CLI flags + cancellation
+  → workspace: resolve local base/head, enumerate index-selected paths
+  → copy bounded working bytes and base blobs
+  → derive added-line anchors from captured temporary bytes
+  → compute full change identity and return owned source maps
+  → CLI JSON manifest (request only; source quotes are still sensitive)
+```
+
+`core.ValidateReport` is a separate pure operation for future agent output; the
+capture command neither invokes it on a model result nor produces a review.
+No durable state, provider calls, background worker or server participates.
+See [contracts](contracts.md) and [capture](capture.md) for exact guarantees.
+
 ## Deployment
 
 Native development and containers are both supported build paths for the CLI
-scaffold. A static, dependency-free reviewer is **not** promised: Git is an
+and capture path. A static, dependency-free reviewer is **not** promised: Git is an
 external executable, and native parser bindings may require CGO and libc.
 
 The Docker build uses a full Go/C toolchain and a smaller Debian runtime with
@@ -51,6 +74,12 @@ network exposure.
 
 ## Agents and quality
 
+Choose the initial agent using measured review quality, latency, consumption
+and reliability, subject to the operator's available credentials. Do not infer
+the code author's agent to automatically select its opposite. V1 implemented
+provenance routing as well as a separate verifier; neither is a v2 prerequisite.
+The operator retains the explicit choice; there is no automatic routing yet.
+
 An agent is replaceable execution machinery. Its provider/model identity,
 credentials, tool permissions and budgets must be explicit. Do not require two
 vendors, assume a CLI accepts unverified flags, or treat provider subscriptions
@@ -61,3 +90,12 @@ Keep revision binding, evidence checks, safe paths, deduplication and failure
 visibility. Evaluate separate verification and graph retrieval against simpler
 baselines before making them universal requirements. Deterministic unit tests
 are not evidence that a reviewer catches real defects without noise.
+
+The first implemented slice captures local source bytes and validates reports,
+not agent execution. Identity includes base/head commits, a canonical workspace
+digest, and a digest of captured change data; HEAD alone cannot identify local
+dirty edits. The validator checks identity, head-side diff anchors, verbatim
+anchor evidence, and declared coverage. Reports distinguish completed, partial, failed and
+cancelled runs. Rejected data fails the report instead of being silently
+removed to manufacture an apparently clean result. The three evaluation seeds
+in `evals/` are synthetic starting material, not measured agent results.

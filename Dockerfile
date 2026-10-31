@@ -5,10 +5,10 @@ WORKDIR /build
 ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=1
 COPY go.mod ./
 COPY src/ ./src/
-RUN --mount=type=cache,target=/root/.cache/go-build \
+RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     go vet ./... \
     && go test -race -count=1 ./... \
-    && go build -trimpath -o /out/diffuse ./src/cmd/diffuse
+    && go build -trimpath -o /out/diffuse ./src/cli
 
 # Git and CA roots are deliberate runtime dependencies of repository handling.
 # This is NOT an agent sandbox; do not add vendor credentials or a Docker socket.

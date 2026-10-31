@@ -1,11 +1,12 @@
 name: Bug report
-description: Report a reproducible problem in the v2 scaffold.
+description: Report a reproducible problem in v2 capture or infrastructure.
 body:
   - type: markdown
     attributes:
       value: |
         V2 does not run reviews yet. Report vulnerabilities privately to
-        security@intuitum.sh. Do not attach secrets, .env files, or proprietary source.
+        security@aro.computer. Do not attach secrets, .env files, private capture
+        manifests, or proprietary source. Use a minimal synthetic reproduction.
   - type: textarea
     id: reproduction
     attributes:

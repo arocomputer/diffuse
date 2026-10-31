@@ -1,0 +1,49 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/arocomputer/diffuse/src/workspace"
+)
+
+// capture is a temporary input diagnostic, not the intended public review workflow.
+func capture(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("capture", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	base := flags.String("base", "HEAD", "explicit comparison revision; no fetch or merge-base inference")
+	untracked := flags.Bool("include-untracked", false, "include non-ignored untracked files")
+	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "diffuse capture: unexpected positional argument")
+		return 2
+	}
+	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(signals, time.Minute)
+	defer cancel()
+	snapshot, err := workspace.Capture(ctx, ".", workspace.Options{Base: *base, IncludeUntracked: *untracked})
+	if err != nil {
+		fmt.Fprintln(stderr, "diffuse capture:", err)
+		return 1
+	}
+	encoder := json.NewEncoder(stdout)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(snapshot); err != nil {
+		fmt.Fprintln(stderr, "diffuse capture: cannot write manifest")
+		return 1
+	}
+	return 0
+}

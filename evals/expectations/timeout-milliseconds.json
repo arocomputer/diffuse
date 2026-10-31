@@ -1,0 +1,4 @@
+{
+  "expected_issues": ["A 2000 ms timeout becomes 2000 seconds instead of 2 seconds."],
+  "known_clean": false
+}
