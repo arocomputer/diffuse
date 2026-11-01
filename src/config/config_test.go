@@ -34,10 +34,10 @@ func TestResolveSelectsByNameThenEnvironmentThenDefault(t *testing.T) {
 }
 
 func TestResolveWithoutAProfileFailsWithAnInitHint(t *testing.T) {
-	if _, _, err := (File{}).Resolve(env(nil), ""); err == nil || !strings.Contains(err.Error(), "diffuse init") {
+	if _, _, err := (File{}).Resolve(env(nil), ""); err == nil || !strings.Contains(err.Error(), "diffuse setup") {
 		t.Fatalf("error = %v", err)
 	}
-	if _, _, err := (File{}).Resolve(env(nil), "missing"); err == nil || !strings.Contains(err.Error(), "diffuse init --name missing") {
+	if _, _, err := (File{}).Resolve(env(nil), "missing"); err == nil || !strings.Contains(err.Error(), "diffuse settings list") {
 		t.Fatalf("unknown profile: %v", err)
 	}
 }

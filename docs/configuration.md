@@ -1,7 +1,7 @@
 # Configuration
 
 Execution is configured by named **profiles** in `~/.diffuse/config.toml`
-(`DIFFUSE_HOME` relocates the directory; it must be absolute). `diffuse init` writes a
+(`DIFFUSE_HOME` relocates the directory; it must be absolute). `diffuse setup` writes a
 profile and `diffuse settings` edits the file; you can also edit the TOML directly. The
 directory is created `0700` and the file `0600`, written atomically. Unknown keys are
 errors, so a typo cannot silently change how a review runs. Saving rewrites the file and
@@ -21,8 +21,8 @@ profile. Names are 1-32 lowercase letters, digits, `-` or `_`.
 | `api` | An OpenAI-compatible Chat Completions endpoint (Ollama, vLLM, OpenRouter, Azure chat, Gemini's compatibility endpoint) | `endpoint`, `model`; key in `api_key_env` (default `DIFFUSE_API_KEY`) if the server wants one |
 | `anthropic` | Anthropic's Messages API | `model`; key in `ANTHROPIC_API_KEY` |
 | `openai` | OpenAI's Responses API, stateless | `model`; key in `OPENAI_API_KEY` |
-| `claude` | Claude Code in a sandbox ([agents](agents.md)) | its own login (`diffuse login`) |
-| `codex` | Codex in a sandbox | its own login |
+| `claude` | Diffuse's own copy of Claude Code, in a sandbox ([agents](agents.md)) | signed in by `diffuse setup` |
+| `codex` | Diffuse's own copy of Codex, in a sandbox | signed in by `diffuse setup` |
 | `command` | Any program: prompt on stdin, JSON report on stdout | `command` |
 
 ```toml
@@ -51,7 +51,8 @@ kind = "command"
 command = ["my-agent", "--review"]
 ```
 
-`executable` overrides a vendor binary name. `command` is a JSON array; `pass_env` is a
+`executable` points a `claude` or `codex` profile at a binary you manage yourself instead of
+Diffuse's pinned copy (advanced; then the flags may not match what Diffuse was tested with). `command` is a JSON array; `pass_env` is a
 list. Provider keys are only ever **named** in a profile; they live in the environment or
 your secret manager and go into the request header alone, never into the prompt, a
 subprocess environment, the result or saved history.
@@ -96,5 +97,6 @@ environment, an isolated temporary `HOME`, no global or system configuration and
 ambient `GIT_*` overrides. Do not put keys in arguments, images, test fixtures or
 manifests.
 
-Review history lives under `~/.diffuse/reviews` ([usage](usage.md#saved-reviews)); agent
-logins live under `~/.diffuse/agents/<profile>`, separate from your own.
+Review history lives under `~/.diffuse/reviews` ([usage](usage.md#saved-reviews)); the
+managed agents and their sign-ins live under `~/.diffuse/agents/<name>`, separate from any
+agent you installed yourself.

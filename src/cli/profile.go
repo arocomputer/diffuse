@@ -2,15 +2,12 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/arocomputer/diffuse/src/agent"
 	"github.com/arocomputer/diffuse/src/backend"
@@ -18,51 +15,13 @@ import (
 	"github.com/arocomputer/diffuse/src/runner"
 )
 
-// input is where `init` reads missing answers; tests replace it.
+// input is where prompts read answers; tests replace it.
 var input io.Reader = os.Stdin
 
-// loginCommand signs an agent profile in through the vendor's own flow.
-func loginCommand(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("login", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: diffuse login [PROFILE] [-- vendor sign-in arguments]")
-		flags.PrintDefaults()
-	}
-	positional, err := parseInterspersed(flags, args)
-	if err != nil {
-		if err == flag.ErrHelp {
-			return 0
-		}
-		return 2
-	}
-	selected, vendor := "", []string(nil)
-	if len(positional) > 0 {
-		selected, vendor = positional[0], positional[1:]
-	}
-	name, profile, err := backend.Resolve(selected)
-	if err != nil {
-		fmt.Fprintln(stderr, "diffuse login:", err)
-		return 2
-	}
-	settings, err := backend.AgentConfig(name, profile, 0)
-	if err != nil {
-		fmt.Fprintln(stderr, "diffuse login:", err)
-		return 3
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := agent.Login(ctx, settings, vendor, input, stdout, stderr); err != nil {
-		fmt.Fprintln(stderr, "diffuse login:", err)
-		return 1
-	}
-	return 0
-}
-
-// initCommand writes one execution profile to config.toml, prompting for what an
-// api profile's flags leave out. It never asks for or stores a provider key or an
-// agent login: a profile names an environment variable, and `diffuse login` lets
-// the vendor's own flow store the agent's credential.
+// initCommand is the scriptable, low-level way to write a named execution profile to
+// config.toml; `diffuse setup` is the guided way and also installs and signs in the
+// managed agents. It never asks for or stores a provider key: a profile names an
+// environment variable.
 func initCommand(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("init", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -146,7 +105,7 @@ func initCommand(args []string, stdout, stderr io.Writer) int {
 		_, profile, _ := file.Resolve(os.Getenv, *name)
 		fmt.Fprintf(stdout, "Export your API key as %s, then run 'diffuse review'.\n", profile.APIKeyEnv)
 	case "claude", "codex":
-		fmt.Fprintf(stdout, "Run 'diffuse login %s' to sign the agent in, then 'diffuse review'.\n", *name)
+		fmt.Fprintf(stdout, "Run 'diffuse setup --reviewer %s' to install and sign in Diffuse's own copy, then 'diffuse review'.\n", *kind)
 		if _, profile, err := file.Resolve(os.Getenv, *name); err == nil {
 			if settings, err := backend.AgentConfig(*name, profile, 0); err == nil {
 				if _, err := agent.New(settings); err != nil {

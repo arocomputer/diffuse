@@ -202,7 +202,7 @@ func TestDoctorReportsMissingSignInAndStartFailures(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	checks := Doctor(context.Background(), Config{Kind: Claude, Home: home, Sandbox: "none"})
-	if len(checks) != 3 || !checks[0].OK || !checks[1].OK || checks[1].Detail != "9.9.9 (Fake)" || checks[2].OK || !strings.Contains(checks[2].Detail, "diffuse login") {
+	if len(checks) != 3 || !checks[0].OK || !checks[1].OK || checks[1].Detail != "9.9.9 (Fake)" || checks[2].OK || !strings.Contains(checks[2].Detail, "diffuse setup") {
 		t.Fatalf("checks = %+v", checks)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho signed in as someone\nexit 0\n"), 0o700); err != nil {

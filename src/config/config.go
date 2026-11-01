@@ -45,6 +45,9 @@ type File struct {
 	Profiles       map[string]Profile `toml:"profile,omitempty"`
 }
 
+// ErrNotConfigured means no reviewer has been chosen yet; `diffuse setup` fixes it.
+var ErrNotConfigured = errors.New("no reviewer is set up yet; run 'diffuse setup'")
+
 // DefaultAPIKeyEnv is read when a generic api profile names no key variable.
 const DefaultAPIKeyEnv = "DIFFUSE_API_KEY"
 
@@ -139,11 +142,11 @@ func (f File) validate() error {
 func (f File) Resolve(getenv func(string) string, selected string) (string, Profile, error) {
 	name := first(selected, getenv("DIFFUSE_PROFILE"), f.DefaultProfile)
 	if name == "" {
-		return "", Profile{}, errors.New("no review profile is configured; run 'diffuse init'")
+		return "", Profile{}, ErrNotConfigured
 	}
 	profile, ok := f.Profiles[name]
 	if !ok {
-		return "", Profile{}, fmt.Errorf("profile %q does not exist; run 'diffuse init --name %s'", name, name)
+		return "", Profile{}, fmt.Errorf("profile %q does not exist; see 'diffuse settings list'", name)
 	}
 	profile.Kind = first(profile.Kind, "api")
 	provider := hosted[profile.Kind]
