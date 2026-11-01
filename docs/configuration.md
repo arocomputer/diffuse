@@ -36,6 +36,7 @@ kind = "claude"              # or "codex"
 model = "sonnet"             # optional; the agent's own default otherwise
 pass_env = ["ANTHROPIC_API_KEY"]   # optional: variables forwarded to the agent
 sandbox = "bwrap"            # bwrap (default when installed) or none
+verify = true                # optional: agreement check on every review
 
 [profile.mine]
 kind = "command"

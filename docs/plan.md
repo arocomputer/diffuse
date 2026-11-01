@@ -252,7 +252,7 @@ measured.
 Today one investigation runs against one endpoint, and nothing re-checks what
 it reports. Quality work starts with measurement, not features.
 
-- **Evals.** `./x evals` runs explicit, operator-authorized comparisons over
+- **Evals.** (Implemented as `diffuse eval`; see [evals](evals.md).) Explicit, operator-authorized comparisons over
   labelled changes kept outside the repository (default `~/.diffuse/evals/`).
   Each case pins a change and lists the true defects (path, line, class), with
   realistic clean changes alongside. Reported per run and per profile: valid
@@ -262,10 +262,12 @@ it reports. Quality work starts with measurement, not features.
 - **Dogfood corpus.** Diffuse reviews its own pull requests; the maintainer
   labels each finding (real, noise, duplicate) and each miss found later.
   Labels feed the eval set. Private source and answers stay out of the repo.
-- **Verification pass.** A second, independent investigation per candidate
-  finding with the same bounded tools and a separate prompt, which must
-  confirm the defect with captured evidence or the finding is dropped and
-  counted. Whether the verifier uses the same profile or a different one, and
+- **Verification pass.** (Implemented as an opt-in agreement check, `--verify`:
+  a second independent run on the finding's file must reproduce it or it is
+  dropped and counted. A separate verifier prompt and profile are not built.)
+  Originally: a second, independent investigation per candidate finding with the
+  same bounded tools and a separate prompt, which must confirm the defect with
+  captured evidence or the finding is dropped and counted. Whether the verifier uses the same profile or a different one, and
   whether verification is on by default, is decided by the eval results.
 - **Semantic deduplication** of findings that describe one defect, with
   exact-line validation unchanged.
