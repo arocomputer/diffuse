@@ -1,76 +1,56 @@
-# Proposed CLI roadmap
+# CLI reference
 
-Diffuse should provide a review-focused terminal workflow: inspect changes,
-understand findings, and manage review execution without leaving the terminal.
-This is a proposed roadmap, **not a command reference for implemented features**.
-Today `help`, `version`, the `capture` diagnostic and an explicitly configured
-API-backed `review` are implemented. See [review](review.md) and
-[configuration](configuration.md) for current flags and exit codes. The shorthand
-examples below remain proposals, not the current command reference.
+The commands below are implemented. Planned commands and the direction of the
+interface are in the [delivery plan](plan.md#command-surface). Flags use the
+standard Go parser: `-flag` and `--flag` are equivalent, and a stored review ID
+may appear before or after its flags.
 
-## First public workflow (planned)
+## Commands
 
-```sh
-diffuse review
-diffuse review --base main
-diffuse review --working-tree
-diffuse review --instructions "focus on error handling"
-diffuse review --json
-diffuse review --text
-```
-
-- Default: review committed changes from the current branch's merge-base with
-  the selected base. Discover the repository's default branch from local Git
-  metadata, and explain how to choose a base if discovery is ambiguous. Do not
-  silently fetch or guess that every repository uses `main`.
-- `--base` selects the comparison branch/revision; `--working-tree` explicitly
-  adds staged/unstaged tracked edits to the branch review. Untracked files need
-  a further explicit inclusion option. Exact flags remain subject to testing.
-- Capture immutable base/head source for branch review. The diagnostic's
-   `--committed` mode supplies committed-only source and context. The implemented
-   review command uses shared preparation and captured-only API tools; external
-   agents still need proven process isolation. Do not quietly use dirty files
-   while claiming to review a committed head.
-- Human-readable comments first; plain text when piped; explicit JSON for tools.
-  Findings must explain a concrete failure and location, not dump agent chatter.
-- Support a diff layout after basic findings are useful. Rendering must consume
-  captured source, not reread a changed live file to build excerpts.
-
-The internal workspace `capture.go` remains appropriate: capture describes the
-operation that pins review inputs. `src/cli/capture.go` is just diagnostic command
-wiring. When the real review workflow exists, move the diagnostic to a debug
-surface or remove it; do not make users orchestrate capture and agents manually.
-
-## History and subsequent commands
-
-| Command | Purpose and prerequisite |
+| Command | Behavior |
 | --- | --- |
-| `review show ID` | Implemented with optional PostgreSQL persistence; reopen validated saved output. |
-| `review status ID`, `review cancel ID` | Implemented persisted state inspection/cancellation; no model call. |
-| `review --resume` | Continue only a genuinely resumable run with matching input/config identity. Never restart blindly and call it resume. |
-| `config [PATH]` | Explain effective review rules/instructions, their origin and precedence. |
-| `settings` | Local presentation and server/agent preferences; not team administration hidden in the CLI. |
-| `agent ...` | Inspect/configure supported execution and authentication methods without putting keys in process arguments. |
+| `diffuse`, `help`, `-h`, `--help` | Print top-level help |
+| `version`, `--version` | Print the development version; not a release identity |
+| `review --endpoint URL --model ID [--base REV]` | Review committed branch changes through the named Chat Completions API |
+| `review --working [--include-untracked]` | Review working-tree changes instead of committed ones |
+| `review --database-env NAME --scope SCOPE --job-key KEY ...` | Opt in to durable execution and history |
+| `review show\|status\|cancel ID [--database-env NAME] [--format text\|json]` | Read or cancel a persisted review; no model call |
+| `database migrate [--database-env NAME]` | Apply checksummed review-store migrations |
+| `debug capture [--base REV] [--committed \| --include-untracked]` | Print a local change manifest; calls no provider |
 
-Define documented script exit codes when these operations exist. Status
-completion and presence of findings must be separate; a completed review with
-bugs must not be reported as an execution failure. Partial coverage must never
-be mistaken for a clean completed review.
+`review --help` and `review show --help` print the flags, budgets and
+disclosure rules for that command. See [review](review.md) for the full flag
+list, [capture](capture.md) for input semantics and [storage](storage.md) for
+durable mode. Environment variables and credentials are in
+[configuration](configuration.md).
 
-## Independent operation
+## Exit codes
 
-Diffuse must work locally without an
-Aro account, service API key, origin remote, or tier entitlement. Bring an
-agent/subscription/key/local model through a supported execution profile.
-Authentication to an optional self-hosted server is a separate concern from
-provider authentication; no remote server is required for local review.
+The exit code reports the execution, never whether the code is correct.
 
-Sensitive source disclosure controls must exist before agent calls, with
-visible exclusions and explicit, scoped overrides. An override for one file
-must not disable checks for every file. Re-evaluate authorization and captured
-input identity on resume. Do not silently switch providers when auth/budgets fail.
+### `review`
 
-Credit tiers and mandatory cloud login are outside this roadmap. Defer automatic
-updates, autonomous fixes and a full terminal UI until one bounded review works
-well. Useful findings and dependable input/status semantics are the first
-acceptance criteria.
+| Code | Meaning |
+| --- | --- |
+| `0` | Completed with no findings; not proof the code is safe |
+| `1` | Completed with findings |
+| `2` | Invalid arguments or execution configuration; no model request |
+| `3` | Preparation, provider, budget, output, validation or output failure |
+| `4` | Partial review, whether or not it has findings; also a superseded durable result |
+| `130` | Cancelled by interrupt or termination |
+
+A superseded job without a stored result is a conflict (`3`).
+
+### `review show`, `status`, `cancel`
+
+`0` when the inspection or cancellation succeeded, regardless of the saved
+outcome. `2` for invalid arguments or a missing database URL. `3` for a
+database or lookup failure. `show` returns `4` when the job has no terminal
+report yet.
+
+### `debug capture`, `database migrate`
+
+`0` success, `1` capture, read, resolve or output failure (`debug capture`
+only), `2` invalid arguments, `3` database failure (`database migrate`).
+Interrupt or termination cancels capture; its handled failure returns `1`.
+No review was completed merely because capture returned zero.

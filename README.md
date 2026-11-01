@@ -5,7 +5,7 @@ The goal is useful codebase-aware review for solo developers and enterprises,
 with their choice of agents, supported subscriptions, API keys, or local models.
 
 **Status: early local review implementation; quality not yet evaluated.** The
-binary supports `help`, `version`, `capture`, and `review`. The shared backend
+binary supports `help`, `version`, `review`, `database` and the `debug capture` diagnostic. The shared backend
 prepares disclosure-filtered input, runs a bounded Chat Completions investigation
 and validates reports. Optional PostgreSQL persistence adds fenced jobs, history,
 status and cancellation. No HTTP service, GitHub integration or external-agent
@@ -16,15 +16,15 @@ already licensed open source. V1's license is unchanged.
 ## Build and check
 
 Install Go 1.27.3, Git, and a C compiler (race tests need it). The current
-reference environment is Linux/POSIX. Base new work on `v2`, not default `v1`:
+reference environment is Linux/POSIX. `v2` is the default branch; `v1` is a preserved snapshot.
 
 ```sh
 ./x check             # docs/pins, formatting, module consistency, vet, race tests
 ./x build             # bin/diffuse
 ./x smoke             # built CLI against a disposable local Git fixture
 ./bin/diffuse help
-./bin/diffuse capture --base HEAD
-./bin/diffuse capture --committed --base origin/v2
+./bin/diffuse debug capture --base HEAD
+./bin/diffuse debug capture --committed --base origin/v2
 ./x container         # Docker required; native image build and runtime checks
 ./x integration       # disposable PostgreSQL 17; native tools or Docker
 ```
@@ -33,7 +33,7 @@ Docker is optional for native development. The container is a development
 packaging build, not a long-running service. `compose.yaml` starts only an optional
 development PostgreSQL instance; see [deployment](docs/deployment.md).
 
-`capture` prints a local change manifest, not a review, and calls no provider.
+`debug capture` prints a local change manifest, not a review, and calls no provider.
 Its default includes staged and unstaged tracked changes relative to HEAD.
 Use `--base <revision>` for an explicit comparison and `--include-untracked`
 to include non-ignored untracked files. Source quotes in the manifest may be
@@ -73,7 +73,7 @@ src/
   core/          change identity, report contracts and validation
   workspace/     bounded capture and disclosure
   engine/        shared preparation, investigation and report acceptance
-  server/        durable review orchestration; HTTP/GitHub still planned
+  worker/        durable review execution under leases; HTTP/GitHub still planned
   store/         PostgreSQL jobs, leases, history and migrations
   runner/        bounded model API loop; external-agent processes still planned
 ```
@@ -98,8 +98,8 @@ See [architecture decisions](docs/architecture.md), [v1 preservation](PORTING.md
 The [documentation index](docs/README.md) covers development, testing,
 configuration, contracts, deployment, security and current implementation status.
 
-The intended command experience is described in [CLI direction](docs/cli.md).
-`capture` remains a temporary diagnostic; it is not the review product interface.
+Commands and exit codes are in the [CLI reference](docs/cli.md); the direction is in the
+[delivery plan](docs/plan.md). `debug capture` is a diagnostic, not the review interface.
 
 ## Contact
 

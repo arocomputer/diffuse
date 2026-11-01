@@ -12,12 +12,14 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/runner"
-	"github.com/arocomputer/diffuse/src/server"
 	"github.com/arocomputer/diffuse/src/store"
+	"github.com/arocomputer/diffuse/src/worker"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
@@ -114,7 +116,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	if database == nil {
 		result = prepared.Review(ctx, client)
 	} else {
-		job, persistErr := server.RecordReview(ctx, database, prepared, client, *scope, *jobKey, generation)
+		job, persistErr := worker.RecordReview(ctx, database, prepared, client, *scope, *jobKey, generation)
 		jobID = job.ID
 		if job.ID != "" {
 			fmt.Fprintln(stderr, "Review ID:", job.ID)
@@ -196,8 +198,25 @@ func renderReview(output io.Writer, result engine.ReviewResult, format string) e
 	return err
 }
 
-// terminalText escapes control/non-ASCII data, including ANSI and bidi controls.
+// terminalText makes model and source data safe to print: control, format (bidi,
+// zero-width), separator and invalid-UTF-8 content is escaped, and a backslash is
+// doubled so escapes stay unambiguous. Printable non-ASCII text is kept readable.
 func terminalText(text string) string {
-	quoted := strconv.QuoteToASCII(text)
-	return quoted[1 : len(quoted)-1]
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		r, size := utf8.DecodeRuneInString(text[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&out, `\x%02x`, text[i])
+		case r == '\\':
+			out.WriteString(`\\`)
+		case unicode.IsPrint(r):
+			out.WriteRune(r)
+		default:
+			quoted := strconv.QuoteRuneToASCII(r)
+			out.WriteString(quoted[1 : len(quoted)-1])
+		}
+		i += size
+	}
+	return out.String()
 }

@@ -45,25 +45,18 @@ default-branch discovery when `--base` is absent. Dirty context is ignored.
 files only in working mode. There is no fetch or repository script execution.
 
 `--format text` is the default. Findings include path, line, explanation and
-captured added-line evidence, not a live-file reread. Control/non-ASCII characters
-are escaped for terminal safety. `--format json` emits the validated report,
+captured added-line evidence, not a live-file reread. Control, bidirectional and
+other invisible characters are escaped for terminal safety; printable Unicode is kept. `--format json` emits the validated report,
 execution profile digest, statistics and exclusions. Model chatter, raw provider
 errors, credentials and source transcripts are not printed or retained.
 
-| Exit | Meaning |
-| --- | --- |
-| `0` | Completed with no findings; not proof the code is safe |
-| `1` | Completed with findings |
-| `2` | Invalid arguments or execution configuration; no model request |
-| `3` | Preparation, provider, budget, output, validation or output failure |
-| `4` | Partial review, whether or not it has findings |
-| `130` | Cancelled by interrupt/termination |
+Exit codes are listed once, in the [CLI reference](cli.md#exit-codes).
 
 Optional `--database-env NAME --scope SCOPE --job-key KEY` records the same
 workflow durably. JSON then includes `job_id` and `superseded`; a superseded
 historical result returns `4`, including when a retried delivery's job has since
 been superseded. A superseded job without a stored result is a conflict (`3`). Stored IDs can be inspected with
-`review show/status/cancel`, whose successful-inspection exits are separate.
+`review show/status/cancel`, whose exit codes are in the CLI reference.
 
 Failed/cancelled reports contain no publishable findings. Partial output requires
 a reason and cannot claim excluded-file coverage. Invalid model output fails as

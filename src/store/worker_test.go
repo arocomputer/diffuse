@@ -17,8 +17,8 @@ import (
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/runner"
-	"github.com/arocomputer/diffuse/src/server"
 	"github.com/arocomputer/diffuse/src/store"
+	"github.com/arocomputer/diffuse/src/worker"
 )
 
 // protocolFunc replaces only HTTP transport; the worker/store/engine remain real.
@@ -84,7 +84,7 @@ func TestDurableWorkerRunsOnceAndReopensStoredResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	job, err := server.RecordReview(ctx, database, prepared, client, t.Name(), "delivery", 0)
+	job, err := worker.RecordReview(ctx, database, prepared, client, t.Name(), "delivery", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestDurableWorkerRunsOnceAndReopensStoredResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replayed, err := server.RecordReview(ctx, database, second, client, t.Name(), "delivery", 0)
+	replayed, err := worker.RecordReview(ctx, database, second, client, t.Name(), "delivery", 0)
 	if err != nil || replayed.ID != job.ID || calls != 1 {
 		t.Fatal("duplicate delivery repeated provider execution", err)
 	}
@@ -123,7 +123,7 @@ func TestDurableWorkerCannotOverwriteOperatorCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	job, err := server.RecordReview(ctx, database, prepared, client, t.Name(), "delivery", 0)
+	job, err := worker.RecordReview(ctx, database, prepared, client, t.Name(), "delivery", 0)
 	if !errors.Is(err, store.ErrLease) {
 		t.Fatal("worker accepted a result after cancellation", err)
 	}
@@ -155,7 +155,7 @@ func TestSupersededDuplicateDeliveryStillReturnsItsStoredResult(t *testing.T) {
 			}
 			t.Cleanup(client.Close)
 		}
-		return server.RecordReview(ctx, database, prepared, client, t.Name(), key, generation)
+		return worker.RecordReview(ctx, database, prepared, client, t.Name(), key, generation)
 	}
 	first, err := record("delivery", 0)
 	if err != nil {

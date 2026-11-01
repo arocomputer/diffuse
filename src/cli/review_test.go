@@ -41,3 +41,18 @@ func TestReviewTextEscapesModelControlsAndRetainsCapturedEvidence(t *testing.T) 
 		t.Fatal("unsafe or misleading text", out.String())
 	}
 }
+
+func TestTerminalTextKeepsPrintableUnicodeAndEscapesUnsafeContent(t *testing.T) {
+	for input, want := range map[string]string{
+		"naïve 日本語":   "naïve 日本語",
+		"a\\b":        `a\\b`,
+		"x\u202ey":    "x\\u202ey",
+		"x\u200by":    "x\\u200by",
+		"a\x1b[2Jb":   `a\x1b[2Jb`,
+		"bad\xffbyte": `bad\xffbyte`,
+	} {
+		if got := terminalText(input); got != want {
+			t.Errorf("terminalText(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

@@ -1,16 +1,16 @@
 # Local change capture
 
-`diffuse capture` is an input inspection command, **not a review**. It does not
+`diffuse debug capture` is an input inspection command, **not a review**. It does not
 invoke an agent, fetch a remote, call Aro, execute a build or publish anything.
-It is a temporary development diagnostic, not the intended public review
-workflow. See [CLI direction](cli.md) for that interface; its branch-review
+It is a development diagnostic, not the public review workflow. See the
+[CLI reference](cli.md) for that interface; its branch-review
 default must not be confused with this diagnostic's HEAD/dirty-worktree default.
 
 ```sh
 ./x build
-./bin/diffuse capture --base HEAD
-./bin/diffuse capture --base origin/v2 --include-untracked
-./bin/diffuse capture --committed --base origin/v2
+./bin/diffuse debug capture --base HEAD
+./bin/diffuse debug capture --base origin/v2 --include-untracked
+./bin/diffuse debug capture --committed --base origin/v2
 ```
 
 Use a locally available base appropriate for your checkout; `origin/v2` is this

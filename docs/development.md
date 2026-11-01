@@ -17,7 +17,7 @@ PostgreSQL 17 cluster. See [configuration](configuration.md).
 
 ## Checkout and commands
 
-Base work on `v2` explicitly; `v1` is the repository default and Python reference.
+Base work on `v2`, the default branch; `v1` is a preserved snapshot.
 See [contributing](../CONTRIBUTING.md) for the branch and PR workflow.
 
 | Command | Behavior |
@@ -43,10 +43,10 @@ application source. The check script does not load an operator `.env`.
 ./x check
 ./x build
 ./bin/diffuse help
-./bin/diffuse capture --base HEAD
+./bin/diffuse debug capture --base HEAD
 ```
 
-`capture` can quote sensitive source. Inspect output before sharing; it is not
+`debug capture` can quote sensitive source. Inspect output before sharing; it is not
 a review, a secret detector, or an exported durable agent workspace.
 
 ## Audit tools

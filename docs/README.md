@@ -28,8 +28,8 @@ or published. Proposed interfaces are labelled explicitly.
 | [Local review](review.md) | Supported API protocol, operator setup, tool boundaries and execution budgets |
 | [Durable jobs](storage.md) | PostgreSQL setup, migrations, history, lease/retry semantics and limits |
 | [Architecture](architecture.md) | Package responsibilities, dependencies and trust boundaries |
-| [Proposed CLI roadmap](cli.md) | Intended review interface; not current command help |
-| [Delivery plan](plan.md) | Milestones, acceptance criteria and deliberately deferred work |
+| [CLI reference](cli.md) | Implemented commands, flags and the single exit-code table |
+| [Delivery plan](plan.md) | CLI direction, state placement, milestones, acceptance criteria and deferred work |
 | [Development deployment](deployment.md) | Native/container builds and optional local database |
 | [Configuration](configuration.md) | Implemented flags/env, precedence and absent configuration surfaces |
 | [Repository policy](repository.md) | Branches, required checks, dependency maintenance and release boundaries |

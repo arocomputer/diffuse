@@ -14,9 +14,10 @@ import (
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
-// capture is a temporary input diagnostic, not the intended public review workflow.
+// capture prints the pinned input manifest for diagnosis; it is reached as `debug capture`
+// and is not part of the review workflow.
 func capture(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("capture", flag.ContinueOnError)
+	flags := flag.NewFlagSet("debug capture", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	base := flags.String("base", "", "comparison revision; defaults to HEAD, or a locally discovered branch in committed mode")
 	committed := flags.Bool("committed", false, "capture committed branch changes from their unique merge-base, ignoring dirty files")
@@ -28,11 +29,11 @@ func capture(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "diffuse capture: unexpected positional argument")
+		fmt.Fprintln(stderr, "diffuse debug capture: unexpected positional argument")
 		return 2
 	}
 	if *committed && *untracked {
-		fmt.Fprintln(stderr, "diffuse capture: --committed cannot include untracked files")
+		fmt.Fprintln(stderr, "diffuse debug capture: --committed cannot include untracked files")
 		return 2
 	}
 	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -41,13 +42,13 @@ func capture(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 	snapshot, err := workspace.Capture(ctx, ".", workspace.Options{Base: *base, IncludeUntracked: *untracked, Committed: *committed})
 	if err != nil {
-		fmt.Fprintln(stderr, "diffuse capture:", err)
+		fmt.Fprintln(stderr, "diffuse debug capture:", err)
 		return 1
 	}
 	encoder := json.NewEncoder(stdout)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(snapshot); err != nil {
-		fmt.Fprintln(stderr, "diffuse capture: cannot write manifest")
+		fmt.Fprintln(stderr, "diffuse debug capture: cannot write manifest")
 		return 1
 	}
 	return 0
