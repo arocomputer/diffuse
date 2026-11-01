@@ -6,9 +6,12 @@ credentials, GitHub App key, or authority to publish a review.
 
 Do not assume agent permissions, Docker, or an egress allowlist alone provide a
 sandbox. Prove the intended isolation on the actual execution platform before
-accepting external untrusted processes. No process sandbox is implemented yet.
+accepting external untrusted processes. This package runs no processes; the agent
+adapters in `src/agent` do, with a bubblewrap sandbox on Linux (see
+[agents](../../docs/agents.md)).
 
-`chat.go` implements an explicitly configured Chat Completions investigation.
+`chat.go` drives an explicitly configured investigation over one of three protocols
+(Chat Completions, Anthropic Messages, OpenAI Responses).
 Only bounded read/search functions over frozen admitted bytes are exposed; no
 shell, live filesystem, network tool, plugin or repository build is available.
 The HTTP transport has no automatic redirects, proxies, retries or fallbacks.

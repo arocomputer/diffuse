@@ -26,9 +26,9 @@ works. Each checkpoint must be real, tested and integrated with the others.
 2. **One real local review.** Compare practical process/auth/structured-output
    interfaces, choose one adapter, and prove a bounded read-only execution
    boundary. Supply diff, guidance and source access, then validate/render its
-   result. An API investigation with captured-only tools and CLI wiring is now
-   implemented; live protocol/quality validation and external-agent process
-   isolation remain. Acceptance: `diffuse review` genuinely works without a database or
+   result. Implemented: API investigations (three protocols) with captured-only tools,
+   and sandboxed agent adapters, behind one contract. Live protocol/quality
+   validation and an outbound-network allowlist remain. Acceptance: `diffuse review` genuinely works without a database or
    hosted account, with cancellation, failure reporting and explicit limits.
 3. **Measured baseline.** Once one agent works, compare it locally against
    operator-selected labelled changes, including contextual bugs and realistic
@@ -73,17 +73,16 @@ provider's terms, not assumptions about where the runner happens to execute.
 | Area | Required outcome | State |
 | --- | --- | --- |
 | Change input | Exact committed/working source, deterministic identity, explicit base and coverage semantics | Capture and disclosure implemented in memory; isolated delivery pending |
-| Execution | One proven adapter, supported auth, isolated tools/configuration, budgets, cancellation and cleanup | API loop/header auth/captured tools/limits implemented; live validation, external-agent adapters and process isolation pending |
+| Execution | One proven adapter, supported auth, isolated tools/configuration, budgets, cancellation and cleanup | Three API protocols and sandboxed Claude Code/Codex/command adapters implemented, with budgets, cancellation and cleanup; live validation, outbound-network allowlist and macOS/Windows isolation pending |
 | Review result | Actionable findings, deterministic validation, deduplication and honest completion state | Bounded agent-output validation and exact dedup rejection implemented; semantic quality/dedup pending |
-| CLI | Real review, human/text/JSON output, captured diff excerpts, diagnostics and script exit contracts | API-backed review, text/JSON, captured evidence and exit codes implemented; richer diff layout pending |
+| CLI | Real review, human/text/JSON output, captured diff excerpts, diagnostics and script exit contracts | Review, `--verify`, `--instructions`, `--publish`, history, `doctor`, `eval`, text/JSON, captured evidence and exit codes implemented; richer diff layout and color pending |
 | Configuration | Zero-flag `diffuse review` from user-level profiles; effective repository/path guidance with visible precedence | Profiles, `init`, `settings` and zero-flag `review` implemented; repository guidance and `config [PATH]` pending |
 | History | Local review records addressable by ID or commit, `show`/`status`/`list`, and genuinely safe resume | Local records with `show`, `status`, `list`, `prune` and saved-result reuse implemented (see [Where state lives](#where-state-lives)); safe resume pending |
-| GitHub | Independent App connection, signed events, durable work, supersession, reruns, retry-safe review/Checks and finding continuity | Durable jobs, generation CAS and lease fencing implemented; GitHub-specific ingestion/auth/publication/continuity pending |
-| Operations | Straightforward install, credentials, access controls, readiness/diagnosis, upgrades, backup/recovery | Development infrastructure only |
+| GitHub | Independent App connection, signed events, durable work, supersession, reruns, retry-safe review/Checks and finding continuity | CI publishing (`review --publish`) implemented; the PostgreSQL job store (CAS, fenced leases) exists for a server that does not; App auth, webhooks, supersession and finding continuity pending |
+| Operations | Straightforward install, credentials, access controls, readiness/diagnosis, upgrades, backup/recovery | Development infrastructure, an unrun release workflow, `doctor` and `eval` |
 
-The first adapter does not determine the permanent model choice. Additional
-adapters and context strategies must fit the same contracts and earn their
-defaults through operator-run comparisons. No paid cloud dependency is needed
+No adapter is the permanent model choice. Adapters and context strategies must fit
+the same contracts and earn their defaults through operator-run comparisons. No paid cloud dependency is needed
 to complete any core workflow. Release preparation is parked separately; it
 must not replace progress on the actual review engine.
 

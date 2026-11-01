@@ -30,7 +30,7 @@ const usage = `Usage: diffuse [version|help|init|login|settings|review|eval|debu
     Print a captured local change manifest as JSON; calls no provider.
 
 review can disclose admitted source to your endpoint.
-No server or external-agent process adapter is implemented.
+No server is implemented; external agents run sandboxed (see docs/agents.md).
 `
 
 // run handles the CLI without exiting, so callers can test its status.

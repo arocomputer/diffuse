@@ -16,7 +16,6 @@ may appear before or after its flags.
 | `settings list\|get KEY\|set KEY VALUE\|unset KEY\|path` | Inspect and edit the configuration |
 | `review [--profile NAME] [--base REV]` | Review committed branch changes with the default profile; `--endpoint`, `--model`, `--api-key-env` and budget flags override it |
 | `review --working [--include-untracked]` | Review working-tree changes instead of committed ones |
-| `review --database-env NAME --scope SCOPE --job-key KEY ...` | Opt in to durable execution and history |
 | `review show [ID]` | Reopen a saved review; the newest for `HEAD` by default |
 | `review status [ID \| --commit SHA]` | One-line state; the exit code reports it |
 | `review list [--limit N]` | Newest saved reviews for this repository |
