@@ -3,7 +3,9 @@
 `diffuse review --publish` runs the review where your code already is, a CI job, and
 posts the result to the pull request. It needs no server, webhook, database or public
 endpoint: the job uses its own `GITHUB_TOKEN`, and your model key or agent login stays
-in your CI secrets. A hosted GitHub App with webhooks is a separate, later piece.
+in your CI secrets. The hosted GitHub App's endpoints are live at
+`api.aro.computer/diffuse`, but the App is not registered yet, so it posts nothing; this
+workflow is the way to publish today.
 
 ## What it posts
 
