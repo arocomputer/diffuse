@@ -13,7 +13,6 @@ Licensing is pending.
 - [docs/README.md](docs/README.md): documentation map and implementation status.
 - [docs/architecture.md](docs/architecture.md): boundaries and design decisions.
 - [docs/plan.md](docs/plan.md): proposed delivery order, not shipped promises.
-- [PORTING.md](PORTING.md): v1 reference behavior; read before porting a feature.
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep `core`
 independent of I/O and provider types. Capture/Git/filesystem work belongs in
@@ -42,8 +41,9 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 - Use current contacts: `security@aro.computer` for vulnerabilities,
   `legal@aro.computer` for licensing, and `contact@aro.computer` for general
   inquiries. Do not rewrite archived license notices as a branding cleanup.
-- State which v1 failure cases informed a port and which behaviors intentionally
-  differ. Do not recreate removed features just to preserve old tests.
+- Do not copy or translate v1 code; it is a historical snapshot, not a reference.
+  Guard against a failure category by deriving the check from the requirement.
+- Do not recreate removed features just to preserve old tests.
 
 ## Required checks
 

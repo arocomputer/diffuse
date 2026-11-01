@@ -33,6 +33,9 @@ type ReviewRequest struct {
 	ChangedFiles  []string       `json:"changed_files"` // Includes deletion-only files.
 	Lines         []ChangedLine  `json:"lines"`
 	ExcludedFiles []string       `json:"excluded_files,omitempty"` // Changed files withheld by disclosure policy.
+	// Instructions is operator guidance for this run (--instructions). Unlike
+	// repository content it is trusted, but it cannot change disclosure or output rules.
+	Instructions string `json:"instructions,omitempty"`
 }
 
 // Finding is an agent's proposed failure explanation, anchored on the head-side diff.

@@ -55,6 +55,14 @@ errors, credentials and source transcripts are not printed or retained.
 
 Exit codes are listed once, in the [CLI reference](cli.md#exit-codes).
 
+## Instructions
+
+`--instructions "focus on error handling"` adds operator guidance to the request the
+model or agent receives. It is trusted (it comes from you, not the repository) but it
+cannot override the output format, the exclusions or the rules in the prompt. It is
+echoed on stderr, limited to 4000 bytes, and part of the saved-review key, so changing
+it runs a new review instead of reusing a saved one.
+
 ## Saved reviews
 
 Every review is saved under `~/.diffuse/reviews/<repository>/<id>.json` (private,

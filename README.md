@@ -113,8 +113,7 @@ can be added when there is an implementation that needs them.
   subscription use depends on the provider's terms; a runner is not a loophole.
 - Self-hosting is the product, not a restricted edition of a future service.
 
-See [architecture decisions](docs/architecture.md), [v1 preservation](PORTING.md),
-[delivery plan](docs/plan.md), [contributing](CONTRIBUTING.md), and
+See [architecture decisions](docs/architecture.md), [delivery plan](docs/plan.md), [contributing](CONTRIBUTING.md), and
 [repository setup](docs/repository.md).
 
 The [documentation index](docs/README.md) covers development, testing,

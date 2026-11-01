@@ -3,6 +3,9 @@ package engine
 
 import (
 	"context"
+	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/workspace"
@@ -12,7 +15,12 @@ import (
 type Preparation struct {
 	Capture    workspace.Options
 	Disclosure workspace.Policy
+	// Instructions is optional operator guidance, at most MaxInstructions bytes.
+	Instructions string
 }
+
+// MaxInstructions bounds operator guidance so it cannot crowd out the change.
+const MaxInstructions = 4000
 
 // Prepared owns frozen admitted context held in memory; it holds no files.
 type Prepared struct {
@@ -23,6 +31,9 @@ type Prepared struct {
 // Prepare captures and filters source without invoking any agent.
 // Both local and future server workflows must pass through this boundary.
 func Prepare(ctx context.Context, directory string, options Preparation) (*Prepared, error) {
+	if len(options.Instructions) > MaxInstructions || strings.ContainsRune(options.Instructions, 0) || !utf8.ValidString(options.Instructions) {
+		return nil, fmt.Errorf("instructions must be valid text of at most %d bytes", MaxInstructions)
+	}
 	captured, err := workspace.Capture(ctx, directory, options.Capture)
 	if err != nil {
 		return nil, err
@@ -34,6 +45,7 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	admitted.Request.Instructions = options.Instructions
 	return &Prepared{snapshot: admitted, exclusions: exclusions}, nil
 }
 

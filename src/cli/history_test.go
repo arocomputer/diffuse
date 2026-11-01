@@ -312,3 +312,50 @@ func TestReviewPublishPostsOnceToThePullRequest(t *testing.T) {
 		t.Fatalf("a stale head must not publish: %d %s", code, diagnostic)
 	}
 }
+
+func TestInstructionsReachTheModelAndKeyTheSavedReview(t *testing.T) {
+	isolatedHome(t)
+	var calls atomic.Int32
+	var seen atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		data, _ := io.ReadAll(r.Body)
+		var payload struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		var input struct {
+			Request core.ReviewRequest `json:"request"`
+		}
+		if json.Unmarshal(data, &payload) != nil || len(payload.Messages) < 2 || json.Unmarshal([]byte(payload.Messages[1].Content), &input) != nil {
+			t.Error("unexpected payload")
+			return
+		}
+		seen.Store(input.Request.Instructions)
+		report, _ := json.Marshal(core.ReviewReport{Identity: input.Request.Identity, Outcome: core.Completed, ReviewedFiles: input.Request.ChangedFiles, Findings: []core.Finding{}})
+		body, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": string(report)}}}})
+		w.Write(body)
+	}))
+	t.Cleanup(server.Close)
+	t.Chdir(fixture(t))
+	if code, _, diagnostic := invoke(t, "init", "--endpoint", server.URL+"/v1/chat/completions", "--model", "fake"); code != 0 {
+		t.Fatalf("init: %d %s", code, diagnostic)
+	}
+	base := []string{"review", "--working", "--base", "HEAD"}
+	if code, _, diagnostic := invoke(t, append(base, "--instructions", "focus on error handling")...); code != 0 || seen.Load() != "focus on error handling" || !strings.Contains(diagnostic, "Instructions: focus on error handling") {
+		t.Fatalf("code %d, model saw %v, %s", code, seen.Load(), diagnostic)
+	}
+	if invoke(t, append(base, "--instructions", "focus on error handling")...); calls.Load() != 1 {
+		t.Fatalf("identical instructions must reuse the saved review: %d calls", calls.Load())
+	}
+	if invoke(t, append(base, "--instructions", "focus on security")...); calls.Load() != 2 || seen.Load() != "focus on security" {
+		t.Fatalf("different instructions must run again: %d calls", calls.Load())
+	}
+	if invoke(t, base...); calls.Load() != 3 || seen.Load() != "" {
+		t.Fatalf("no instructions must run again too: %d calls", calls.Load())
+	}
+	if code, _, _ := invoke(t, append(base, "--instructions", strings.Repeat("x", 4001))...); code != 2 || calls.Load() != 3 {
+		t.Fatalf("oversized instructions: code %d", code)
+	}
+}

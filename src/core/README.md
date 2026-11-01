@@ -14,4 +14,4 @@ evidence and findings outside the diff are not supported in this first slice.
 
 Completion and declared file coverage are separate from findings. Partial runs
 are not clean reviews, and evidence validation does not prove a bug exists.
-Nothing has been mechanically ported from v1; see [the porting map](../../PORTING.md).
+Nothing has been ported from v1; v2 is written fresh.

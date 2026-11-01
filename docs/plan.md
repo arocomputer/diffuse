@@ -160,7 +160,7 @@ and `debug capture`; the rest is planned.
 | `review --base REV`, `-b` | Choose the comparison revision. |
 | `review --working` | Include staged and unstaged edits; `--include-untracked` adds untracked files. |
 | `review --profile NAME` | Select a profile. `--endpoint`/`--model` remain overrides. |
-| `review --instructions TEXT` | Extra operator guidance for this run, shown in output and recorded. Never read from the repository. |
+| `review --instructions TEXT` | Extra operator guidance for this run, shown on stderr and part of the saved-review key. Never read from the repository. Implemented. |
 | `review --resume` | Only when the run is genuinely resumable with matching input and profile identity. |
 | `review --format text\|json`, `--agent` | Terminal text by default; plain text when output is not a terminal; `--agent` is plain text with every finding and evidence item for coding agents. `--color`/`--no-color` and `NO_COLOR` apply. |
 | `review show [ID]` | Reopen a record; the latest for `HEAD` when no ID is given. |
@@ -349,6 +349,6 @@ heads, lease loss and publication retry; a dogfood run on this repository.
 
 ### Housekeeping this implies
 
-- Retire `PORTING.md` and the "state which v1 failure cases informed a port"
-  rule in `AGENTS.md`; v1 is a historical branch, not a reference.
+- `PORTING.md` and the "state which v1 failure cases informed a port" rule are
+  retired (done); v1 is a historical branch, not a reference.
 - Phase gates go in the completion checklist above as each phase starts.
