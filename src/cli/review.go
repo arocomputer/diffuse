@@ -40,13 +40,12 @@ func (p *pathFlags) Set(value string) error {
 	return nil
 }
 
-// review captures the change, runs the selected profile over it, saves the result and
+// review captures the change, runs the configured reviewer over it, saves the result and
 // optionally posts it to the pull request. Everything about how it runs (provider,
-// model, budgets, sandbox) comes from the profile; the flags only say what to review.
+// model, budgets, sandbox) comes from the config; the flags only say what to review.
 func review(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("review", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	profileName := flags.String("profile", "", "profile to use (default: DIFFUSE_PROFILE, then default_profile)")
 	base := flags.String("base", "", "compare against this revision (default: the repository's default branch)")
 	working := flags.Bool("working", false, "review uncommitted changes instead of committed branch work")
 	untracked := flags.Bool("include-untracked", false, "with --working, include untracked files")
@@ -75,16 +74,16 @@ func review(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	// A dry run needs no working profile; it only names the destination if one exists.
+	// A dry run needs no working reviewer; it only names the destination if one exists.
 	var client engine.Investigator
 	if !*dryRun {
 		var err error
-		if client, _, err = backend.Open(*profileName); errors.Is(err, config.ErrNotConfigured) && interactive() {
+		if client, _, err = backend.Open(); errors.Is(err, config.ErrNotConfigured) && interactive() {
 			fmt.Fprintln(stderr, "\n  Nothing is set up yet, so let's do that first.")
 			if code := setupCommand(nil, stderr, stderr); code != 0 {
 				return code
 			}
-			client, _, err = backend.Open(*profileName)
+			client, _, err = backend.Open()
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse review:", err)
@@ -106,7 +105,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		return 3
 	}
 	if *dryRun {
-		return printDryRun(stdout, prepared, destination(*profileName), *format)
+		return printDryRun(stdout, prepared, destination(), *format)
 	}
 	used := client.Profile()
 	fmt.Fprintf(stderr, "Reviewing with %s\n", destinationOf(used))
@@ -166,13 +165,13 @@ func destinationOf(p runner.Profile) string {
 
 // destination describes a profile for a dry run without building it, so a dry run
 // works before sign-in or a key exists.
-func destination(selected string) string {
-	_, profile, err := backend.Resolve(selected)
+func destination() string {
+	profile, err := backend.Resolve()
 	if err != nil {
-		return "no profile configured (" + err.Error() + ")"
+		return "no reviewer set up (" + err.Error() + ")"
 	}
 	switch profile.Kind {
-	case "claude", "codex", "command":
+	case "claude", "codex":
 		return fmt.Sprintf("%s agent (model %s)", profile.Kind, firstNonEmpty(profile.Model, "default"))
 	}
 	return fmt.Sprintf("%s, model %s", profile.Endpoint, profile.Model)

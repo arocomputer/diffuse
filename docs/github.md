@@ -16,7 +16,7 @@ in your CI secrets. A hosted GitHub App with webhooks is a separate, later piece
   complete, `cancelled` when cancelled. Findings never fail the check by themselves.
   A cancelled run posts no review.
 - Posting is idempotent: the review carries a hidden marker with the review ID, so
-  re-running the job on the same commit and profile posts nothing new.
+  re-running the job on the same commit and reviewer posts nothing new.
 
 It refuses to publish unless the reviewed commit is the pull request's current head,
 so check out the head commit, not the merge commit. Model-written text has `@` mentions,
@@ -48,7 +48,7 @@ jobs:
         run: go install github.com/arocomputer/diffuse/src/cli@COMMIT && mv "$(go env GOPATH)/bin/cli" /usr/local/bin/diffuse
       - name: Configure
         run: >-
-          diffuse init --endpoint "$MODEL_ENDPOINT" --model "$MODEL"
+          diffuse setup --reviewer api --endpoint "$MODEL_ENDPOINT" --model "$MODEL"
         env:
           MODEL_ENDPOINT: ${{ vars.DIFFUSE_ENDPOINT }}
           MODEL: ${{ vars.DIFFUSE_MODEL }}
@@ -65,11 +65,10 @@ tagged release yet, so the install line builds from source: replace `COMMIT` wit
 commit SHA you have reviewed. The workflow is an untested template (this repository's tests use a fake GitHub API, not a real runner), and a private repository needs
 `GOPRIVATE` and credentials for `go install`.
 
-For an agent instead of an API key, run
-`diffuse init --kind claude` (Diffuse downloads its pinned copy; `diffuse setup --reviewer claude` also signs it in, which a CI job cannot do interactively, so use a key: forward `pass_env = ["ANTHROPIC_API_KEY"]`);
-GitHub-hosted runners have no bubblewrap by default, so install it or set
-`sandbox = "none"` knowing the consequences ([agents](agents.md)). Use a runner you
-trust with the repository, because the reviewed code is untrusted input to the model.
+Use an API reviewer in CI (`diffuse setup --reviewer anthropic|openai|api ...` with the key
+in a secret). Claude Code and Codex sign in interactively, so they are for developer
+machines; a CI job cannot complete that step. Use a runner you trust with the repository,
+because the reviewed code is untrusted input to the model.
 
 ## Other CI systems
 

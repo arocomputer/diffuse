@@ -10,19 +10,17 @@ import (
 
 const usage = `Usage: diffuse <command>
 
-  setup      Choose how Diffuse reviews (Claude Code, Codex or a model API) and get it ready
-  review     Review your changes; 'diffuse review --help' lists the options
-             review show [ID] | status [ID] | list | prune   reopen saved reviews
-  doctor     Check the reviewer works, without calling a model
-  update     Bring Diffuse's own copies of Claude Code and Codex to the pinned versions
-  uninstall  Remove what Diffuse installed (--dry-run shows it first)
-  paths      Show where Diffuse keeps things, and how big they are
+  setup        Choose how Diffuse reviews (Claude Code, Codex or a model API) and get it ready
+  review       Review your changes; 'diffuse review --help' lists the options
+               review show [ID]   reopen a saved review
+  doctor       Check the reviewer works, without calling a model
+  update       Bring Diffuse's own copies of Claude Code and Codex to the pinned versions
+  uninstall    Remove what Diffuse installed (--dry-run shows it first)
+  paths        Show where Diffuse keeps things, and how big they are
   completions  bash | zsh | fish
-  init       Write a named profile directly (scripting; 'setup' is the guided way)
-  settings   list | get KEY | set KEY VALUE | unset KEY | path
   version
 
-review sends your changed source to the model API or agent in your profile.
+review sends your changed source to the model API or agent you set up.
 Run 'diffuse review --dry-run' first to see exactly what, and where.
 `
 
@@ -49,16 +47,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	rest := args[1:]
 	switch args[0] {
-	case "init":
-		return initCommand(rest, stdout, stderr)
 	case "setup":
 		return setupCommand(rest, stdout, stderr)
 	case "update":
 		return updateCommand(rest, stdout, stderr)
 	case "doctor":
 		return doctorCommand(rest, stdout, stderr)
-	case "settings":
-		return settingsCommand(rest, stdout, stderr)
 	case "uninstall":
 		return uninstallCommand(rest, stdout, stderr)
 	case "paths":
@@ -66,11 +60,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "completions":
 		return completionsCommand(rest, stdout, stderr)
 	case "review":
-		if len(rest) > 0 {
-			switch rest[0] {
-			case "show", "status", "list", "prune":
-				return recordCommand(rest, stdout, stderr)
-			}
+		if len(rest) > 0 && rest[0] == "show" {
+			return showCommand(rest[1:], stdout, stderr)
 		}
 		return review(rest, stdout, stderr)
 	case "help", "-h", "--help":

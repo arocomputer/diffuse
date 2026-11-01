@@ -194,18 +194,16 @@ type command struct {
 }
 
 // reviewFlagNames are review's flags; a test checks they match the real flag set.
-var reviewFlagNames = []string{"--base", "--working", "--include-untracked", "--instructions", "--profile", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
+var reviewFlagNames = []string{"--base", "--working", "--include-untracked", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
 
 var catalog = []command{
 	{"setup", "choose how Diffuse reviews and get it ready", []string{"--reviewer", "--model", "--endpoint"}, nil},
-	{"review", "review your changes", reviewFlagNames, []string{"show", "status", "list", "prune"}},
+	{"review", "review your changes", reviewFlagNames, []string{"show"}},
 	{"doctor", "check the reviewer works", []string{"--format"}, nil},
 	{"update", "update Diffuse's own agents", nil, nil},
 	{"uninstall", "remove what Diffuse installed", []string{"--dry-run", "--all", "--yes"}, nil},
 	{"paths", "show where Diffuse keeps things", nil, nil},
 	{"completions", "print a shell completion script", nil, []string{"bash", "zsh", "fish"}},
-	{"init", "write a named profile (scripting)", []string{"--name", "--kind", "--endpoint", "--model", "--api-key-env", "--command", "--sandbox"}, nil},
-	{"settings", "list, get, set or unset configuration", nil, []string{"list", "get", "set", "unset", "path"}},
 	{"version", "print the version", nil, nil},
 }
 
@@ -282,3 +280,6 @@ func fishCompletion() string {
 	}
 	return b.String()
 }
+
+// input is where prompts read answers; tests replace it.
+var input io.Reader = os.Stdin

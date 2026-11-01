@@ -1,6 +1,6 @@
 # Evaluating review quality
 
-`./x evals` scores a profile against changes whose real defects you know, so a prompt,
+`./x evals` scores the configured reviewer against changes whose real defects you know, so a prompt,
 model or agent is judged by numbers rather than by feel. It is development tooling in
 `scripts/evals`, not part of the `diffuse` binary or a user command. It is an explicit
 run: **every case's admitted source goes to the configured provider or agent**. It is
@@ -41,8 +41,8 @@ cannot be labelled. A test checks every shipped label points at a real added lin
 ## Running
 
 ```sh
-./x evals                              # default profile, ./evals
-./x evals -profile claude -repeat 3 ./evals
+./x evals                              # the configured reviewer, ./evals
+./x evals -repeat 3 ./evals
 ./x evals -format json > baseline.json
 ```
 

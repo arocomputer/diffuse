@@ -41,12 +41,16 @@ type artifact struct {
 	URL, SHA256, Member string
 }
 
-// spec describes one managed agent. Artifacts are keyed by GOOS/GOARCH.
+// spec describes one managed agent. Artifacts are keyed by GOOS/GOARCH. Helper, if set,
+// is a second executable the agent expects beside its own (Codex's code-mode host,
+// without which it cannot read a file); HelperArtifacts are its builds.
 type spec struct {
-	Label     string
-	Version   string
-	Binary    string
-	Artifacts map[string]artifact
+	Label           string
+	Version         string
+	Binary          string
+	Artifacts       map[string]artifact
+	Helper          string
+	HelperArtifacts map[string]artifact
 }
 
 // specs holds the pinned agents. To bump one, change Version, the URLs and every
@@ -62,12 +66,18 @@ var specs = map[string]spec{
 		},
 	},
 	"codex": {
-		Label: "Codex", Version: "0.166.0", Binary: "codex",
+		Label: "Codex", Version: "0.166.0", Binary: "codex", Helper: "codex-code-mode-host",
 		Artifacts: map[string]artifact{
 			"linux/amd64":  {URL: "https://github.com/openai/codex/releases/download/rust-v0.166.0/codex-x86_64-unknown-linux-musl.tar.gz", SHA256: "a0bf572d2f93f056c6712a6da348e96078dc84f3885fd7be67807ef389cb3978", Member: "codex-x86_64-unknown-linux-musl"},
 			"linux/arm64":  {URL: "https://github.com/openai/codex/releases/download/rust-v0.166.0/codex-aarch64-unknown-linux-musl.tar.gz", SHA256: "94eb707605ec2646b2e05b7edf7c4e7b3ccf02b16237c34ae9beb8cfb7f810a9", Member: "codex-aarch64-unknown-linux-musl"},
 			"darwin/amd64": {URL: "https://github.com/openai/codex/releases/download/rust-v0.166.0/codex-x86_64-apple-darwin.tar.gz", SHA256: "db0c38713c36199b12e7c8d1629386c35a4ce8f99e1c9ce72f1725a74df67b57", Member: "codex-x86_64-apple-darwin"},
 			"darwin/arm64": {URL: "https://github.com/openai/codex/releases/download/rust-v0.166.0/codex-aarch64-apple-darwin.tar.gz", SHA256: "c48824462fc57681eafb0925d97b11b589010475613904f570b42fea53e240d5", Member: "codex-aarch64-apple-darwin"},
+		},
+		HelperArtifacts: map[string]artifact{
+			"linux/amd64":  {URL: "https://github.com/openai/codex/releases/download/rust-v0.166.0/codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz", SHA256: "7588334fd47bc4003d970b70dfd4d1e4578491b1e9baa72976a4c2d7e97590da", Member: "codex-code-mode-host-x86_64-unknown-linux-musl"},
+			"linux/arm64":  {URL: "https://github.com/openai/codex/releases/download/rust-v0.166.0/codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz", SHA256: "ac98d1f878e353a16cba711fd47bfef2f6c814109bdd819ee2b6b6d6a19701e7", Member: "codex-code-mode-host-aarch64-unknown-linux-musl"},
+			"darwin/amd64": {URL: "https://github.com/openai/codex/releases/download/rust-v0.166.0/codex-code-mode-host-x86_64-apple-darwin.tar.gz", SHA256: "b35c775d5e5f8d60d05e0de7154e5bbbf320b6d0e28a3237d42cc8a742ccaf65", Member: "codex-code-mode-host-x86_64-apple-darwin"},
+			"darwin/arm64": {URL: "https://github.com/openai/codex/releases/download/rust-v0.166.0/codex-code-mode-host-aarch64-apple-darwin.tar.gz", SHA256: "7abd50fe5f033495a7b693c45fb82dc57093a18f1c4ba3e8043577de46c5c7c5", Member: "codex-code-mode-host-aarch64-apple-darwin"},
 		},
 	},
 }
@@ -129,8 +139,27 @@ func Installed(name string) string {
 	return strings.TrimSpace(string(data))
 }
 
-// Current reports whether the installed copy is the version this Diffuse pins.
-func Current(name string) bool { return Known(name) && Installed(name) == specs[name].Version }
+// Complete reports whether everything the agent needs to run is on disk: its executable
+// and, for an agent that has one, its helper. An install made before a helper was
+// required is Installed but not Complete, and `diffuse update` repairs it.
+func Complete(name string) bool {
+	dir, err := Dir(name)
+	if err != nil || Installed(name) == "" {
+		return false
+	}
+	helper := specs[name].Helper
+	if helper == "" {
+		return true
+	}
+	info, err := os.Stat(filepath.Join(dir, "bin", helper))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// Current reports whether the installed copy is the version this Diffuse pins and is
+// complete.
+func Current(name string) bool {
+	return Known(name) && Installed(name) == specs[name].Version && Complete(name)
+}
 
 // Supported reports whether a managed build exists for this machine.
 func Supported(name string) bool {
@@ -138,8 +167,9 @@ func Supported(name string) bool {
 	return ok
 }
 
-// Install downloads the pinned build for this machine, verifies its SHA-256 and
-// places it at Executable(name), replacing any older copy. Sign-in state in the agent's
+// Install downloads the pinned build for this machine (and its helper, if the agent
+// needs one), verifies each SHA-256 and places the executable at Executable(name),
+// replacing any older copy. Sign-in state in the agent's
 // directory is left alone, so an update does not log you out. onProgress, which may be
 // nil, receives bytes downloaded so far and the expected total.
 func Install(ctx context.Context, name string, onProgress func(done, total int64)) error {
@@ -158,12 +188,31 @@ func install(ctx context.Context, name string, s spec, platform string, onProgre
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o700); err != nil {
 		return err
 	}
+	if s.Helper != "" {
+		helper, ok := s.HelperArtifacts[platform]
+		if !ok {
+			return fmt.Errorf("there is no managed %s helper for %s", s.Label, platform)
+		}
+		if err := place(ctx, helper, dir, filepath.Join(dir, "bin", s.Helper), onProgress); err != nil {
+			return err
+		}
+	}
+	if err := place(ctx, build, dir, filepath.Join(dir, "bin", s.Binary), onProgress); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, versionMarker), []byte(s.Version+"\n"), 0o600); err != nil {
+		return err
+	}
+	return nil
+}
+
+// place downloads a build, verifies it, and moves the executable to target atomically.
+func place(ctx context.Context, build artifact, dir, target string, onProgress func(done, total int64)) error {
 	downloaded, err := download(ctx, build, dir, onProgress)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(downloaded)
-	target := filepath.Join(dir, "bin", s.Binary)
 	staged := target + ".new"
 	defer os.Remove(staged)
 	if build.Member == "" {
@@ -176,13 +225,7 @@ func install(ctx context.Context, name string, s spec, platform string, onProgre
 	if err := os.Chmod(staged, 0o700); err != nil {
 		return err
 	}
-	if err := os.Rename(staged, target); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(dir, versionMarker), []byte(s.Version+"\n"), 0o600); err != nil {
-		return err
-	}
-	return nil
+	return os.Rename(staged, target)
 }
 
 // download fetches the artifact into dir and returns the temporary file, only after its

@@ -21,7 +21,11 @@ mismatch is refused, not installed. The directory is also the agent's `HOME`, so
 sign-in is separate from your own: Diffuse never reads, copies or modifies your agent's
 files or login, and signing in here does not sign you in (or out) anywhere else.
 Pinning means the flags Diffuse relies on are the ones it was tested against, whatever
-your own copy's version. Each copy is about 300 MB.
+your own copy's version. Each copy is about 300 MB. Codex also needs its separate
+`codex-code-mode-host` helper beside it (about 78 MB, pinned and verified the same way);
+without it Codex cannot read a file, so `doctor` and `review` report a copy missing it and
+`diffuse update` repairs it. When bumping the Codex pin, change the helper's URLs and
+checksums together with the agent's.
 
 `setup` then signs in with the vendor's own flow. On a machine with no browser (an SSH
 session, a server) it switches automatically: Codex uses a device code you enter from
@@ -37,13 +41,12 @@ does not check.
 | --- | --- | --- |
 | `claude` | Claude Code in print mode, limited to `Read`, `Grep` and `Glob` | The sign-in in its own directory |
 | `codex` | `codex exec` with its read-only sandbox, ephemeral session | The sign-in in its own directory |
-| `command` | Any program: prompt on stdin, one JSON report on stdout | Whatever you forward with `pass_env` |
 
 Check the result any time:
 
 ```sh
 diffuse doctor
-ok   profile: "default", kind claude
+ok   reviewer: Claude Code, Diffuse's own copy
 ok   installed: Claude Code 2.1.314 (Diffuse's own copy, up to date)
 ok   configuration: claude at ~/.diffuse/agents/claude/bin/claude, sandbox bwrap
 ok   starts in the sandbox: 2.1.314 (Claude Code)
@@ -51,7 +54,7 @@ ok   signed in: ...
 ```
 
 `doctor` runs the agent's `--version` and sign-in status inside the same sandbox and
-environment a review uses, sends no source and calls no model. For API profiles it
+environment a review uses, sends no source and calls no model. For API reviewers it
 checks the endpoint, the model and that the key variable is set.
 
 ## What the agent can see
@@ -77,7 +80,7 @@ By default the agent runs inside [bubblewrap](https://github.com/containers/bubb
 are replaced by empty directories, only the agent's state directory and this run's
 scratch directories are writable, and the change copy is read-only. If bubblewrap is
 not installed, `review` refuses to start rather than run without isolation; set
-`sandbox = "none"` in the profile to choose that explicitly. Then the agent can read
+`sandbox = "none"` in the config to choose that explicitly. Then the agent can read
 any file your user can, and a prompt injection in the reviewed code could try to make
 it include such content in a finding.
 
@@ -93,16 +96,3 @@ Known limits, stated plainly:
 - The vendor flags were checked against Claude Code 2.1 and Codex 0.166 (both accepted
   them and reached their sign-in or model stage). A CLI update can change them. No
   live model run, and so no real review, is part of the tests.
-
-## The command kind
-
-A `command` profile is the escape hatch for any tool. Diffuse writes the prompt to its
-stdin and reads one JSON object from stdout:
-
-```json
-{"outcome": "completed", "reviewed_files": ["a.go"], "reason": "",
- "findings": [{"path": "a.go", "line": 12, "title": "...", "body": "...", "evidence": "<exact line>"}]}
-```
-
-Prose or a Markdown fence around the object is tolerated. Everything else about the
-run, including the sandbox, is identical.

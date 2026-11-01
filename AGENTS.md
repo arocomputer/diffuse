@@ -2,7 +2,7 @@
 
 Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
 Implemented: capture and disclosure filtering, three model-API protocols, sandboxed
-agent adapters (Claude Code, Codex, any command), report validation, user profiles,
+agent adapters (Claude Code, Codex), report validation, a one-reviewer config,
 local review history and CI publishing. Model quality is not evaluated; there is no
 server, UI or MCP yet.
 Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).

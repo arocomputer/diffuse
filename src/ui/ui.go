@@ -108,20 +108,6 @@ func (t *Term) Prompt(question string) {
 	fmt.Fprintf(t.out, "%s%s %s ", indent, t.mark("ask"), question)
 }
 
-// Option prints one numbered menu choice. A note (such as "key found") is shown in
-// green after the detail; the selected choice is marked.
-func (t *Term) Option(n int, name, detail, note string, selected bool) {
-	pointer := " "
-	if selected {
-		pointer = t.mark("ask")
-	}
-	line := fmt.Sprintf("%s%s %s  %-15s %s", indent, pointer, t.Bold(fmt.Sprint(n)), name, t.Dim(detail))
-	if note != "" {
-		line += "  " + t.style(green, note)
-	}
-	fmt.Fprintln(t.out, line)
-}
-
 // Quote prints lines from another tool, indented and quiet, skipping blank ones.
 func (t *Term) Quote(text string) {
 	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {

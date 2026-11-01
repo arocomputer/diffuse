@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
+	"github.com/arocomputer/diffuse/src/managed"
 	"github.com/arocomputer/diffuse/src/providers"
 	"github.com/arocomputer/diffuse/src/ui"
 )
@@ -20,13 +23,13 @@ func TestSetupWritesAnAPIReviewerWithoutPrompting(t *testing.T) {
 		t.Fatalf("anthropic: %d %q %q", code, out, diagnostic)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
-	if client, profile, err := backend.Open(""); err != nil || profile.Kind != "anthropic" || client.Profile().Adapter != "messages-v1" {
+	if client, profile, err := backend.Open(); err != nil || profile.Kind != "anthropic" || client.Profile().Adapter != "messages-v1" {
 		t.Fatalf("the written profile must be the default and usable: %v", err)
 	}
 	if code, _, _ := invoke(t, "setup", "--reviewer", "api", "--endpoint", "http://127.0.0.1:9/v1/chat/completions", "--model", "local"); code != 0 {
 		t.Fatalf("api reviewer: %d", code)
 	}
-	if _, profile, _ := backend.Open(""); profile.Kind != "api" {
+	if _, profile, _ := backend.Open(); profile.Kind != "api" {
 		t.Fatalf("setup must replace the default reviewer: %+v", profile)
 	}
 }
@@ -41,7 +44,7 @@ func TestEveryProviderPresetSetsUpWithItsOwnEndpointKeyAndDefaultModel(t *testin
 		if code, out, diagnostic := invoke(t, args...); code != 0 {
 			t.Fatalf("%s: %d %s %s", preset.ID, code, out, diagnostic)
 		}
-		_, profile, err := backendResolveFor()
+		profile, err := backend.Resolve()
 		if err != nil {
 			t.Fatalf("%s: %v", preset.ID, err)
 		}
@@ -49,17 +52,14 @@ func TestEveryProviderPresetSetsUpWithItsOwnEndpointKeyAndDefaultModel(t *testin
 		if preset.Protocol == "messages" {
 			wantKind = "anthropic"
 		}
-		endpoint := profile.Endpoint
-		if endpoint != preset.Endpoint {
-			t.Errorf("%s: endpoint %q, want %q", preset.ID, endpoint, preset.Endpoint)
+		if profile.Endpoint != preset.Endpoint {
+			t.Errorf("%s: endpoint %q, want %q", preset.ID, profile.Endpoint, preset.Endpoint)
 		}
 		if profile.Kind != wantKind || (preset.Model != "" && profile.Model != preset.Model) || (preset.KeyEnv != "" && profile.APIKeyEnv != preset.KeyEnv) {
 			t.Errorf("%s: profile %+v does not match its preset %+v", preset.ID, profile, preset)
 		}
 	}
 }
-
-func backendResolveFor() (string, config.Profile, error) { return backend.Resolve("") }
 
 func TestSetupRejectsIncompleteOrUnknownChoicesWithoutWriting(t *testing.T) {
 	isolatedHome(t)
@@ -69,18 +69,28 @@ func TestSetupRejectsIncompleteOrUnknownChoicesWithoutWriting(t *testing.T) {
 		}
 	}
 	path, _ := config.Path()
-	if _, err := backendResolve(); err == nil {
+	if _, err := backend.Resolve(); err == nil {
 		t.Fatalf("a rejected setup left a reviewer behind (config at %s)", path)
 	}
 }
 
-func backendResolve() (config.Profile, error) {
-	_, profile, err := backend.Resolve("")
-	return profile, err
+// scriptedPicker answers each list with the next index (negative cancels) and records
+// the choices it was shown.
+func scriptedPicker(answers []int, shown *[][]ui.Choice) picker {
+	return func(title string, choices []ui.Choice, selected int) (int, error) {
+		*shown = append(*shown, choices)
+		a := answers[0]
+		answers = answers[1:]
+		if a < 0 {
+			return 0, ui.ErrCancelled
+		}
+		return a, nil
+	}
 }
 
-func TestTheMenuMarksWhatTheMachineHasAndRepeatsUntilValid(t *testing.T) {
+func TestTheListMarksWhatTheMachineHasAndPutsClaudeCodeFirst(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "x")
+	t.Setenv("ANTHROPIC_API_KEY", "")
 	previous := lookPath
 	lookPath = func(name string) (string, error) {
 		if name == "claude" {
@@ -89,34 +99,55 @@ func TestTheMenuMarksWhatTheMachineHasAndRepeatsUntilValid(t *testing.T) {
 		return "", errNotFound
 	}
 	t.Cleanup(func() { lookPath = previous })
-	answers := []string{"9", "x", "4"}
-	ask := func(string) string { a := answers[0]; answers = answers[1:]; return a }
-	var shown bytes.Buffer
-	if got, _ := chooseReviewer(ui.With(&shown, false, false), ask); got != "openai" {
-		t.Fatalf("picked %q", got)
+	var shown [][]ui.Choice
+	got, _, err := chooseReviewer(scriptedPicker([]int{3}, &shown), nil)
+	if err != nil || got != "openai" {
+		t.Fatalf("picked %q, %v", got, err)
 	}
-	menu := shown.String()
-	if !strings.Contains(menu, "yours is left alone") || !strings.Contains(menu, "OPENAI_API_KEY found") || strings.Contains(menu, "ANTHROPIC_API_KEY found") || strings.Count(menu, "Please enter 1 to 7") != 2 {
-		t.Fatalf("menu = %q", menu)
+	notes := map[string]string{}
+	for _, c := range shown[0] {
+		notes[c.Label] = c.Note
 	}
-	if got, _ := chooseReviewer(ui.With(&shown, false, false), func(string) string { return "" }); got != "claude" {
-		t.Fatalf("the default must be Claude Code, got %q", got)
+	if notes["Claude Code"] != "yours is left alone" || notes["OpenAI API"] != "OPENAI_API_KEY found" || notes["Anthropic API"] != "" {
+		t.Fatalf("notes = %v", notes)
+	}
+	if shown[0][0].Label != "Claude Code" {
+		t.Fatalf("the preselected first entry must be Claude Code, got %q", shown[0][0].Label)
+	}
+	if got, _, _ := chooseReviewer(scriptedPicker([]int{0}, &shown), nil); got != "claude" {
+		t.Fatalf("the first entry must pick claude, got %q", got)
 	}
 }
 
-func TestOptionSevenAcceptsAPresetNameOrAURL(t *testing.T) {
-	var shown bytes.Buffer
-	answers := []string{"7", "nonsense", "GROQ?", "Mistral"}
+func TestAnotherProviderOpensASecondListWithAPresetOrAURL(t *testing.T) {
+	var shown [][]ui.Choice
+	more := 6
+	got, endpoint, err := chooseReviewer(scriptedPicker([]int{more, 0}, &shown), nil)
+	if err != nil || endpoint != "" {
+		t.Fatalf("%q %q %v", got, endpoint, err)
+	}
+	if _, ok := providers.Find(got); !ok {
+		t.Fatalf("the first extra provider %q is not a preset", got)
+	}
+	for _, c := range shown[1] {
+		if c.Label == "Anthropic" || c.Label == "OpenRouter" || c.Label == "OpenAI" {
+			t.Fatalf("providers already in the first list must not repeat: %q", c.Label)
+		}
+	}
+	// "Your own URL" is the last entry; a bad entry is asked again.
+	answers := []string{"nonsense", "http://127.0.0.1:8000/v1/chat/completions"}
 	ask := func(string) string { a := answers[0]; answers = answers[1:]; return a }
-	if got, endpoint := chooseReviewer(ui.With(&shown, false, false), ask); got != "mistral" || endpoint != "" {
-		t.Fatalf("a provider name: %q %q", got, endpoint)
+	last := len(shown[1]) - 1
+	got, endpoint, err = chooseReviewer(scriptedPicker([]int{more, last}, &shown), ask)
+	if err != nil || got != "api" || endpoint != "http://127.0.0.1:8000/v1/chat/completions" {
+		t.Fatalf("a URL: %q %q %v", got, endpoint, err)
 	}
-	answers = []string{"7", "http://127.0.0.1:8000/v1/chat/completions"}
-	if got, endpoint := chooseReviewer(ui.With(&shown, false, false), ask); got != "api" || endpoint != "http://127.0.0.1:8000/v1/chat/completions" {
-		t.Fatalf("a URL: %q %q", got, endpoint)
-	}
-	if strings.Count(shown.String(), "Please enter one of the names above, or a URL") != 2 {
-		t.Fatalf("bad entries must be re-asked: %q", shown.String())
+}
+
+func TestCancellingTheListCancelsSetup(t *testing.T) {
+	var shown [][]ui.Choice
+	if _, _, err := chooseReviewer(scriptedPicker([]int{-1}, &shown), nil); !errors.Is(err, ui.ErrCancelled) {
+		t.Fatalf("got %v", err)
 	}
 }
 
@@ -148,12 +179,13 @@ func TestUpdateReportsEachManagedAgentWithoutInstallingUnrequestedOnes(t *testin
 
 func TestDoctorSaysWhenTheManagedAgentIsNotInstalled(t *testing.T) {
 	isolatedHome(t)
-	invoke(t, "init", "--kind", "claude")
+	invoke(t, "setup", "--reviewer", "api", "--endpoint", "http://127.0.0.1:9/x", "--model", "m")
+	saveSettings(t, config.Settings{Kind: "claude"})
 	code, out, _ := invoke(t, "doctor")
 	if code != 1 || !strings.Contains(out, "FAIL installed  Claude Code is not installed; run 'diffuse setup'") || strings.Contains(out, "starts in the sandbox") || !strings.Contains(out, "Something needs attention") {
 		t.Fatalf("doctor: %d %s", code, out)
 	}
-	if _, _, err := backend.Open(""); err == nil || !strings.Contains(err.Error(), "diffuse setup") {
+	if _, _, err := backend.Open(); err == nil || !strings.Contains(err.Error(), "diffuse setup") {
 		t.Fatalf("a review must say how to install: %v", err)
 	}
 }
@@ -175,5 +207,26 @@ func TestSignInOutputIsShownCalmlyWithTheLinkAndCodeIntact(t *testing.T) {
 	device.Flush()
 	if !strings.Contains(out.String(), "ABCD-EFGH") {
 		t.Fatalf("a device code must never be hidden: %q", out.String())
+	}
+}
+
+func TestUpdateRepairsAnAgentThatLostItsHelper(t *testing.T) {
+	isolatedHome(t)
+	dir, _ := managed.Dir("codex")
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("x"), 0o700)
+	os.WriteFile(filepath.Join(dir, ".diffuse-version"), []byte(managed.Version("codex")+"\n"), 0o600)
+	saveSettings(t, config.Settings{Kind: "codex"})
+	if code, out, _ := invoke(t, "doctor"); code != 1 || !strings.Contains(out, "missing a file it needs; run 'diffuse update'") {
+		t.Fatalf("doctor: %d %s", code, out)
+	}
+	if _, _, err := backend.Open(); err == nil || !strings.Contains(err.Error(), "diffuse update") {
+		t.Fatalf("a review must refuse an incomplete agent: %v", err)
+	}
+	// update repairs only what it can see, so the agent must still read as installed.
+	if managed.Installed("codex") == "" || managed.Current("codex") {
+		t.Fatalf("an incomplete agent must be installed but not current, or update would skip it")
 	}
 }

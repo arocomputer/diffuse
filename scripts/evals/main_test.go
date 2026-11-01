@@ -56,19 +56,11 @@ func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	t.Setenv("DIFFUSE_HOME", t.TempDir())
-	t.Setenv("DIFFUSE_PROFILE", "")
 	path, err := config.Path()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var file config.File
-	for key, value := range map[string]string{"profile.t.endpoint": server.URL + "/v1/chat/completions", "profile.t.model": "fake"} {
-		if err := file.Set(key, value); err != nil {
-			t.Fatal(err)
-		}
-	}
-	file.DefaultProfile = "t"
-	if err := config.Save(path, file); err != nil {
+	if err := config.Save(path, config.Settings{Kind: "api", Endpoint: server.URL + "/v1/chat/completions", Model: "fake"}); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()

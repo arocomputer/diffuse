@@ -1,4 +1,4 @@
-// Command evals scores a review profile against labelled changes, so a prompt, model,
+// Command evals scores the configured reviewer against labelled changes, so a prompt, model,
 // agent or experiment is judged by numbers. It is development tooling run through
 // `./x evals`, not part of the diffuse binary.
 //
@@ -32,7 +32,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Usage: ./x evals [flags] [DIR]\nDIR holds <case>/case.json with repo/ or base/ and head/ (default ./evals).")
 		flags.PrintDefaults()
 	}
-	profileName := flags.String("profile", "", "profile to evaluate (default: DIFFUSE_PROFILE, then default_profile)")
 	repeat := flags.Int("repeat", 1, "attempts per case, to expose run-to-run variance (1-20)")
 	verifyRuns := flags.Bool("verify", false, "experiment: also run the agreement check on each review")
 	format := flags.String("format", "text", "output format: text or json")
@@ -55,7 +54,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "evals:", err)
 		return 3
 	}
-	client, _, err := backend.Open(*profileName)
+	client, _, err := backend.Open()
 	if err != nil {
 		fmt.Fprintln(stderr, "evals:", err)
 		return 2

@@ -1,18 +1,15 @@
-// Package config reads and edits the operator's execution profiles.
-// Profiles live in ~/.diffuse/config.toml. Repository files never write or
-// override them, and provider keys are referenced by environment variable name.
+// Package config reads and writes the operator's reviewer settings, one flat file at
+// ~/.diffuse/config.toml. Repository files never write or override it, and provider keys
+// are referenced by environment variable name, never stored.
 package config
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -20,17 +17,16 @@ import (
 	"github.com/arocomputer/diffuse/src/home"
 )
 
-// Profile selects how a review executes. Zero budget fields mean "use the default".
-// Kind "api" calls an OpenAI-style Chat Completions endpoint (which almost every
-// provider offers); "anthropic" calls Anthropic's Messages API with your key; "claude",
-// "codex" and "command" run an external agent that signs in with its own login or key.
-type Profile struct {
+// Settings say how a review runs. Kind "api" calls an OpenAI-style Chat Completions
+// endpoint (which almost every provider offers); "anthropic" calls Anthropic's Messages
+// API with your key; "claude" and "codex" run Diffuse's own copy of that agent. Zero
+// budget fields mean "use the default".
+type Settings struct {
 	Kind                string   `toml:"kind,omitempty"`
-	Endpoint            string   `toml:"endpoint,omitempty"`
 	Model               string   `toml:"model,omitempty"`
+	Endpoint            string   `toml:"endpoint,omitempty"`
 	APIKeyEnv           string   `toml:"api_key_env,omitempty"`
 	Executable          string   `toml:"executable,omitempty"`
-	Command             []string `toml:"command,omitempty"`
 	PassEnv             []string `toml:"pass_env,omitempty"`
 	Sandbox             string   `toml:"sandbox,omitempty"`
 	Timeout             string   `toml:"timeout,omitempty"`
@@ -39,25 +35,18 @@ type Profile struct {
 	MaxCompletionTokens int      `toml:"max_completion_tokens,omitempty"`
 }
 
-// File is the whole configuration document.
-type File struct {
-	DefaultProfile string             `toml:"default_profile,omitempty"`
-	Profiles       map[string]Profile `toml:"profile,omitempty"`
-}
-
 // ErrNotConfigured means no reviewer has been chosen yet; `diffuse setup` fixes it.
 var ErrNotConfigured = errors.New("no reviewer is set up yet; run 'diffuse setup'")
 
-// DefaultAPIKeyEnv is read when a generic api profile names no key variable.
+// DefaultAPIKeyEnv is read when an api reviewer names no key variable.
 const DefaultAPIKeyEnv = "DIFFUSE_API_KEY"
 
 // hosted describes the providers whose public endpoint and key variable are fixed by
-// the provider itself, so a profile only needs a model.
+// the provider itself, so the settings only need a model.
 var hosted = map[string]struct{ endpoint, keyEnv string }{
 	"anthropic": {"https://api.anthropic.com/v1/messages", "ANTHROPIC_API_KEY"},
 }
 
-var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // Path returns the configuration file location.
@@ -69,107 +58,91 @@ func Path() (string, error) {
 	return filepath.Join(dir, "config.toml"), nil
 }
 
-// Load reads the file; a missing file is an empty configuration, and unknown keys
-// are errors so a typo cannot silently change how a review runs.
-func Load(name string) (File, error) {
+// Load reads the file; a missing file is empty settings. Unknown keys are errors, so a
+// typo cannot silently change how a review runs.
+func Load(name string) (Settings, error) {
 	data, err := os.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return File{}, nil
+		return Settings{}, nil
 	}
 	if err != nil {
-		return File{}, err
+		return Settings{}, err
 	}
-	var file File
-	meta, err := toml.Decode(string(data), &file)
+	var s Settings
+	meta, err := toml.Decode(string(data), &s)
 	if err != nil {
-		return File{}, fmt.Errorf("%s: %v", name, err)
+		return Settings{}, fmt.Errorf("%s: %v", name, err)
+	}
+	for _, key := range meta.Undecoded() {
+		if top := key[0]; top == "default_profile" || top == "profile" {
+			return Settings{}, fmt.Errorf("%s uses the old profile format; run 'diffuse setup' to replace it", name)
+		}
 	}
 	if unknown := meta.Undecoded(); len(unknown) > 0 {
-		return File{}, fmt.Errorf("%s: unknown setting %s", name, unknown[0])
+		return Settings{}, fmt.Errorf("%s: unknown setting %s", name, unknown[0])
 	}
-	if err := file.validate(); err != nil {
-		return File{}, fmt.Errorf("%s: %v", name, err)
+	if err := s.validate(); err != nil {
+		return Settings{}, fmt.Errorf("%s: %v", name, err)
 	}
-	return file, nil
+	return s, nil
 }
 
-// Save atomically writes the configuration with private permissions.
-func Save(name string, file File) error {
-	if err := file.validate(); err != nil {
+// Save atomically writes the settings with private permissions.
+func Save(name string, s Settings) error {
+	if err := s.validate(); err != nil {
 		return err
 	}
 	var buffer bytes.Buffer
-	if err := toml.NewEncoder(&buffer).Encode(file); err != nil {
+	if err := toml.NewEncoder(&buffer).Encode(s); err != nil {
 		return err
 	}
 	return home.WriteFile(name, buffer.Bytes())
 }
 
-func (f File) validate() error {
-	for name, profile := range f.Profiles {
-		if !profileName.MatchString(name) {
-			return fmt.Errorf("profile name %q must be 1-32 lowercase letters, digits, '-' or '_'", name)
-		}
-		switch profile.Kind {
-		case "", "api", "anthropic", "claude", "codex", "command":
-		default:
-			return fmt.Errorf("profile %s: unsupported kind %q", name, profile.Kind)
-		}
-		if strings.ContainsAny(profile.APIKeyEnv, "=\x00") {
-			return fmt.Errorf("profile %s: invalid api_key_env", name)
-		}
-		if profile.Sandbox != "" && profile.Sandbox != "none" && profile.Sandbox != "bwrap" {
-			return fmt.Errorf("profile %s: sandbox must be \"bwrap\" or \"none\"", name)
-		}
-		for _, variable := range profile.PassEnv {
-			if !envName.MatchString(variable) {
-				return fmt.Errorf("profile %s: invalid pass_env name %q", name, variable)
-			}
-		}
+func (s Settings) validate() error {
+	switch s.Kind {
+	case "", "api", "anthropic", "claude", "codex":
+	default:
+		return fmt.Errorf("unsupported kind %q", s.Kind)
 	}
-	if f.DefaultProfile != "" {
-		if _, ok := f.Profiles[f.DefaultProfile]; !ok {
-			return fmt.Errorf("default_profile %q does not exist", f.DefaultProfile)
+	if strings.ContainsAny(s.APIKeyEnv, "=\x00") {
+		return errors.New("invalid api_key_env")
+	}
+	if s.Sandbox != "" && s.Sandbox != "none" && s.Sandbox != "bwrap" {
+		return errors.New(`sandbox must be "bwrap" or "none"`)
+	}
+	for _, variable := range s.PassEnv {
+		if !envName.MatchString(variable) {
+			return fmt.Errorf("invalid pass_env name %q", variable)
 		}
 	}
 	return nil
 }
 
-// Resolve returns the named profile, else DIFFUSE_PROFILE, else default_profile, with
-// the hosted providers' built-in endpoint and key variable filled in. Everything else
-// is exactly what the file says: there are no per-run overrides.
-func (f File) Resolve(getenv func(string) string, selected string) (string, Profile, error) {
-	name := first(selected, getenv("DIFFUSE_PROFILE"), f.DefaultProfile)
-	if name == "" {
-		return "", Profile{}, ErrNotConfigured
+// Resolve fills in the hosted providers' endpoint and key variable and checks that what
+// the kind needs is present. It returns ErrNotConfigured when no reviewer is chosen.
+func (s Settings) Resolve() (Settings, error) {
+	if s.Kind == "" {
+		return s, ErrNotConfigured
 	}
-	profile, ok := f.Profiles[name]
-	if !ok {
-		return "", Profile{}, fmt.Errorf("profile %q does not exist; see 'diffuse settings list'", name)
-	}
-	profile.Kind = first(profile.Kind, "api")
-	provider := hosted[profile.Kind]
-	profile.Endpoint = first(profile.Endpoint, provider.endpoint)
-	profile.APIKeyEnv = first(profile.APIKeyEnv, provider.keyEnv, DefaultAPIKeyEnv)
-	switch profile.Kind {
+	provider := hosted[s.Kind]
+	s.Endpoint = first(s.Endpoint, provider.endpoint)
+	s.APIKeyEnv = first(s.APIKeyEnv, provider.keyEnv, DefaultAPIKeyEnv)
+	switch s.Kind {
 	case "api":
-		if profile.Endpoint == "" || profile.Model == "" {
-			return "", Profile{}, fmt.Errorf("profile %q needs an endpoint and a model", name)
+		if s.Endpoint == "" || s.Model == "" {
+			return s, errors.New("the config needs an endpoint and a model; run 'diffuse setup'")
 		}
 	case "anthropic":
-		if profile.Model == "" {
-			return "", Profile{}, fmt.Errorf("profile %q needs a model", name)
+		if s.Model == "" {
+			return s, errors.New("the config needs a model; run 'diffuse setup'")
 		}
 	case "claude", "codex":
-		if profile.Endpoint != "" {
-			return "", Profile{}, fmt.Errorf("profile %q: an endpoint applies to API profiles, not %s", name, profile.Kind)
-		}
-	case "command":
-		if len(profile.Command) == 0 {
-			return "", Profile{}, fmt.Errorf("profile %q needs a command", name)
+		if s.Endpoint != "" {
+			return s, fmt.Errorf("an endpoint applies to API reviewers, not %s", s.Kind)
 		}
 	}
-	return name, profile, nil
+	return s, nil
 }
 
 func first(values ...string) string {
@@ -179,189 +152,4 @@ func first(values ...string) string {
 		}
 	}
 	return ""
-}
-
-// Keys lists every settable key in the configuration, sorted, as "key = value".
-func (f File) Keys() []string {
-	var lines []string
-	if f.DefaultProfile != "" {
-		lines = append(lines, "default_profile = "+f.DefaultProfile)
-	}
-	for name, profile := range f.Profiles {
-		for _, field := range profileFields {
-			if value := field.get(profile); value != "" {
-				lines = append(lines, "profile."+name+"."+field.name+" = "+value)
-			}
-		}
-	}
-	sort.Strings(lines)
-	return lines
-}
-
-// Get returns one setting; ok is false when it is unset.
-func (f File) Get(key string) (string, bool, error) {
-	if key == "default_profile" {
-		return f.DefaultProfile, f.DefaultProfile != "", nil
-	}
-	name, field, err := splitKey(key)
-	if err != nil {
-		return "", false, err
-	}
-	value := field.get(f.Profiles[name])
-	return value, value != "", nil
-}
-
-// Set assigns one setting, creating the profile on first use.
-func (f *File) Set(key, value string) error {
-	if key == "default_profile" {
-		previous := f.DefaultProfile
-		f.DefaultProfile = value
-		if err := f.validate(); err != nil {
-			f.DefaultProfile = previous
-			return err
-		}
-		return nil
-	}
-	name, field, err := splitKey(key)
-	if err != nil {
-		return err
-	}
-	profile := f.Profiles[name]
-	if err := field.set(&profile, value); err != nil {
-		return err
-	}
-	previous, existed := f.Profiles[name]
-	if f.Profiles == nil {
-		f.Profiles = make(map[string]Profile)
-	}
-	f.Profiles[name] = profile
-	if err := f.validate(); err != nil {
-		if existed {
-			f.Profiles[name] = previous
-		} else {
-			delete(f.Profiles, name)
-		}
-		return err
-	}
-	return nil
-}
-
-// Unset clears one setting. Clearing default_profile or a whole profile is allowed;
-// clearing a profile's last field removes it only through "profile.NAME".
-func (f *File) Unset(key string) error {
-	if key == "default_profile" {
-		f.DefaultProfile = ""
-		return nil
-	}
-	if name, ok := strings.CutPrefix(key, "profile."); ok && !strings.Contains(name, ".") {
-		if _, exists := f.Profiles[name]; !exists {
-			return fmt.Errorf("profile %q does not exist", name)
-		}
-		if f.DefaultProfile == name {
-			return fmt.Errorf("profile %q is the default; change default_profile first", name)
-		}
-		delete(f.Profiles, name)
-		return nil
-	}
-	name, field, err := splitKey(key)
-	if err != nil {
-		return err
-	}
-	profile, exists := f.Profiles[name]
-	if !exists {
-		return fmt.Errorf("profile %q does not exist", name)
-	}
-	if err := field.set(&profile, ""); err != nil {
-		return err
-	}
-	f.Profiles[name] = profile
-	return nil
-}
-
-type field struct {
-	name string
-	get  func(Profile) string
-	set  func(*Profile, string) error
-}
-
-func text(name string, pointer func(*Profile) *string) field {
-	return field{name, func(p Profile) string { return *pointer(&p) }, func(p *Profile, v string) error {
-		*pointer(p) = v
-		return nil
-	}}
-}
-
-// list is a string-list field. It is edited as a JSON array, or as comma-separated
-// text unless jsonOnly (a command's arguments may contain spaces and commas).
-func list(name string, jsonOnly bool, pointer func(*Profile) *[]string) field {
-	return field{name, func(p Profile) string {
-		values := *pointer(&p)
-		if len(values) == 0 {
-			return ""
-		}
-		data, _ := json.Marshal(values)
-		return string(data)
-	}, func(p *Profile, v string) error {
-		var values []string
-		switch {
-		case v == "":
-		case jsonOnly || strings.HasPrefix(v, "["):
-			if err := json.Unmarshal([]byte(v), &values); err != nil {
-				return fmt.Errorf("%s must be a JSON array of strings, e.g. [\"prog\",\"--flag\"]", name)
-			}
-		default:
-			values = strings.Split(v, ",")
-		}
-		*pointer(p) = values
-		return nil
-	}}
-}
-
-func number(name string, pointer func(*Profile) *int) field {
-	return field{name, func(p Profile) string {
-		if n := *pointer(&p); n != 0 {
-			return strconv.Itoa(n)
-		}
-		return ""
-	}, func(p *Profile, v string) error {
-		if v == "" {
-			*pointer(p) = 0
-			return nil
-		}
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			return fmt.Errorf("%s must be a positive integer", name)
-		}
-		*pointer(p) = n
-		return nil
-	}}
-}
-
-var profileFields = []field{
-	text("kind", func(p *Profile) *string { return &p.Kind }),
-	text("endpoint", func(p *Profile) *string { return &p.Endpoint }),
-	text("model", func(p *Profile) *string { return &p.Model }),
-	text("api_key_env", func(p *Profile) *string { return &p.APIKeyEnv }),
-	text("executable", func(p *Profile) *string { return &p.Executable }),
-	list("command", true, func(p *Profile) *[]string { return &p.Command }),
-	list("pass_env", false, func(p *Profile) *[]string { return &p.PassEnv }),
-	text("sandbox", func(p *Profile) *string { return &p.Sandbox }),
-	text("timeout", func(p *Profile) *string { return &p.Timeout }),
-	number("max_requests", func(p *Profile) *int { return &p.MaxRequests }),
-	number("max_tool_calls", func(p *Profile) *int { return &p.MaxToolCalls }),
-	number("max_completion_tokens", func(p *Profile) *int { return &p.MaxCompletionTokens }),
-}
-
-// splitKey parses "profile.NAME.FIELD".
-func splitKey(key string) (string, field, error) {
-	parts := strings.Split(key, ".")
-	if len(parts) != 3 || parts[0] != "profile" || !profileName.MatchString(parts[1]) {
-		return "", field{}, fmt.Errorf("unknown setting %q; use default_profile or profile.NAME.FIELD", key)
-	}
-	for _, f := range profileFields {
-		if f.name == parts[2] {
-			return parts[1], f, nil
-		}
-	}
-	return "", field{}, fmt.Errorf("unknown profile field %q", parts[2])
 }

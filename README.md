@@ -1,8 +1,8 @@
 # Diffuse
 
 A code reviewer you run yourself. Diffuse pins the exact change you are about to
-push, hands it to the model or agent **you** choose (an API key, Claude Code, Codex,
-or any command), and keeps only findings that point at a real changed line and quote
+push, hands it to the model or agent **you** choose (an API key for any of a dozen
+providers, or Claude Code or Codex), and keeps only findings that point at a real changed line and quote
 it exactly. No account, no hosted service, no telemetry.
 
 > **Status: early.** The review pipeline works and is tested offline, but review
@@ -45,7 +45,7 @@ Diffuse is pinned to. For a model API, export `ANTHROPIC_API_KEY` or `OPENAI_API
 | Read | For |
 | --- | --- |
 | [Usage](docs/usage.md) | Commands, flags, saved reviews, exit codes |
-| [Configuration](docs/configuration.md) | Profiles, providers, keys |
+| [Configuration](docs/configuration.md) | The config file, providers, keys |
 | [Agents](docs/agents.md) | Bringing Claude Code, Codex or your own tool; the sandbox |
 | [How it works](docs/how-it-works.md) | Capture, disclosure, validation, limits, security model |
 | [Pull requests in CI](docs/github.md) | `review --publish` from a CI job |

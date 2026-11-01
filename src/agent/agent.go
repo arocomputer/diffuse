@@ -1,4 +1,4 @@
-// Package agent runs an external coding agent (Claude Code, Codex or any command)
+// Package agent runs an external coding agent (Claude Code or Codex)
 // as a bounded reviewer of a read-only copy of the captured change.
 //
 // Diffuse owns the boundary, not the vendor: the agent sees only a temporary
@@ -33,9 +33,8 @@ import (
 
 const (
 	// Kinds an agent profile can name.
-	Claude  = "claude"
-	Codex   = "codex"
-	Command = "command"
+	Claude = "claude"
+	Codex  = "codex"
 
 	maxOutputBytes = 2 << 20
 	defaultTimeout = 10 * time.Minute
@@ -46,12 +45,9 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // Config is operator-owned execution configuration, never repository-discovered.
 type Config struct {
 	Kind string
-	// Executable overrides the vendor binary name for claude and codex.
+	// Executable is the agent binary; Diffuse points it at its own managed copy.
 	Executable string
-	// Argv is the whole command for Command: the prompt arrives on stdin and the
-	// final JSON report must be written to stdout.
-	Argv  []string
-	Model string
+	Model      string
 	// Home is the agent's private state directory holding its login. It is the
 	// agent's HOME, so the user's real home is never exposed to it.
 	Home string
@@ -84,15 +80,6 @@ func New(config Config) (*Client, error) {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			return nil, fmt.Errorf("%s executable %q not found in PATH", config.Kind, name)
-		}
-		c.exe = path
-	case Command:
-		if len(config.Argv) == 0 || config.Argv[0] == "" {
-			return nil, errors.New("a command profile needs a non-empty command")
-		}
-		path, err := exec.LookPath(config.Argv[0])
-		if err != nil {
-			return nil, fmt.Errorf("command %q not found", config.Argv[0])
 		}
 		c.exe = path
 	default:
@@ -166,8 +153,6 @@ func (c *Client) arguments(workspaceDir, outputFile string) []string {
 			args = append(args, "-m", c.config.Model)
 		}
 		args = append(args, "-")
-	case Command:
-		args = append(args, c.config.Argv[1:]...)
 	}
 	return args
 }
@@ -445,9 +430,6 @@ func Doctor(ctx context.Context, config Config) []Check {
 		return []Check{{"configuration", false, err.Error()}}
 	}
 	checks := []Check{{"configuration", true, fmt.Sprintf("%s at %s, sandbox %s", config.Kind, client.exe, client.sandbox)}}
-	if config.Kind == Command {
-		return append(checks, Check{"start", true, "command profiles have no standard probe; run a review to test it"})
-	}
 	version, err := client.probe(ctx, "--version")
 	checks = append(checks, Check{"starts in the sandbox", err == nil, firstLine(version, err, "the agent did not start inside the sandbox; try sandbox = \"none\" to compare")})
 	if err != nil {

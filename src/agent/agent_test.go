@@ -23,10 +23,16 @@ func change() (core.ReviewRequest, *workspace.Source) {
 	return request, source
 }
 
-// script builds a command-kind client whose agent is a shell script, with no sandbox.
+// script builds a client whose "Claude Code" is a shell script running body, with no
+// sandbox. The adapter hands any agent its prompt on stdin and reads the final JSON
+// message from stdout, which is all a stand-in has to honor.
 func script(t *testing.T, body string, mutate ...func(*Config)) *Client {
 	t.Helper()
-	config := Config{Kind: Command, Argv: []string{"sh", "-c", body}, Home: filepath.Join(t.TempDir(), "home"), Sandbox: "none", Timeout: 10 * time.Second}
+	executable := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(executable, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := Config{Kind: Claude, Executable: executable, Home: filepath.Join(t.TempDir(), "home"), Sandbox: "none", Timeout: 10 * time.Second}
 	for _, m := range mutate {
 		m(&config)
 	}
@@ -116,14 +122,12 @@ func TestCancellationAndOutputLimit(t *testing.T) {
 func TestNewRejectsUnsafeOrIncompleteConfiguration(t *testing.T) {
 	home := t.TempDir()
 	for name, config := range map[string]Config{
-		"kind":       {Kind: "gpt", Home: home, Sandbox: "none"},
-		"empty":      {Kind: Command, Home: home, Sandbox: "none"},
-		"missing":    {Kind: Command, Argv: []string{"diffuse-no-such-program"}, Home: home, Sandbox: "none"},
-		"relative":   {Kind: Command, Argv: []string{"sh"}, Home: "rel", Sandbox: "none"},
-		"env name":   {Kind: Command, Argv: []string{"sh"}, Home: home, Sandbox: "none", PassEnv: []string{"A=B"}},
-		"sandbox":    {Kind: Command, Argv: []string{"sh"}, Home: home, Sandbox: "docker"},
-		"timeout":    {Kind: Command, Argv: []string{"sh"}, Home: home, Sandbox: "none", Timeout: 1500 * time.Millisecond},
-		"vendor bin": {Kind: Claude, Executable: "diffuse-no-such-claude", Home: home, Sandbox: "none"},
+		"kind":     {Kind: "gpt", Home: home, Sandbox: "none"},
+		"missing":  {Kind: Claude, Executable: "diffuse-no-such-program", Home: home, Sandbox: "none"},
+		"relative": {Kind: Claude, Executable: "sh", Home: "rel", Sandbox: "none"},
+		"env name": {Kind: Claude, Executable: "sh", Home: home, Sandbox: "none", PassEnv: []string{"A=B"}},
+		"sandbox":  {Kind: Claude, Executable: "sh", Home: home, Sandbox: "docker"},
+		"timeout":  {Kind: Claude, Executable: "sh", Home: home, Sandbox: "none", Timeout: 1500 * time.Millisecond},
 	} {
 		if _, err := New(config); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -133,17 +137,16 @@ func TestNewRejectsUnsafeOrIncompleteConfiguration(t *testing.T) {
 
 func TestSandboxIsRequiredUnlessDisabledExplicitly(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // No bwrap; the only reachable program is none.
-	if _, err := New(Config{Kind: Command, Argv: []string{"/bin/sh"}, Home: t.TempDir()}); err == nil || !strings.Contains(err.Error(), `sandbox = "none"`) {
+	if _, err := New(Config{Kind: Claude, Executable: "/bin/sh", Home: t.TempDir()}); err == nil || !strings.Contains(err.Error(), `sandbox = "none"`) {
 		t.Fatalf("error = %v", err)
 	}
 }
 
-func TestProfileDigestChangesWithSandboxModelAndCommand(t *testing.T) {
+func TestProfileDigestChangesWithSandboxAndModelAndIsOtherwiseStable(t *testing.T) {
 	a := script(t, `true`)
-	b := script(t, `false`)
-	c := script(t, `true`, func(c *Config) { c.Model = "m" })
-	if a.Profile().Digest == b.Profile().Digest || a.Profile().Digest == c.Profile().Digest || a.Profile().Digest != script(t, `true`).Profile().Digest {
-		t.Fatal("digest must identify the command and model, and be stable")
+	b := script(t, `true`, func(c *Config) { c.Model = "m" })
+	if a.Profile().Digest == b.Profile().Digest || a.Profile().Digest != script(t, `true`).Profile().Digest {
+		t.Fatal("digest must identify the model, and be stable for the same settings")
 	}
 }
 
@@ -213,9 +216,6 @@ func TestDoctorReportsMissingSignInAndStartFailures(t *testing.T) {
 	}
 	if checks = Doctor(context.Background(), Config{Kind: Claude, Executable: "diffuse-missing", Home: home, Sandbox: "none"}); len(checks) != 1 || checks[0].OK {
 		t.Fatalf("a missing executable must stop at configuration: %+v", checks)
-	}
-	if checks = Doctor(context.Background(), Config{Kind: Command, Argv: []string{"sh"}, Home: home, Sandbox: "none"}); len(checks) != 2 || !checks[1].OK {
-		t.Fatalf("command profiles: %+v", checks)
 	}
 }
 

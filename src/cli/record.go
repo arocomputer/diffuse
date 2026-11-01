@@ -85,17 +85,13 @@ func (h *history) finish(id string, result engine.ReviewResult) {
 
 func (h *history) recording(string) bool { return h.active }
 
-// statusExit maps a record's state to the documented `review status` exit code.
-func statusExit(state records.State) int {
+// stateExit maps the state of a review that has no result yet to an exit code.
+func stateExit(state records.State) int {
 	switch state {
-	case records.Completed:
-		return 0
 	case records.Running:
 		return 3
-	case records.Partial, records.Failed:
+	default: // failed without a result, cancelled, interrupted
 		return 4
-	default: // cancelled, interrupted
-		return 5
 	}
 }
 
@@ -116,127 +112,66 @@ func summarize(r records.Record) summary {
 	return s
 }
 
-func (s summary) line() string {
-	findings := ""
-	if s.Findings != nil {
-		findings = fmt.Sprintf("; %d finding(s)", *s.Findings)
-	}
-	return fmt.Sprintf("%s: %s%s; head %.8s; %s", s.ID, s.State, findings, s.HeadSHA, s.UpdatedAt.Local().Format("2006-01-02 15:04"))
-}
-
-// recordCommand serves `review show|status|list|prune` from the local history. It
-// reads files only: no model, network or database.
-func recordCommand(args []string, stdout, stderr io.Writer) int {
-	action := args[0]
-	flags := flag.NewFlagSet("review "+action, flag.ContinueOnError)
+// showCommand reopens a saved review from the local history: the newest for HEAD, or the
+// one named by an ID or a unique ID prefix. It reads files only: no model or network.
+func showCommand(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("review show", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintf(stderr, "Usage: diffuse review %s%s [flags]\n", action, map[string]string{"show": " [ID]", "status": " [ID | --commit SHA]", "list": "", "prune": ""}[action])
+		fmt.Fprintln(stderr, "Usage: diffuse review show [ID] [flags]")
 		flags.PrintDefaults()
 	}
 	format := flags.String("format", "text", "output format: text or json")
-	commit := new(string)
-	limit := new(int)
-	keep := new(int)
-	switch action {
-	case "status":
-		commit = flags.String("commit", "", "commit (or unique prefix) to report on; default HEAD")
-	case "list":
-		limit = flags.Int("limit", 20, "newest reviews to show")
-	case "prune":
-		keep = flags.Int("keep", 50, "newest reviews to keep for this repository")
-	}
-	positional, err := parseInterspersed(flags, args[1:])
+	positional, err := parseInterspersed(flags, args)
 	if err != nil {
 		if err == flag.ErrHelp {
 			return 0
 		}
 		return 2
 	}
-	takesID := action == "show" || action == "status"
-	if len(positional) > 1 || (len(positional) == 1 && !takesID) || (*format != "text" && *format != "json") || (*commit != "" && len(positional) == 1) || *limit < 0 || *keep < 0 {
-		fmt.Fprintf(stderr, "diffuse review %s: invalid arguments; use 'diffuse review %s --help'\n", action, action)
+	if len(positional) > 1 || (*format != "text" && *format != "json") {
+		fmt.Fprintln(stderr, "diffuse review show: invalid arguments; use 'diffuse review show --help'")
 		return 2
 	}
 	root, head, err := workspace.Locate(context.Background(), ".")
 	if err != nil {
-		fmt.Fprintf(stderr, "diffuse review %s: %v\n", action, err)
+		fmt.Fprintf(stderr, "diffuse review show: %v\n", err)
 		return 2
 	}
 	store, err := records.Open(root)
 	if err != nil {
-		fmt.Fprintf(stderr, "diffuse review %s: %v\n", action, err)
+		fmt.Fprintf(stderr, "diffuse review show: %v\n", err)
 		return 3
 	}
-	emit := func(value any, text string) int {
-		if *format == "json" {
-			if json.NewEncoder(stdout).Encode(value) != nil {
-				return 3
-			}
-		} else if _, err := io.WriteString(stdout, text); err != nil {
-			return 3
-		}
-		return 0
-	}
-	switch action {
-	case "list":
-		all, err := store.List(*limit)
-		if err != nil {
-			fmt.Fprintln(stderr, "diffuse review list:", err)
-			return 3
-		}
-		rows := make([]summary, 0, len(all))
-		text := ""
-		for _, record := range all {
-			rows = append(rows, summarize(record))
-			text += rows[len(rows)-1].line() + "\n"
-		}
-		return emit(rows, text)
-	case "prune":
-		removed, err := store.Prune(*keep)
-		if err != nil {
-			fmt.Fprintln(stderr, "diffuse review prune:", err)
-			return 3
-		}
-		return emit(map[string]int{"removed": removed}, fmt.Sprintf("Removed %d review(s).\n", removed))
-	}
 	var record records.Record
-	switch {
-	case len(positional) == 1:
+	if len(positional) == 1 {
 		record, err = store.Get(positional[0])
-	case *commit != "":
-		record, err = store.Latest(*commit)
-	default:
+	} else {
 		record, err = store.Latest(head)
 	}
 	if errors.Is(err, records.ErrNotFound) {
-		fmt.Fprintf(stderr, "diffuse review %s: no matching review\n", action)
+		fmt.Fprintln(stderr, "diffuse review show: no matching review")
 		return 1
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "diffuse review %s: %v\n", action, err)
+		fmt.Fprintf(stderr, "diffuse review show: %v\n", err)
 		if errors.Is(err, records.ErrAmbiguous) {
 			return 2
 		}
 		return 3
 	}
-	state := record.Effective()
-	if action == "status" {
-		current := summarize(record)
-		if code := emit(current, current.line()+"\n"); code != 0 {
-			return code
-		}
-		return statusExit(state)
-	}
 	if record.Result == nil {
-		fmt.Fprintf(stderr, "diffuse review show: review %s is %s and has no result yet\n", record.ID, state)
-		return statusExit(state)
+		fmt.Fprintf(stderr, "diffuse review show: review %s is %s and has no result yet\n", record.ID, record.Effective())
+		return stateExit(record.Effective())
 	}
 	if *format == "json" {
-		return emit(struct {
+		if json.NewEncoder(stdout).Encode(struct {
 			summary
 			engine.ReviewResult
-		}{summarize(record), *record.Result}, "")
+		}{summarize(record), *record.Result}) != nil {
+			return 3
+		}
+		return 0
 	}
 	fmt.Fprintf(stdout, "Review ID: %s; head %.8s\n", record.ID, record.HeadSHA)
 	if err := renderReview(stdout, *record.Result, "text"); err != nil {
