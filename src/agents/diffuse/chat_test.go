@@ -22,7 +22,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 // reviewInput supplies a frozen disclosed change, not evaluator labels or a model call.
 func reviewInput() (report.Request, *capture.Source) {
 	r := report.Request{Identity: report.ChangeIdentity{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), WorkspaceDigest: strings.Repeat("c", 64), DiffDigest: strings.Repeat("d", 64), ContextDigest: strings.Repeat("e", 64)}, ChangedFiles: []string{"code.go"}, Lines: []report.ChangedLine{{Path: "code.go", Line: 1, Text: "after"}}}
-	s := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("after\n")}}, BaseFiles: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("before\n")}}})
+	s := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("after\n")}}, BaseFiles: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("before\n")}}, Diffs: map[string]string{"code.go": "--- a/code.go\n+++ b/code.go\n@@ -1 +1 @@\n-before\n+after\n"}})
 	return r, s
 }
 
@@ -109,7 +109,9 @@ func TestChatToolLoopReadsReportsAndFinishesWithMeasuredCoverage(t *testing.T) {
 	if first.Model != "chosen-model" || first.Store || first.MaxCompletionTokens != 4096 || !strings.HasPrefix(first.Messages[0].Content, "You review a set of changes") || !strings.HasSuffix(first.Messages[0].Content, environment) {
 		t.Fatalf("first request = %+v", first)
 	}
-	if user := first.Messages[1].Content; !strings.HasPrefix(user, `{"request":`) || !strings.HasSuffix(user, closing) || !strings.Contains(user, `"text":"after"`) {
+	// The first message carries the diff and the commentable lines as ranges; the
+	// line-by-line list stays out, since the diff holds the text.
+	if user := first.Messages[1].Content; !strings.HasPrefix(user, `{"request":{"changed_files":["code.go"]},"commentable":[{"path":"code.go","added":["1"]}],"diff":"--- a/code.go\n+++ b/code.go\n@@ -1 +1 @@\n-before\n+after\n","files":`) || !strings.HasSuffix(user, closing) || strings.Contains(user, `"lines"`) || strings.Contains(user, "diff_truncated") {
 		t.Fatalf("user message = %q", user)
 	}
 	if tools := string(first.Tools); !strings.Contains(tools, `"strict":true`) || strings.Count(tools, `"name":"`) != 4 || strings.Contains(string(transport.raw[0]), "response_format") || strings.Contains(string(transport.raw[0]), "test-provider-key") {
@@ -356,7 +358,7 @@ func TestPerResponseCallIDsAndStopWithToolCallsContinueInvestigation(t *testing.
 
 func TestOversizedInputFailsBeforeDisclosure(t *testing.T) {
 	request, source := reviewInput()
-	request.Lines[0].Text = strings.Repeat("x", maxRequestBytes+1)
+	request.Instructions = strings.Repeat("x", maxRequestBytes+1)
 	client, err := New(Config{Endpoint: "https://model.example/chat", Model: "model", Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { t.Fatal("over-limit source disclosed"); return nil, nil })})
 	if err != nil {
 		t.Fatal(err)
@@ -429,5 +431,60 @@ func TestProfileIsExplicitBoundedAndCredentialIndependent(t *testing.T) {
 	defer d.Close()
 	if d.profile.Digest == a.profile.Digest {
 		t.Fatal("profile identity ignores the instructions")
+	}
+}
+
+// Without a sandbox the reviewer keeps read and search; with one it gets bash in their
+// place, and the result says which.
+func TestBashReplacesReadAndSearchOnlyWhenASandboxIsGiven(t *testing.T) {
+	without, err := New(Config{Endpoint: "https://model.example/chat", Model: "model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer without.Close()
+	if without.profile.Tools != "read, search, report, finish" || !strings.HasSuffix(system(false), environment) {
+		t.Fatalf("profile without a shell = %+v", without.profile)
+	}
+	with, err := New(Config{Endpoint: "https://model.example/chat", Model: "model", Shell: &share.Shell{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer with.Close()
+	if with.profile.Tools != "bash, report, finish" || with.profile.Digest == without.profile.Digest || !strings.HasSuffix(system(true), bashEnvironment) {
+		t.Fatalf("profile with a shell = %+v", with.profile)
+	}
+}
+
+// With the sandbox, the model explores the materialized copy through bash and the
+// report is accepted on what it finished with; the whole loop runs for real, inside
+// bubblewrap, where the host allows it.
+func TestBashModeReviewsTheMaterializedCopyInsideTheSandbox(t *testing.T) {
+	shell, err := share.NewShell(context.Background())
+	if err != nil {
+		t.Skip(err)
+	}
+	request, source := reviewInput()
+	transport := &scripted{t: t, replies: []string{
+		chatTurn(call{"bash-1", "bash", `{"command":"cat head/code.go; grep -c after change.diff; cat change.json | head -c 20","timeout_seconds":0}`}, call{"read-1", "read", readHead}),
+		chatTurn(call{"report-1", "report", reportArgs("after")}, call{"finish-1", "finish", finishDone}),
+	}}
+	client, err := New(Config{Endpoint: "https://model.example/chat", Model: "model", Shell: shell, Transport: transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	result := client.Run(context.Background(), request, source, nil)
+	if err := report.Validate(request, result.Report); err != nil {
+		t.Fatal(err)
+	}
+	if result.Report.Outcome != report.Completed || strings.Join(result.Report.ReviewedFiles, ",") != "code.go" || len(result.Report.Findings) != 1 || result.Profile.Tools != "bash, report, finish" {
+		t.Fatalf("report = %+v", result)
+	}
+	if tools := string(transport.bodies[0].Tools); strings.Count(tools, `"name":"`) != 3 || !strings.Contains(tools, `"name":"bash"`) || strings.Contains(tools, `"name":"read"`) {
+		t.Fatalf("tools = %s", tools)
+	}
+	answers := transport.bodies[1].Messages
+	if answers[3].Content != "after\n1\n{\"changed_files\":[\"c" || !strings.Contains(answers[4].Content, `unknown tool "read"; the tools are bash, report and finish`) {
+		t.Fatalf("tool results = %+v", answers[3:])
 	}
 }

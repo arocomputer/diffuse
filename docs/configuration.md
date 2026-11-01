@@ -7,9 +7,11 @@ created `0700` and the file `0600`, written atomically. Unknown keys are errors,
 cannot silently change how a review runs, and a config in the old multi-profile format
 says so and asks you to run `diffuse setup`.
 
-Files in a reviewed repository, including `.diffuse/` and instruction documents, never
-configure execution, and known agent-configuration paths are withheld from the model.
-There are no per-run overrides: a review is reproducible from the config alone.
+Files in a reviewed repository never configure execution, and known agent-configuration
+paths are withheld from the model. The one repository file Diffuse reads on purpose,
+`.diffuse/review.md`, is guidance for the reviewer, taken from the base revision
+([usage](usage.md#repository-guidance)); it cannot change how a review runs. There are
+no per-run overrides: a review is reproducible from the config alone.
 
 ## Providers
 
@@ -41,7 +43,7 @@ releasing.
 
 | `kind` | Runs | Needs |
 | --- | --- | --- |
-| `diffuse` | The built-in reviewer: a bounded model loop with read, search, report and finish tools, over the provider you name | `provider` (a preset above, or `custom` with `endpoint`); `model` when the provider has no default; the key in the provider's variable, required unless the server is on `127.0.0.1` |
+| `diffuse` | The built-in reviewer: a bounded model loop with the review tools (read, search, report and finish; a sandboxed bash in place of read and search where bubblewrap works, [how it works](how-it-works.md#the-sandboxed-bash-tool)), over the provider you name | `provider` (a preset above, or `custom` with `endpoint`); `model` when the provider has no default; the key in the provider's variable, required unless the server is on `127.0.0.1` |
 | `claude` | Diffuse's own copy of Claude Code, in a sandbox ([agents](agents.md)) | signed in by `diffuse setup` |
 | `codex` | Diffuse's own copy of Codex, in a sandbox | signed in by `diffuse setup` |
 
@@ -92,7 +94,7 @@ never into the prompt, a subprocess environment, the result or saved history.
 ## Provider protocols
 
 The `diffuse` reviewer speaks two protocols, chosen by the provider. They share one
-bounded loop, the same four review tools and the same report validation. Endpoints must be HTTPS (or literal loopback HTTP); URL
+bounded loop, the same review tools and the same report validation. Endpoints must be HTTPS (or literal loopback HTTP); URL
 credentials, queries and fragments are rejected; there are no redirects, proxies,
 retries or fallbacks. A missing key for a hosted endpoint fails before any source is
 captured.

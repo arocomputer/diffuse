@@ -20,6 +20,7 @@ func toolsChange() (report.Request, *capture.Source) {
 	source := capture.NewSource(capture.Snapshot{
 		Files:     map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("func add(a, b int) int {\n\treturn a - b\n}\n")}},
 		BaseFiles: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("func add(a, b int) int {\n\treturn a + b\n}\n")}, "gone.go": {Mode: "100644", Content: []byte("package old\n")}},
+		Diffs:     map[string]string{"code.go": "--- a/code.go\n+++ b/code.go\n@@ -1,3 +1,3 @@\n func add(a, b int) int {\n-\treturn a + b\n+\treturn a - b\n }\n", "gone.go": "--- a/gone.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-package old\n"},
 	})
 	return request, source
 }
@@ -312,4 +313,47 @@ func TestEmptyChangedFileCountsAsReadAtEndOfFile(t *testing.T) {
 	if recorded, err := ReadEvents(&events); err != nil || len(recorded) != 3 || recorded[1].Path != "empty.go" || recorded[1].End != 0 {
 		t.Fatalf("events = %+v %v", recorded, err)
 	}
+}
+
+// With bash the session cannot see what was read, so report no longer needs a read,
+// finish no longer refuses for unread files, every changed file that was not withheld
+// counts as reviewed once the reviewer finished, and read and search are gone; a
+// withheld file still makes the outcome partial. Without bash nothing changes.
+func TestBashModeDeclaresCoverageByFinishAndDropsReadAndSearch(t *testing.T) {
+	request, source := toolsChange()
+	var events bytes.Buffer
+	s := NewSession(source, request, nil, Limits{}, &events)
+	if names := toolNames(s); names != "read, search, report, finish" {
+		t.Fatalf("tools = %s", names)
+	}
+	reject(t, s, "bash", `{"command":"ls","timeout_seconds":0}`, `unknown tool "bash"; the tools are read, search, report and finish`)
+	s.UseBash(&Shell{}, t.TempDir())
+	if names := toolNames(s); names != "bash, report, finish" {
+		t.Fatalf("tools = %s", names)
+	}
+	reject(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`, `unknown tool "read"; the tools are bash, report and finish`)
+	accept(t, s, "report", finding)
+	if rep := s.Report(); rep.Outcome != report.Partial || strings.Join(rep.ReviewedFiles, ",") != "code.go" || report.Validate(request, rep) != nil {
+		t.Fatalf("unfinished report = %+v", rep)
+	}
+	accept(t, s, "finish", `{"outcome":"completed","reason":"","summary":"Changes add and drops gone.go."}`)
+	rep := s.Report()
+	if rep.Outcome != report.Completed || strings.Join(rep.ReviewedFiles, ",") != "code.go,gone.go" || len(rep.Findings) != 1 || report.Validate(request, rep) != nil {
+		t.Fatalf("report = %+v", rep)
+	}
+	request.ExcludedFiles = []string{"gone.go"}
+	withheld := NewSession(source, request, nil, Limits{}, nil)
+	withheld.UseBash(&Shell{}, t.TempDir())
+	accept(t, withheld, "finish", `{"outcome":"completed","reason":"","summary":"Changes add."}`)
+	if rep := withheld.Report(); rep.Outcome != report.Partial || strings.Join(rep.ReviewedFiles, ",") != "code.go" || report.Validate(request, rep) != nil {
+		t.Fatalf("withheld report = %+v", rep)
+	}
+}
+
+func toolNames(s *Session) string {
+	var names []string
+	for _, d := range s.Definitions() {
+		names = append(names, d.Name)
+	}
+	return strings.Join(names, ", ")
 }

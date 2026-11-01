@@ -102,9 +102,10 @@ func (g gitReader) tree(revision string, total *int) (map[string]File, error) {
 	return files, nil
 }
 
-// diff operates on captured temporary bytes, never on a changing live worktree.
+// diff operates on captured temporary bytes, never on a changing live worktree. Three
+// lines of context make the patch readable as the diff a reviewer is shown.
 func (g gitReader) diff() ([]byte, error) {
-	out, err := g.execute(maxFileBytes, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--unified=0", "--", "before", "after")
+	out, err := g.execute(maxFileBytes, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--unified=3", "--", "before", "after")
 	var exit *exec.ExitError
 	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
 		return nil, fmt.Errorf("captured diff failed: %w", err)

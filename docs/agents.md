@@ -2,8 +2,21 @@
 
 `diffuse review` can run Claude Code or Codex with your own subscription instead of
 the built-in `diffuse` reviewer. Diffuse does not reimplement the agent: it captures and pins the
-change, hands the agent a read-only copy, and accepts the answer only if the shared
-report validator confirms it against the pinned input.
+change, hands the agent a read-only copy and the same brief the `diffuse` reviewer
+works under, and accepts the answer only if the shared report validator confirms it
+against the pinned input.
+
+## Subscriptions and credentials
+
+Diffuse never reads, stores, copies or uses a subscription token. `claude` and `codex`
+are the vendors' own unmodified binaries, pinned and checksum-verified; each signs in
+through its own flow into its own folder under `~/.diffuse/agents/<name>`, and only
+that binary ever touches what it stored there. Hosted and CI use takes an API key for
+the `diffuse` reviewer's provider, named in the config and read from the environment.
+Diffuse does not offer a "Sign in with Claude", and it does not route requests through
+a person's plan credentials: a request to a model goes either from the vendor's own
+binary with its own sign-in, or from the `diffuse` reviewer with your API key in the
+request header, never anywhere else.
 
 ## Diffuse keeps its own copy
 
@@ -61,8 +74,12 @@ reviewer it checks the provider's endpoint, the model and that the key variable 
 ## What the agent can see
 
 Each run writes a temporary directory containing `base/` and `head/` copies of the
-admitted files (disclosure exclusions are absent), and `change.json` with the changed
-files, the commentable added lines and the exclusions. The agent runs there with a
+admitted files (disclosure exclusions are absent), `change.diff` with their unified
+diff, and `change.json` with the changed files, the commentable added lines, the
+exclusions, the operator's instructions and the repository guidance. The prompt is the
+shared brief (`src/agents/share/instructions.md`) with where things are and the JSON
+object to answer with; the `diffuse` reviewer gets the same brief ending in its
+tools. The agent runs there with a
 scrubbed environment: a fixed `PATH`, forwarded proxy/certificate and locale variables,
 `HOME` and `TMPDIR` pointing at private directories, the vendor config variable, and
 only what `pass_env` names. `PATH` is `/usr/local/bin:/usr/bin:/bin` followed by the
@@ -117,12 +134,31 @@ isolation; set `sandbox = "none"` in the config to choose that explicitly. Then 
 agent can read any file your user can, and a prompt injection in the reviewed code
 could try to make it include such content in a finding.
 
+### The `diffuse` reviewer's `bash` sandbox
+
+The built-in reviewer's `bash` tool ([how it works](how-it-works.md#the-sandboxed-bash-tool))
+uses the same bubblewrap mounts for the system (`/usr`, `/bin`, `/sbin`, `/lib`,
+`/lib64`, the `/etc` entries above and `/var/lib/ca-certificates`, all read-only) and
+exposes nothing else of the host: no agent home, no executable directory, no output
+directory. Each command gets a private copy of the admitted source (`base/`, `head/`,
+`change.diff`, `change.json`) read-only at its own path, a fresh empty `/tmp` that is
+also `HOME` and `TMPDIR`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LC_ALL=C`, and no other
+environment: not the operator's variables, not the provider key. Unlike an agent it has
+**no network**: every namespace is unshared, so the sandbox's network has only an empty
+loopback. Capabilities are dropped and the root is read-only. A test runs real commands
+in it and checks a sentinel beside the checkout cannot be read, the copy cannot be
+written, a listener on the host is not visible, and a command over its limit is
+killed. Where bubblewrap or unprivileged namespaces are missing, the tool is not
+offered and the reviewer keeps `read` and `search`; it never runs a command outside the
+sandbox.
+
 Known limits, stated plainly:
 
-- **Network is shared.** Diffuse does not restrict outbound connections or access to
-  host network services. Vendor tool restrictions are not an egress boundary: Claude
-  is limited to read and search tools; Codex's inner sandbox is unverified inside
-  bubblewrap. The network design below is not implemented.
+- **Network is shared** for the agents. Diffuse does not restrict their outbound
+  connections or access to host network services. Vendor tool restrictions are not an
+  egress boundary: Claude is limited to read and search tools; Codex's inner sandbox is
+  unverified inside bubblewrap. The network design below is not implemented. (The
+  `diffuse` reviewer's `bash` sandbox above has no network at all.)
 - **Allowed directory contents are exposed.** This includes `/etc/alternatives`, the
   listed certificate directories and `/var/lib/ca-certificates`; other `/etc` entries
   stay hidden unless explicitly bound as agent/run directories. Symlinks within a

@@ -10,11 +10,12 @@ import (
 )
 
 // Event is one line of a session's event stream: a read that counts toward coverage,
-// an accepted finding, or an accepted finish. The stream is written as it happens, so
-// a run that is killed still leaves what it had accepted. The diffuse reviewer passes
-// no writer; the planned stdio tool server for the agents streams it to a file.
+// a command the bash tool ran, an accepted finding, or an accepted finish. The stream
+// is written as it happens, so a run that is killed still leaves what it had accepted.
+// The diffuse reviewer passes no writer; the planned stdio tool server for the agents
+// streams it to a file.
 type Event struct {
-	// Type is "read", "finding" or "finish".
+	// Type is "read", "command", "finding" or "finish".
 	Type string `json:"type"`
 	// Side, Path, Start and End describe a read: the lines actually returned, none
 	// for an empty file.
@@ -22,6 +23,8 @@ type Event struct {
 	Path  string `json:"path,omitempty"`
 	Start int    `json:"start,omitempty"`
 	End   int    `json:"end,omitempty"`
+	// Command is what the bash tool ran, recorded before it runs.
+	Command string `json:"command,omitempty"`
 	// Finding is the accepted finding, with the true line text as evidence.
 	Finding *report.Finding `json:"finding,omitempty"`
 	// Outcome, Reason and Summary are what finish recorded.

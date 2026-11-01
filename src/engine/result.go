@@ -8,10 +8,13 @@ import (
 // Codex). The reviewers import these; they do not import one another.
 
 // Profile identifies the execution protocol and effective limits, excluding secrets.
+// Tools names the diffuse reviewer's tools: "bash, report, finish" when the sandboxed
+// shell was on, else "read, search, report, finish"; empty for an agent.
 type Profile struct {
 	Adapter             string `json:"adapter"`
 	Endpoint            string `json:"endpoint"`
 	Model               string `json:"model"`
+	Tools               string `json:"tools,omitempty"`
 	MaxRequests         int    `json:"max_requests"`
 	MaxToolCalls        int    `json:"max_tool_calls"`
 	MaxCompletionTokens int    `json:"max_completion_tokens"`

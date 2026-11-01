@@ -7,8 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 // fixtureGit runs only explicit fixture setup commands with no ambient Git overrides.
@@ -254,5 +257,66 @@ func TestExecutableModeChangesArePartOfCapturedIdentity(t *testing.T) {
 	}
 	if !reflect.DeepEqual(after.Request.ChangedFiles, []string{"code.txt"}) || len(after.Request.Lines) != 0 {
 		t.Fatal("mode-only change must count without inventing source lines")
+	}
+}
+
+// Capture keeps the unified diff of each changed text file, with context and a header
+// naming the repository path (or /dev/null for a side the file is absent on), beside
+// the added lines it still derives from the same patch.
+func TestCaptureKeepsTheUnifiedDiffOfEachChangedTextFile(t *testing.T) {
+	dir := fixture(t)
+	write(t, dir, "code.txt", "old\nnew\n")
+	write(t, dir, "added.txt", "addition\n")
+	write(t, dir, "binary.dat", "\x00\xff")
+	fixtureGit(t, dir, "add", "added.txt", "binary.dat")
+	if err := os.Remove(filepath.Join(dir, "deleted.txt")); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := Capture(context.Background(), dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"code.txt":    "--- a/code.txt\n+++ b/code.txt\n@@ -1 +1,2 @@\n old\n+new\n",
+		"added.txt":   "--- /dev/null\n+++ b/added.txt\n@@ -0,0 +1 @@\n+addition\n",
+		"deleted.txt": "--- a/deleted.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-remove me\n",
+	}
+	if !reflect.DeepEqual(snapshot.Diffs, want) {
+		t.Fatalf("diffs = %q", snapshot.Diffs)
+	}
+	if len(snapshot.Request.Lines) != 2 || snapshot.Request.Lines[1] != (report.ChangedLine{Path: "code.txt", Line: 2, Text: "new"}) {
+		t.Fatalf("lines = %+v", snapshot.Request.Lines)
+	}
+}
+
+// Guidance comes from the base revision only: a working-tree edit of it is part of
+// the change, and a file over the limit or not text is ignored with a reason.
+func TestGuidanceIsReadFromTheBaseRevisionWithinItsBounds(t *testing.T) {
+	dir := fixture(t)
+	if err := os.MkdirAll(filepath.Join(dir, ".diffuse"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, ".diffuse/review.md", "Check error handling.\n")
+	fixtureGit(t, dir, "add", ".diffuse/review.md")
+	fixtureGit(t, dir, "commit", "-qm", "guidance")
+	write(t, dir, ".diffuse/review.md", "Edited in the working tree.\n")
+	snapshot, err := Capture(context.Background(), dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Request.Guidance != "Check error handling.\n" || snapshot.GuidanceIgnored != "" || !reflect.DeepEqual(snapshot.Request.ChangedFiles, []string{".diffuse/review.md"}) {
+		t.Fatalf("guidance = %q (%q), changed = %v", snapshot.Request.Guidance, snapshot.GuidanceIgnored, snapshot.Request.ChangedFiles)
+	}
+	for content, why := range map[string]string{strings.Repeat("x", MaxGuidanceBytes+1): "it is over 8 KiB", "bad \xff byte": "it is not valid UTF-8 text"} {
+		write(t, dir, ".diffuse/review.md", content)
+		fixtureGit(t, dir, "add", ".diffuse/review.md")
+		fixtureGit(t, dir, "commit", "-qm", "unusable guidance")
+		snapshot, err := Capture(context.Background(), dir, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snapshot.Request.Guidance != "" || snapshot.GuidanceIgnored != why {
+			t.Fatalf("guidance = %q, ignored = %q, want %q", snapshot.Request.Guidance, snapshot.GuidanceIgnored, why)
+		}
 	}
 }

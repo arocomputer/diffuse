@@ -136,12 +136,33 @@ diffuse review --dry-run             # show what would be sent, call nothing
 | `--instructions TEXT` | Extra guidance for this run, at most 4000 bytes. Trusted (it is yours, not the repository's), echoed on stderr, and it cannot override the output format or the withheld files. |
 | `--format text\|json` | Output format. JSON includes the validated report, reviewer digest, statistics, changed files and exclusions, plus `review_id` when the result was saved to history. |
 | `--publish` | Post the result to the GitHub pull request this CI job runs for ([github](github.md)). |
-| `--dry-run` | Print the changed files, commentable lines, withheld files and destination, then stop. No model call, no history, and no working profile needed. |
+| `--dry-run` | Print the changed files, commentable lines, withheld files, repository guidance and destination, then stop. No model call, no history, and no working profile needed. |
 | `--allow-path P` / `--exclude-path P` | Send one exact withheld file anyway / withhold one exact file. Repeatable. Allowing a sensitive file can disclose credentials. |
 
 A review sends admitted source to the endpoint or agent you set up. Withheld files
 (see [how it works](how-it-works.md#what-is-withheld)) are shown on stderr before the
-request.
+request, as is `Guidance: .diffuse/review.md` when the repository has one.
+
+### Repository guidance
+
+A repository can brief its reviewers by committing `.diffuse/review.md`: what the code
+is for, the conventions a reviewer should know, what matters most and what to leave
+alone. It is advice to the reviewer, never configuration: it cannot change which files
+are withheld, how a report is validated or what the exclusions are, and it does not
+replace `--instructions`, which it follows in the request. Diffuse reads it from the
+**base revision** (the branch you compare against; `HEAD` for `--working`), never from
+the working tree, so a pull request cannot rewrite the brief for its own review. At
+most 8 KiB of UTF-8 text; a larger or non-text file is ignored with one line on stderr
+saying why. `--dry-run` lists it as sent, and it is part of the review ID.
+
+```markdown
+# Reviewing this repository
+
+This service handles payments. Treat anything that changes amounts, currencies or
+rounding as P0 until proven otherwise. Handlers under `api/` must never log a request
+body. We use context cancellation everywhere: a goroutine without a ctx is a bug.
+Generated files under `gen/` are not reviewed; the generator is.
+```
 
 ### What a review looks like
 
@@ -170,7 +191,9 @@ withheld  AGENTS.md, docs/agents.md (agent configuration)
 ```
 
 The header names what was reviewed (the base range or `--working`), how many files
-changed and the reviewer; it does not repeat the command's name. The verdict follows the
+changed and the reviewer (for the `diffuse` reviewer its model, followed by `bash` when
+it worked through the sandboxed shell, see [how it works](how-it-works.md#the-sandboxed-bash-tool));
+it does not repeat the command's name. The verdict follows the
 review's outcome and states coverage as a fact: a clean complete review reads "No issues
 found in 37 of 37 files. This is not proof the change is correct."; a partial review
 always starts "Partial review ·" and gives the reviewer's reason beneath, indented, even

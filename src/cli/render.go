@@ -310,9 +310,13 @@ func elapsed(millis int64) string {
 }
 
 // headerReviewer names the reviewer for the header: the diffuse reviewer by its model,
-// an agent by its kind and, when one was chosen, its model.
+// with "bash" after it when it worked through the sandboxed shell, an agent by its
+// kind and, when one was chosen, its model.
 func headerReviewer(p engine.Profile) string {
 	if p.Endpoint != "" {
+		if strings.HasPrefix(p.Tools, "bash") {
+			return p.Model + " · bash"
+		}
 		return p.Model
 	}
 	name := strings.TrimSuffix(p.Adapter, "-agent-v1")

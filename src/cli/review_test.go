@@ -151,19 +151,24 @@ func provider(t *testing.T, calls *atomic.Int32, findings ...report.Finding) *ht
 
 // providerSequence lets the test choose the findings returned by the nth request. The
 // fake model does the whole review in one turn of tool calls: it reads every changed
-// file from head, reports the findings and finishes.
+// file from head (through bash when that is the tool offered, so a host with a
+// sandbox exercises that mode), reports the findings and finishes.
 func providerSequence(t *testing.T, calls *atomic.Int32, findings func(call int32) []report.Finding) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		call := calls.Add(1)
-		request, ok := reviewRequest(t, r)
+		request, bash, ok := reviewRequest(t, r)
 		if !ok {
 			w.WriteHeader(500)
 			return
 		}
 		var toolCalls []map[string]any
 		for _, file := range request.ChangedFiles {
-			toolCalls = append(toolCalls, map[string]any{"side": "head", "path": file, "start": 1, "count": 200})
+			if bash {
+				toolCalls = append(toolCalls, map[string]any{"command": "cat head/" + file, "timeout_seconds": 0})
+			} else {
+				toolCalls = append(toolCalls, map[string]any{"side": "head", "path": file, "start": 1, "count": 200})
+			}
 		}
 		reports := 0
 		for _, f := range findings(call) {
@@ -173,6 +178,9 @@ func providerSequence(t *testing.T, calls *atomic.Int32, findings func(call int3
 		names := make([]string, 0, len(toolCalls)+1)
 		for i := range toolCalls {
 			name := "read"
+			if bash {
+				name = "bash"
+			}
 			if i >= len(request.ChangedFiles) {
 				name = "report"
 			}
@@ -187,23 +195,25 @@ func providerSequence(t *testing.T, calls *atomic.Int32, findings func(call int3
 	return server
 }
 
-// reviewRequest decodes the review data that opens the first user message.
-func reviewRequest(t *testing.T, r *http.Request) (report.Request, bool) {
+// reviewRequest decodes the review data that opens the first user message, and
+// whether bash is among the tools offered.
+func reviewRequest(t *testing.T, r *http.Request) (report.Request, bool, bool) {
 	t.Helper()
 	data, _ := io.ReadAll(r.Body)
 	var payload struct {
 		Messages []struct {
 			Content string `json:"content"`
 		} `json:"messages"`
+		Tools json.RawMessage `json:"tools"`
 	}
 	var input struct {
 		Request report.Request `json:"request"`
 	}
 	if json.Unmarshal(data, &payload) != nil || len(payload.Messages) < 2 || json.NewDecoder(strings.NewReader(payload.Messages[1].Content)).Decode(&input) != nil {
 		t.Error("unexpected provider payload")
-		return report.Request{}, false
+		return report.Request{}, false, false
 	}
-	return input.Request, true
+	return input.Request, strings.Contains(string(payload.Tools), `"name":"bash"`), true
 }
 
 // toolTurn is a Chat Completions reply that calls the named tools with the arguments.
@@ -428,7 +438,7 @@ func TestInstructionsReachTheModel(t *testing.T) {
 	var seen atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		request, ok := reviewRequest(t, r)
+		request, _, ok := reviewRequest(t, r)
 		if !ok {
 			return
 		}
@@ -505,5 +515,61 @@ func TestDryRunShowsWhatWouldBeSentWithoutAReviewerOrAnyCall(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(os.Getenv("DIFFUSE_HOME"), "reviews")); err == nil {
 		t.Fatal("a dry run must not write history")
+	}
+}
+
+// The repository's own .diffuse/review.md is read from the base revision, never the
+// working tree, and reaches the model after the operator's instructions; a run says so
+// on stderr, a dry run lists it, and an unusable file is ignored with a reason.
+func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
+	isolatedHome(t)
+	var seen atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request, _, ok := reviewRequest(t, r)
+		if !ok {
+			return
+		}
+		seen.Store(request.Instructions + "|" + request.Guidance)
+		w.Write(toolTurn([]string{"finish"}, []map[string]any{{"outcome": "partial", "reason": "stopping", "summary": "The change edits code.go."}}))
+	}))
+	t.Cleanup(server.Close)
+	directory := fixture(t)
+	t.Chdir(directory)
+	useAPI(t, server.URL)
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = directory
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(directory, ".diffuse"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "review.md"), []byte("Committed guidance.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".diffuse/review.md")
+	git("-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "guidance")
+	// The working tree's edit of the file is the change under review, not the guidance.
+	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "review.md"), []byte("Edited guidance.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--instructions", "focus")
+	if code != 4 || seen.Load() != "focus|Committed guidance.\n" || !strings.Contains(diagnostic, "Guidance: .diffuse/review.md\n") {
+		t.Fatalf("code %d, model saw %v, %s", code, seen.Load(), diagnostic)
+	}
+	if code, out, _ := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD"); code != 0 || !strings.Contains(out, "Guidance: .diffuse/review.md (from the base revision)\n") {
+		t.Fatalf("dry run: %d %s", code, out)
+	}
+	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "review.md"), []byte(strings.Repeat("x", 8<<10+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".diffuse/review.md")
+	git("-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "oversized guidance")
+	if code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD"); code != 4 || seen.Load() != "|" || !strings.Contains(diagnostic, "Guidance ignored: .diffuse/review.md in the base revision is not used because it is over 8 KiB\n") {
+		t.Fatalf("oversized guidance: code %d, model saw %v, %s", code, seen.Load(), diagnostic)
 	}
 }

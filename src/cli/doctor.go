@@ -80,6 +80,12 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		checks = append(checks, share.Check{Name: "api key", OK: key || !required, Detail: detail})
+		// Either mode reviews; the check says which one this host gets.
+		if _, err := agents.Shell(); err != nil {
+			checks = append(checks, share.Check{Name: "sandboxed bash", OK: true, Detail: "not available (" + err.Error() + "); the reviewer uses read and search"})
+		} else {
+			checks = append(checks, share.Check{Name: "sandboxed bash", OK: true, Detail: "bubblewrap"})
+		}
 	}
 	failed := false
 	for _, check := range checks {

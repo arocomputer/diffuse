@@ -2,7 +2,7 @@
 // run as a bounded reviewer of a read-only copy of the captured change.
 //
 // Diffuse owns the boundary, not the vendor: the agent receives a temporary
-// directory holding admitted base and head files, runs with a scrubbed
+// directory holding admitted base and head files and their diff, runs with a scrubbed
 // environment and its own login directory, and its answer is accepted only after
 // the shared report validator checks it against the pinned input. Where the host
 // allows it, the process also runs inside a bubblewrap sandbox exposing only
@@ -179,7 +179,7 @@ func NewRunner(config Config) (*Runner, error) {
 		Prompt  string
 		Argv    []string
 		Sandbox string
-	}{c.profile, prompt, config.Spec.Arguments(config.Model, "WORKSPACE", "OUTPUT"), c.sandbox})
+	}{c.profile, Prompt, config.Spec.Arguments(config.Model, "WORKSPACE", "OUTPUT"), c.sandbox})
 	sum := sha256.Sum256(data)
 	c.profile.Digest = hex.EncodeToString(sum[:])
 	return c, nil
@@ -248,7 +248,7 @@ func (c *Runner) Run(parent context.Context, request report.Request, source *cap
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = workspaceDir
 	cmd.Env = c.environment(tempDir)
-	cmd.Stdin = strings.NewReader(prompt)
+	cmd.Stdin = strings.NewReader(Prompt)
 	stdout := &boundedBuffer{remaining: maxOutputBytes}
 	cmd.Stdout = stdout
 	cmd.Stderr = io.Discard

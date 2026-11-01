@@ -13,13 +13,14 @@ func TestDisclosureChecksBothSidesAndRemovesQuotes(t *testing.T) {
 		Files:     map[string]File{"code.go": {Mode: "100644", Content: []byte("clean now")}, ".env": {Mode: "100644", Content: []byte("secret")}},
 		BaseFiles: map[string]File{"code.go": {Mode: "100644", Content: []byte("-----BEGIN PRIVATE KEY-----")}},
 		Request:   report.Request{ChangedFiles: []string{"code.go", ".env"}, Lines: []report.ChangedLine{{Path: ".env", Line: 1, Text: "secret"}}},
+		Diffs:     map[string]string{"code.go": "+clean now\n", ".env": "+secret\n"},
 	}
 	out, excluded, err := Disclose(input, Policy{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(out.Request)
-	if len(excluded) != 2 || len(out.Files) != 0 || len(out.BaseFiles) != 0 || len(out.Request.ExcludedFiles) != 2 || strings.Contains(string(data), "secret") {
+	if len(excluded) != 2 || len(out.Files) != 0 || len(out.BaseFiles) != 0 || len(out.Diffs) != 0 || len(out.Request.ExcludedFiles) != 2 || strings.Contains(string(data), "secret") {
 		t.Fatal("withheld source leaked", string(data))
 	}
 	allowed, _, err := Disclose(input, Policy{Allow: []string{"code.go"}})
@@ -28,6 +29,9 @@ func TestDisclosureChecksBothSidesAndRemovesQuotes(t *testing.T) {
 	}
 	if len(allowed.Files) != 1 || allowed.Request.Identity.ContextDigest == out.Request.Identity.ContextDigest {
 		t.Fatal("override did not change admitted identity")
+	}
+	if diff, _ := NewSource(allowed).Diff(0); diff != "+clean now\n" {
+		t.Fatalf("the admitted diff must hold only the admitted file: %q", diff)
 	}
 	allowed.Files["code.go"].Content[0] = 'X'
 	if string(input.Files["code.go"].Content) != "clean now" {

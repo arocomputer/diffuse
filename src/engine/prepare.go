@@ -71,6 +71,10 @@ func (p *Prepared) Exclusions() []capture.Exclusion {
 	return append([]capture.Exclusion(nil), p.exclusions...)
 }
 
+// GuidanceIgnored says why the base revision's capture.GuidancePath was present but
+// not used, or is empty when it was used or absent.
+func (p *Prepared) GuidanceIgnored() string { return p.snapshot.GuidanceIgnored }
+
 // Validate checks a report against the pinned identity, evidence and coverage.
 func (p *Prepared) Validate(rep report.Report) error {
 	return report.Validate(p.snapshot.Request, rep)

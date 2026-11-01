@@ -18,6 +18,7 @@ func agentChange() (report.Request, *capture.Source) {
 	source := capture.NewSource(capture.Snapshot{
 		Files:     map[string]capture.File{"a.go": {Mode: "100644", Content: []byte("after\n")}},
 		BaseFiles: map[string]capture.File{"a.go": {Mode: "100644", Content: []byte("before\n")}},
+		Diffs:     map[string]string{"a.go": "--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-before\n+after\n"},
 	})
 	return request, source
 }
@@ -50,9 +51,12 @@ func script(t *testing.T, body string, mutate ...func(*Config)) *Runner {
 
 const completed = `printf '%s' '{"outcome":"completed","reviewed_files":["a.go"],"reason":"","findings":[{"path":"a.go","line":1,"title":"t","body":"b","evidence":"after"}]}'`
 
+// The stand-in reads the shared brief from stdin and the diff from change.diff beside
+// the copies, then answers with the JSON object the brief asks for.
 func TestRunReadsMaterializedSourceAndAttachesThePinnedIdentity(t *testing.T) {
 	request, source := agentChange()
-	client := script(t, `test "$(cat head/a.go)" = after && test "$(cat base/a.go)" = before && grep -q '"a.go"' change.json && `+completed)
+	client := script(t, `brief=$(cat); case "$brief" in *'<what-to-report>'*'Return exactly one JSON object'*) ;; *) exit 9;; esac
+test "$(cat head/a.go)" = after && test "$(cat base/a.go)" = before && grep -q '"a.go"' change.json && grep -q '^+after$' change.diff && `+completed)
 	result := client.Run(context.Background(), request, source, nil)
 	if result.Report.Outcome != report.Completed || len(result.Report.Findings) != 1 {
 		t.Fatalf("report = %+v", result.Report)

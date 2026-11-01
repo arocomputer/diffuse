@@ -1,8 +1,10 @@
 // Package diffuse is the built-in reviewer: a bounded model loop over the frozen source
-// with the four review tools of share.Session (read, search, report, finish), speaking
-// OpenAI-style Chat Completions (this file) or Anthropic Messages (messages.go) to the
-// provider the operator chose. It grants no shell, filesystem or network tool, and the
-// report is what the tools accepted, never a document the model wrote.
+// with the review tools of share.Session (read, search, report, finish; or, where the
+// host can sandbox a process, bash in place of read and search), speaking OpenAI-style
+// Chat Completions (this file) or Anthropic Messages (messages.go) to the provider the
+// operator chose. The model gets the diff up front (brief.go), no network tool and no
+// host filesystem, and the report is what the tools accepted, never a document the
+// model wrote.
 package diffuse
 
 import (
@@ -17,6 +19,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -34,11 +38,14 @@ const maxReceivedBytes = 8 << 20
 // environment is appended to the instructions: the one line that names the tools.
 const environment = "Your tools: read and search give you the frozen base and head source; report records one confirmed finding; finish ends the review."
 
+// bashEnvironment is the same line when the sandboxed shell replaces read and search.
+const bashEnvironment = "Your tools: bash runs one shell command in the read-only review directory (base/ before the change, head/ after, change.diff, change.json), with no network; use it to explore. report records one confirmed finding; finish ends the review."
+
 // closing follows the review data in the first message, so the task comes last.
 const closing = "Review the change above with the tools: read every changed file, report each defect you confirm, then call finish."
 
 // reminder answers a text reply that arrives before finish was accepted, once.
-const reminder = "The review has no result yet. Continue with read, search and report, then call finish with outcome completed or partial."
+const reminder = "The review has no result yet. Continue investigating with the tools and report each confirmed defect, then call finish with outcome completed or partial."
 
 // Config is operator-owned execution configuration, never repository-discovered.
 // Endpoint is the exact request URL of the chosen protocol. APIKey is never sent to the model.
@@ -55,6 +62,10 @@ type Config struct {
 	// Transport is optional trusted HTTP plumbing, primarily for offline tests.
 	// A custom transport is responsible for honoring context and TLS security.
 	Transport http.RoundTripper
+	// Shell, when set, gives the model the sandboxed bash tool over a materialized
+	// copy of the source in place of read and search. agents.Open sets it when the
+	// sandbox works on this host; nil keeps the four tools over the frozen source.
+	Shell *share.Shell
 }
 
 // Client is a single explicitly selected endpoint; there are no retries/fallbacks.
@@ -106,14 +117,19 @@ func New(config Config) (*Client, error) {
 	if config.MaxRequests < 1 || config.MaxRequests > 64 || config.MaxToolCalls < 1 || config.MaxToolCalls > 512 || config.MaxCompletionTokens < 1 || config.MaxCompletionTokens > 16384 || config.Timeout < time.Second || config.Timeout > time.Hour || config.Timeout%time.Second != 0 {
 		return nil, fmt.Errorf("execution limits are outside supported bounds")
 	}
-	profile := engine.Profile{Adapter: config.Protocol + "-v1", Endpoint: config.Endpoint, Model: config.Model, MaxRequests: config.MaxRequests, MaxToolCalls: config.MaxToolCalls, MaxCompletionTokens: config.MaxCompletionTokens, TimeoutSeconds: int(config.Timeout / time.Second)}
+	tools := share.Tools(config.Shell != nil)
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Name)
+	}
+	profile := engine.Profile{Adapter: config.Protocol + "-v1", Endpoint: config.Endpoint, Model: config.Model, Tools: strings.Join(names, ", "), MaxRequests: config.MaxRequests, MaxToolCalls: config.MaxToolCalls, MaxCompletionTokens: config.MaxCompletionTokens, TimeoutSeconds: int(config.Timeout / time.Second)}
 	// The digest changes with the instructions and the tool contract, so review IDs do too.
 	data, _ := json.Marshal(struct {
-		Profile                                    engine.Profile
-		System, Closing, Reminder                  string
-		Tools                                      []share.Definition
-		RequestBytes, ResponseBytes, ReceivedBytes int
-	}{profile, system(), closing, reminder, (&share.Session{}).Definitions(), maxRequestBytes, maxResponseBytes, maxReceivedBytes})
+		Profile                                               engine.Profile
+		System, Closing, Reminder                             string
+		Tools                                                 []share.Definition
+		RequestBytes, ResponseBytes, ReceivedBytes, DiffBytes int
+	}{profile, system(config.Shell != nil), closing, reminder, tools, maxRequestBytes, maxResponseBytes, maxReceivedBytes, maxDiffBytes})
 	hash := sha256.Sum256(data)
 	profile.Digest = hex.EncodeToString(hash[:])
 	transport := config.Transport
@@ -123,8 +139,14 @@ func New(config Config) (*Client, error) {
 	return &Client{config: config, profile: profile, http: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
-// system is the system prompt: the shared instructions plus the environment line.
-func system() string { return share.Instructions + "\n" + environment }
+// system is the system prompt: the shared instructions plus the environment line of
+// the mode in use.
+func system(bash bool) string {
+	if bash {
+		return share.Instructions + "\n" + bashEnvironment
+	}
+	return share.Instructions + "\n" + environment
+}
 
 // Run gives the model only admitted context and the session's tools, and returns what
 // the session accepted. The run ends when finish is accepted, at the request or
@@ -152,6 +174,25 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 		return fail("Captured source is required")
 	}
 	session := share.NewSession(source, request, exclusions, share.Limits{Calls: c.config.MaxToolCalls}, nil)
+	if c.config.Shell != nil {
+		// bash needs the source on disk: a private, read-only copy that is deleted
+		// with the run, holding exactly what the first message describes.
+		dir, err := os.MkdirTemp("", "diffuse-review-")
+		if err != nil {
+			return fail("Could not create the review directory")
+		}
+		defer os.RemoveAll(dir)
+		if dir, err = filepath.EvalSymlinks(dir); err != nil {
+			return fail("Could not create the review directory")
+		}
+		if err := source.Materialize(dir); err != nil {
+			return fail("Could not materialize the captured source")
+		}
+		if err := capture.WriteChange(dir, request, exclusions); err != nil {
+			return fail("Could not write the change description")
+		}
+		session.UseBash(c.config.Shell, dir)
+	}
 	// conclude ends a run that did not finish: with what was read, or as a failure.
 	conclude := func(reason string) engine.Result {
 		// An accepted finish from a response that then failed must not read as complete.
@@ -163,16 +204,12 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 		result.Report = report
 		return result
 	}
-	input, err := json.Marshal(struct {
-		Request    report.Request      `json:"request"`
-		Files      []capture.Entry     `json:"files"`
-		Exclusions []capture.Exclusion `json:"exclusions"`
-	}{request, source.Manifest(), exclusions})
+	input, err := json.Marshal(newBrief(request, source, exclusions))
 	if err != nil || len(input) > maxRequestBytes {
 		return fail("Review input exceeds request byte budget")
 	}
 	proto := c.newProtocol()
-	proto.begin(system(), string(input)+"\n\n"+closing, session.Definitions())
+	proto.begin(system(c.config.Shell != nil), string(input)+"\n\n"+closing, session.Definitions())
 	usageComplete := true
 	reminded := false
 	for result.Stats.Requests < c.config.MaxRequests {
