@@ -100,8 +100,14 @@ func evalCommand(args []string, stdout, stderr io.Writer) int {
 // evalOnce reviews one case and scores the result. Preparation failures are failed runs.
 func evalOnce(ctx context.Context, client engine.Investigator, verify bool, c eval.Case, attempt int) eval.Run {
 	run := eval.Run{Case: c.Name, Attempt: attempt, Outcome: core.Failed}
+	repo, base, working, cleanup, err := c.Open(ctx)
+	if err != nil {
+		run.Reason = "could not open the case"
+		return run
+	}
+	defer cleanup()
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	prepared, err := engine.Prepare(captureCtx, c.Repo(), engine.Preparation{Capture: workspace.Options{Base: c.Base, Committed: !c.Working}})
+	prepared, err := engine.Prepare(captureCtx, repo, engine.Preparation{Capture: workspace.Options{Base: base, Committed: !working}})
 	cancel()
 	if err != nil {
 		run.Reason = "preparation failed"

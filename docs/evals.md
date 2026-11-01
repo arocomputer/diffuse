@@ -36,6 +36,19 @@ file counts as a match. A case with `"expected": []` is a clean change, where an
 finding is noise. Include realistic clean changes: a reviewer that flags everything
 scores perfect recall.
 
+A case can instead ship `base/` and `head/` trees in place of `repo/`: Diffuse builds a
+temporary Git repository (base committed, then head) and reviews `HEAD~1` against
+`HEAD`, which is how the corpus can live inside this repository. Only regular files are
+allowed. A defect must be an **added** line, because findings can only anchor to added
+lines; a change that merely deletes a safeguard cannot be labelled.
+
+## Shared corpus
+
+[`evals/`](../evals/README.md) ships six small synthetic cases (four defects, two clean
+changes) so anyone can run `diffuse eval ./evals` on a first baseline. A test checks every
+label points at a real added line. It is a smoke test of the harness, not a benchmark,
+and no results are committed because none exist yet against a live model.
+
 ## Running
 
 ```sh
