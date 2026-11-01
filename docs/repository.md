@@ -49,7 +49,7 @@ Workflows hold read-only permissions by default and do not persist checkout
 credentials. Tests use no provider secrets or operator repositories.
 
 See [testing](testing.md) for exact scope: the image-startup check is distinct
-from the real disposable PostgreSQL integration suite in the native jobs.
+from the native container jobs.
 Neither synthetic examples nor fake provider replies are model-quality CI.
 
 ## Dependency maintenance

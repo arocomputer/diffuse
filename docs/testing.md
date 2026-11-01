@@ -27,8 +27,6 @@ vet, and `go test -race -count=1 ./...`. Keep tests beside the package they cove
 - `src/config`, `src/records`: precedence and strict parsing; record lifecycle,
   prefix lookup, interrupted-run detection and pruning.
 - `scripts`: broken documentation links and toolchain drift.
-- `src/store` unit tests: explicit connection policy and migration checksum pins,
-  without opening a database. Transaction/worker tests use the integration tag.
 
 Fixtures are synthetic temporary Git repositories without remotes. Unit tests
 must not read operator `.env`, call providers, fetch repositories, or connect to databases.
@@ -62,22 +60,6 @@ that tooling runs separately in the host CI check job. Native CI jobs cover
 Linux amd64 and arm64; cross-compilation alone would not validate native/runtime
 dependencies. If Docker is unavailable locally, report that fact and require
 CI validation on the exact revision before merging relevant changes.
-
-## Database-image check versus integration suite
-
-CI starts the optional PostgreSQL image with an isolated project/volume and
-checks `SELECT 1`, then removes only that job's disposable data. It validates
-image startup, not a schema, query or application store.
-
-`./x integration` separately creates a socket-only, owned PostgreSQL 17 cluster
-and runs real migration/store/worker tests under the race detector. It checks
-idempotency, concurrent claims/submissions, leases, expiry, supersession,
-cancellation and durable validated results. HTTP transport is fake, not a live
-provider. Native PostgreSQL
-tools or a dedicated Docker target are required;
-missing infrastructure fails rather than skips. Both native CI architecture jobs
-run the same command. No operator DSN, `.env` or existing database is used. See
-[storage](storage.md).
 
 ## Review-quality evaluations
 

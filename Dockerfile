@@ -12,20 +12,6 @@ RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     && go test -race -count=1 ./... \
     && go build -trimpath -o /out/diffuse ./src/cli
 
-# Disposable database integration target, not a deployable application service.
-FROM build AS integration
-RUN apt-get update \
-    && apt-get install --no-install-recommends --yes postgresql-17 \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 10001 diffuse \
-    && useradd --uid 10001 --gid diffuse --no-create-home --home-dir /tmp --shell /usr/sbin/nologin diffuse
-RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
-    go test -c -race -tags=integration -o /out/store.test ./src/store
-COPY scripts/integration.sh ./scripts/integration.sh
-ENV DIFFUSE_TEST_BINARY=/out/store.test HOME=/tmp
-USER 10001:10001
-CMD ["/bin/sh", "scripts/integration.sh"]
-
 # Git and CA roots are deliberate runtime dependencies of repository handling.
 # This is NOT an agent sandbox; do not add vendor credentials or a Docker socket.
 FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4

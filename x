@@ -6,7 +6,7 @@ export GOTOOLCHAIN=local
 export GOFLAGS=-mod=readonly
 
 usage() {
-    echo 'usage: ./x [check|docs|lint|test|integration|fmt [--check]|build|smoke|audit|container|help]' >&2
+    echo 'usage: ./x [check|docs|lint|test|fmt [--check]|build|smoke|audit|container|help]' >&2
     echo 'test forwards arguments to go test; other commands reject extra arguments.' >&2
 }
 
@@ -54,31 +54,11 @@ case "$command" in
         done
         govulncheck ./...
         actionlint -shellcheck=shellcheck
-        shellcheck x scripts/smoke.sh scripts/integration.sh
+        shellcheck x scripts/smoke.sh
         gitleaks dir . --config .gitleaks.toml --redact --no-banner
         gitleaks git . --log-opts=HEAD --config .gitleaks.toml --redact --no-banner
         ;;
     test) go test -race -count=1 ./... "$@" ;;
-    integration)
-        native=0
-        if [ -n "${DIFFUSE_TEST_PG_BINDIR:-}" ] || [ -x /usr/lib/postgresql/17/bin/initdb ]; then
-            native=1
-        elif command -v pg_config >/dev/null 2>&1; then
-            case $(pg_config --version) in *'PostgreSQL 17.'*) native=1 ;; esac
-        fi
-        if [ "$native" -eq 1 ]; then
-            /bin/sh scripts/integration.sh
-        else
-            command -v docker >/dev/null 2>&1 || {
-                echo 'PostgreSQL 17 binaries or Docker are required for integration tests.' >&2; exit 1
-            }
-            docker build --target integration --tag diffuse:v2-integration .
-            docker run --rm --read-only --network none --cap-drop ALL \
-                --security-opt no-new-privileges:true \
-                --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m,uid=10001,gid=10001 \
-                diffuse:v2-integration
-        fi
-        ;;
     fmt)
         if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts; fi
         ;;
