@@ -27,7 +27,11 @@ the real bugs in it.
   once the tools can measure it.
 - **One report, three renderers**: terminal, GitHub, JSON. They show the same facts.
 - **Severity is a judgment the reviewer reports; what to show is policy** applied
-  afterward, so the saved review always keeps every finding.
+  afterward, so the saved review always keeps every finding. Findings carry a priority
+  badge: **P0** critical, must fix; **P1** high, should fix; **P2** medium, consider
+  fixing.
+- **Lowercase `diffuse`** is the name the CLI prints and the name on the GitHub bot, as
+  `claude` and `codex` are. Prose and documentation keep "Diffuse".
 
 ## Built
 
@@ -43,11 +47,11 @@ check that keeps [src/README.md](src/README.md) true.
 
 ### 1. Report model and renderers — not started
 
-Add optional `severity` (high, medium, low), `summary`, a per-finding fingerprint and
+Add optional `severity` (P0, P1, P2), `summary`, a per-finding fingerprint and
 verified coverage to the report. Build:
 
 - the terminal renderer: verdict first, findings sorted by severity, wrapped text, a
-  line-number gutter, `[high]` labels without color, and a live progress line;
+  line-number gutter, `[P1]` labels without color, and a live progress line;
 - the GitHub renderers: one summary comment edited in place, inline comments with a
   severity label and a hidden fingerprint so a re-run never repeats an open finding,
   and a check with a one-line title.
@@ -150,10 +154,13 @@ update itself. Nothing has been released yet.
 
 ## Open questions
 
-- **Severity words:** `high`, `medium`, `low` is the default. Codes such as P0 to P2 are
-  the alternative.
-- **Where the hub runs:** a small Worker on `api.aro.computer/diffuse/*` if the
-  existing API there is already a Worker, otherwise a small Go service.
+- **Where the hub lives:** `api.aro.computer` is already served by the single `aro` Worker
+  in the site repository, bound as a custom domain, and it returns 404 for everything but
+  the root and the unsubscribe path. Proposed: keep the hub's code in this repository
+  under `hub/` (open source, tested by this CI) as its own Worker with its own secrets,
+  and have the site Worker forward `/diffuse/*` to it through a service binding, a
+  change of a few lines in the site repository. The alternative, hub code inside the site
+  repository, shares deploys and secrets with the marketing site.
 - **Who runs the review under the App:** the user's own CI job first. A runner that polls
   the hub is the alternative.
 - **Registering the App:** an owner of the `arocomputer` organization has to create it.
