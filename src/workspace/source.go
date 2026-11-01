@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -202,4 +204,30 @@ func clipLine(line string) string {
 		n--
 	}
 	return line[:n]
+}
+
+// Materialize writes the admitted base and head files below dir/base and dir/head as
+// read-only regular files, for an external agent that can only browse a directory.
+// Paths are canonical repository-relative names, checked again here so no entry can
+// land outside dir. Excluded files are absent because they were never admitted.
+func (s *Source) Materialize(dir string) error {
+	for side, files := range map[string]map[string]File{"base": s.base, "head": s.head} {
+		root := filepath.Join(dir, side)
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			return err
+		}
+		for name, file := range files {
+			target := filepath.Join(root, filepath.FromSlash(name))
+			if relative, err := filepath.Rel(root, target); err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("refusing to materialize an unsafe path")
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(target, file.Content, 0o400); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

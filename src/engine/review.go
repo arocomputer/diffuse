@@ -9,6 +9,15 @@ import (
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
+// Investigator runs one bounded investigation of pinned input and returns a terminal
+// result. An API model client and an external agent both implement it; the engine
+// validates whatever they return against the pinned request.
+type Investigator interface {
+	Profile() runner.Profile
+	Run(ctx context.Context, request core.ReviewRequest, source *workspace.Source, exclusions []workspace.Exclusion) runner.Result
+	Close()
+}
+
 // ReviewResult combines validated execution output and all visible exclusions.
 // No full source trees, provider transcript or credential is stored in this value.
 type ReviewResult struct {
@@ -18,8 +27,8 @@ type ReviewResult struct {
 
 // Review executes the shared local workflow.
 // Preparation failures return errors; model failures have terminal reports.
-// The supplied client must be constructed from operator-owned configuration.
-func Review(ctx context.Context, directory string, preparation Preparation, client *runner.Client) (ReviewResult, error) {
+// The supplied investigator must be constructed from operator-owned configuration.
+func Review(ctx context.Context, directory string, preparation Preparation, client Investigator) (ReviewResult, error) {
 	if client == nil {
 		return ReviewResult{}, fmt.Errorf("an explicit model client is required")
 	}
@@ -32,7 +41,7 @@ func Review(ctx context.Context, directory string, preparation Preparation, clie
 
 // Review investigates only cloned admitted bytes, never host paths, and accepts a
 // report only if it validates against the pinned input.
-func (p *Prepared) Review(ctx context.Context, client *runner.Client) ReviewResult {
+func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult {
 	result := ReviewResult{Exclusions: p.Exclusions()}
 	fail := func(reason string) ReviewResult {
 		result.Report = core.ReviewReport{Identity: p.snapshot.Request.Identity, Outcome: core.Failed, Reason: reason}

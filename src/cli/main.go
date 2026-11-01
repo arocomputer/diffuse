@@ -7,10 +7,12 @@ import (
 	"os"
 )
 
-const usage = `Usage: diffuse [version|help|init|settings|review|debug]
+const usage = `Usage: diffuse [version|help|init|login|settings|review|debug]
 
-  init [--name NAME] [--endpoint URL] [--model ID] [--api-key-env VAR]
+  init [--name NAME] [--kind api|claude|codex|command] [--endpoint URL] [--model ID]
     Write an execution profile to ~/.diffuse/config.toml (DIFFUSE_HOME overrides).
+  login [PROFILE] [-- vendor args]
+    Sign a claude or codex profile in with the vendor's own flow, into a private directory.
   settings list | get KEY | set KEY VALUE | unset KEY | path
     Inspect and edit the configuration.
 
@@ -32,6 +34,9 @@ No server or external-agent process adapter is implemented.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "init" {
 		return initCommand(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "login" {
+		return loginCommand(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "settings" {
 		return settingsCommand(args[1:], stdout, stderr)

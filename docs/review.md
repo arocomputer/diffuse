@@ -4,8 +4,8 @@
 It captures source, applies disclosure rules, runs a bounded model investigation
 over in-memory admitted source and validates the report. Results are saved as
 [local history](#saved-reviews) with `show`, `status` and `list`. There is no
-database, hosted account, safe resume, external-agent process or GitHub
-publication.
+database, hosted account, safe resume or GitHub publication. Agent CLIs
+are supported through [agent profiles](agents.md).
 The implementation is tested offline; no useful-quality or live compatibility
 claim follows from fake protocol responses.
 
@@ -28,8 +28,8 @@ request is not silently resent, avoiding unknown duplicate provider charges.
 Set `DIFFUSE_API_KEY` through your shell environment or secret manager when
 needed, or select a different variable with the profile's `api_key_env` or `--api-key-env NAME`. Do not put keys
 in arguments, URLs, `.env` files used by tests, images or tracked configuration.
-The CLI does not read provider credential files or support subscription login.
-API authentication is separate from eventual external-agent subscription support.
+The CLI does not read provider credential files. API authentication is separate
+from agent sign-in, which the vendor performs ([agents](agents.md)).
 
 An invocation explicitly authorizes sending admitted source to your endpoint.
 Exclusions and destination are shown on stderr before model requests; they are
@@ -146,8 +146,8 @@ measured recommendation for any model.
 
 ## Remaining product work
 
-Live operator-selected protocol/quality validation, external-agent and supported
-subscription adapters, verified process isolation, effective repository policy,
+Live operator-selected protocol/quality validation, Anthropic Messages and
+Responses adapters, an egress allowlist and live agent validation, effective repository policy,
 history listing/safe resume, GitHub App ingestion, daemon scheduling, publication continuity
 and production operations remain on the [full plan](plan.md). This path does not
 reduce that scope or claim the self-hosted service is complete.

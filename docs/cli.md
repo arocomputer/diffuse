@@ -11,7 +11,8 @@ may appear before or after its flags.
 | --- | --- |
 | `diffuse`, `help`, `-h`, `--help` | Print top-level help |
 | `version`, `--version` | Print the development version; not a release identity |
-| `init [--name NAME] [--endpoint URL] [--model ID] [--api-key-env VAR]` | Write an execution profile to `~/.diffuse/config.toml`, prompting for missing answers |
+| `init [--name NAME] [--kind api\|claude\|codex\|command] [--endpoint URL] [--model ID]` | Write an execution profile to `~/.diffuse/config.toml`; api profiles prompt for missing answers |
+| `login [PROFILE] [-- vendor args]` | Sign a `claude` or `codex` profile in with the vendor's own flow ([agents](agents.md)) |
 | `settings list\|get KEY\|set KEY VALUE\|unset KEY\|path` | Inspect and edit the configuration |
 | `review [--profile NAME] [--base REV]` | Review committed branch changes with the default profile; `--endpoint`, `--model`, `--api-key-env` and budget flags override it |
 | `review --working [--include-untracked]` | Review working-tree changes instead of committed ones |
@@ -61,10 +62,11 @@ Whether a completed review reported findings is read from `review show --format 
 `0` success, `1` no matching review (`show`), `2` invalid arguments, `3` unreadable
 history. `show` of a review with no result yet returns the matching `status` code.
 
-### `init`, `settings`
+### `init`, `settings`, `login`
 
 `0` success, `1` `settings get` of an unset key, `2` invalid arguments or an
-unusable value, `3` unreadable or invalid configuration.
+unusable value, `3` unreadable or invalid configuration. `login` returns `1` when the
+vendor sign-in fails.
 
 ### `debug capture`
 

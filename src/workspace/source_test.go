@@ -2,6 +2,8 @@ package workspace
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -66,5 +68,28 @@ func TestOverlongLinesDoNotBlockPaginationOrHideLaterMatches(t *testing.T) {
 	found, err := source.Search(ctx, "head", "x", "")
 	if err != nil || !found.Truncated || len(found.Lines) != 2 || len(found.Lines[0].Text) != clippedLineBytes || found.Lines[1].Line != 3 {
 		t.Fatal("search hid or silently clipped matches", found, err)
+	}
+}
+
+func TestMaterializeWritesOnlyAdmittedFilesReadOnlyBelowTheDirectory(t *testing.T) {
+	source := NewSource(Snapshot{
+		Files:     map[string]File{"dir/a.go": {Mode: "100644", Content: []byte("head\n")}},
+		BaseFiles: map[string]File{"dir/a.go": {Mode: "100644", Content: []byte("base\n")}},
+	})
+	directory := t.TempDir()
+	if err := source.Materialize(directory); err != nil {
+		t.Fatal(err)
+	}
+	for side, want := range map[string]string{"head": "head\n", "base": "base\n"} {
+		name := filepath.Join(directory, side, "dir", "a.go")
+		data, err := os.ReadFile(name)
+		info, statErr := os.Stat(name)
+		if err != nil || string(data) != want || statErr != nil || info.Mode().Perm() != 0o400 {
+			t.Fatalf("%s: %q %v %v", side, data, err, info)
+		}
+	}
+	evil := NewSource(Snapshot{Files: map[string]File{"../escape": {Content: []byte("x")}}})
+	if err := evil.Materialize(t.TempDir()); err == nil {
+		t.Fatal("materialized a path outside the directory")
 	}
 }

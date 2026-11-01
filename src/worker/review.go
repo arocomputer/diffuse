@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/runner"
 	"github.com/arocomputer/diffuse/src/store"
 )
 
@@ -18,7 +17,7 @@ const leaseDuration = 30 * time.Second
 // without another model call; superseded work without a result is a conflict.
 // The caller must read generation before capture.
 // No database/lease authority is sent to the model. This is not a daemon or SCM publisher.
-func RecordReview(ctx context.Context, database *store.Store, prepared *engine.Prepared, client *runner.Client, scope, key string, generation int64) (store.Job, error) {
+func RecordReview(ctx context.Context, database *store.Store, prepared *engine.Prepared, client engine.Investigator, scope, key string, generation int64) (store.Job, error) {
 	if database == nil || prepared == nil || client == nil {
 		return store.Job{}, fmt.Errorf("database, prepared input and model client are required")
 	}

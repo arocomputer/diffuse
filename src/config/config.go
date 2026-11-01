@@ -5,6 +5,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -20,15 +21,21 @@ import (
 )
 
 // Profile selects how a review executes. Zero budget fields mean "use the default".
+// Kind "api" calls a Chat Completions endpoint; "claude", "codex" and "command" run
+// an external agent that signs in with its own login or key.
 type Profile struct {
-	Kind                string `toml:"kind,omitempty"`
-	Endpoint            string `toml:"endpoint,omitempty"`
-	Model               string `toml:"model,omitempty"`
-	APIKeyEnv           string `toml:"api_key_env,omitempty"`
-	Timeout             string `toml:"timeout,omitempty"`
-	MaxRequests         int    `toml:"max_requests,omitempty"`
-	MaxToolCalls        int    `toml:"max_tool_calls,omitempty"`
-	MaxCompletionTokens int    `toml:"max_completion_tokens,omitempty"`
+	Kind                string   `toml:"kind,omitempty"`
+	Endpoint            string   `toml:"endpoint,omitempty"`
+	Model               string   `toml:"model,omitempty"`
+	APIKeyEnv           string   `toml:"api_key_env,omitempty"`
+	Executable          string   `toml:"executable,omitempty"`
+	Command             []string `toml:"command,omitempty"`
+	PassEnv             []string `toml:"pass_env,omitempty"`
+	Sandbox             string   `toml:"sandbox,omitempty"`
+	Timeout             string   `toml:"timeout,omitempty"`
+	MaxRequests         int      `toml:"max_requests,omitempty"`
+	MaxToolCalls        int      `toml:"max_tool_calls,omitempty"`
+	MaxCompletionTokens int      `toml:"max_completion_tokens,omitempty"`
 }
 
 // File is the whole configuration document.
@@ -41,6 +48,7 @@ type File struct {
 const DefaultAPIKeyEnv = "DIFFUSE_API_KEY"
 
 var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // Path returns the configuration file location.
 func Path() (string, error) {
@@ -92,11 +100,21 @@ func (f File) validate() error {
 		if !profileName.MatchString(name) {
 			return fmt.Errorf("profile name %q must be 1-32 lowercase letters, digits, '-' or '_'", name)
 		}
-		if profile.Kind != "" && profile.Kind != "api" {
+		switch profile.Kind {
+		case "", "api", "claude", "codex", "command":
+		default:
 			return fmt.Errorf("profile %s: unsupported kind %q", name, profile.Kind)
 		}
 		if strings.ContainsAny(profile.APIKeyEnv, "=\x00") {
 			return fmt.Errorf("profile %s: invalid api_key_env", name)
+		}
+		if profile.Sandbox != "" && profile.Sandbox != "none" && profile.Sandbox != "bwrap" {
+			return fmt.Errorf("profile %s: sandbox must be \"bwrap\" or \"none\"", name)
+		}
+		for _, variable := range profile.PassEnv {
+			if !envName.MatchString(variable) {
+				return fmt.Errorf("profile %s: invalid pass_env name %q", name, variable)
+			}
 		}
 	}
 	if f.DefaultProfile != "" {
@@ -139,8 +157,19 @@ func (f File) Resolve(getenv func(string) string, o Overrides) (string, Profile,
 	if o.MaxCompletionTokens != 0 {
 		profile.MaxCompletionTokens = o.MaxCompletionTokens
 	}
-	if profile.Endpoint == "" || profile.Model == "" {
-		return "", Profile{}, errors.New("no review profile is configured; run 'diffuse init'")
+	switch profile.Kind {
+	case "api":
+		if profile.Endpoint == "" || profile.Model == "" {
+			return "", Profile{}, errors.New("no review profile is configured; run 'diffuse init'")
+		}
+	case "claude", "codex":
+		if profile.Endpoint != "" {
+			return "", Profile{}, fmt.Errorf("--endpoint and DIFFUSE_ENDPOINT apply to api profiles, not %s", profile.Kind)
+		}
+	case "command":
+		if len(profile.Command) == 0 {
+			return "", Profile{}, errors.New("a command profile needs a command; see 'diffuse settings set profile.NAME.command'")
+		}
 	}
 	return name, profile, nil
 }
@@ -187,8 +216,13 @@ func (f File) Get(key string) (string, bool, error) {
 // Set assigns one setting, creating the profile on first use.
 func (f *File) Set(key, value string) error {
 	if key == "default_profile" {
+		previous := f.DefaultProfile
 		f.DefaultProfile = value
-		return f.validate()
+		if err := f.validate(); err != nil {
+			f.DefaultProfile = previous
+			return err
+		}
+		return nil
 	}
 	name, field, err := splitKey(key)
 	if err != nil {
@@ -198,11 +232,20 @@ func (f *File) Set(key, value string) error {
 	if err := field.set(&profile, value); err != nil {
 		return err
 	}
+	previous, existed := f.Profiles[name]
 	if f.Profiles == nil {
 		f.Profiles = make(map[string]Profile)
 	}
 	f.Profiles[name] = profile
-	return f.validate()
+	if err := f.validate(); err != nil {
+		if existed {
+			f.Profiles[name] = previous
+		} else {
+			delete(f.Profiles, name)
+		}
+		return err
+	}
+	return nil
 }
 
 // Unset clears one setting. Clearing default_profile or a whole profile is allowed;
@@ -250,6 +293,32 @@ func text(name string, pointer func(*Profile) *string) field {
 	}}
 }
 
+// list is a string-list field. It is edited as a JSON array, or as comma-separated
+// text unless jsonOnly (a command's arguments may contain spaces and commas).
+func list(name string, jsonOnly bool, pointer func(*Profile) *[]string) field {
+	return field{name, func(p Profile) string {
+		values := *pointer(&p)
+		if len(values) == 0 {
+			return ""
+		}
+		data, _ := json.Marshal(values)
+		return string(data)
+	}, func(p *Profile, v string) error {
+		var values []string
+		switch {
+		case v == "":
+		case jsonOnly || strings.HasPrefix(v, "["):
+			if err := json.Unmarshal([]byte(v), &values); err != nil {
+				return fmt.Errorf("%s must be a JSON array of strings, e.g. [\"prog\",\"--flag\"]", name)
+			}
+		default:
+			values = strings.Split(v, ",")
+		}
+		*pointer(p) = values
+		return nil
+	}}
+}
+
 func number(name string, pointer func(*Profile) *int) field {
 	return field{name, func(p Profile) string {
 		if n := *pointer(&p); n != 0 {
@@ -275,6 +344,10 @@ var profileFields = []field{
 	text("endpoint", func(p *Profile) *string { return &p.Endpoint }),
 	text("model", func(p *Profile) *string { return &p.Model }),
 	text("api_key_env", func(p *Profile) *string { return &p.APIKeyEnv }),
+	text("executable", func(p *Profile) *string { return &p.Executable }),
+	list("command", true, func(p *Profile) *[]string { return &p.Command }),
+	list("pass_env", false, func(p *Profile) *[]string { return &p.PassEnv }),
+	text("sandbox", func(p *Profile) *string { return &p.Sandbox }),
 	text("timeout", func(p *Profile) *string { return &p.Timeout }),
 	number("max_requests", func(p *Profile) *int { return &p.MaxRequests }),
 	number("max_tool_calls", func(p *Profile) *int { return &p.MaxToolCalls }),

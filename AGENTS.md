@@ -3,8 +3,8 @@
 Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
 Implemented today: capture, disclosure-filtered private preparation, bounded
 Chat Completions investigation, report validation, user profiles, local review
-history and a PostgreSQL fenced job store for the future server. Model quality is not evaluated; no HTTP service, GitHub integration,
-external-agent adapter or SDK exists yet.
+history and a PostgreSQL fenced job store for the future server. Agent CLI adapters (Claude Code, Codex, command) run sandboxed. Model quality
+is not evaluated; no HTTP service, GitHub integration or SDK exists yet.
 Licensing is pending.
 
 ## Start here
