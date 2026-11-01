@@ -17,11 +17,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/arocomputer/diffuse/src/config"
+	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/github"
 	"github.com/arocomputer/diffuse/src/records"
+	"github.com/arocomputer/diffuse/src/runner"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
@@ -37,36 +38,30 @@ func (p *pathFlags) Set(value string) error {
 	return nil
 }
 
-// review wires the real backend; flags and terminal presentation stay in the CLI.
+// review captures the change, runs the selected profile over it, saves the result and
+// optionally posts it to the pull request. Everything about how it runs (provider,
+// model, budgets, sandbox) comes from the profile; the flags only say what to review.
 func review(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("review", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	profileName := flags.String("profile", "", "named profile from config.toml; default: DIFFUSE_PROFILE, then default_profile")
-	endpoint := flags.String("endpoint", "", "override the profile's exact Chat Completions URL; HTTPS or literal loopback HTTP")
-	model := flags.String("model", "", "override the profile's model identifier; no automatic fallback")
-	keyEnv := flags.String("api-key-env", "", "override the environment variable holding the provider key (default DIFFUSE_API_KEY); unset is allowed for local servers")
-	base := flags.String("base", "", "comparison branch; default uses unique locally recorded remote HEAD")
-	working := flags.Bool("working", false, "explicitly review working-tree input instead of committed branch changes")
-	untracked := flags.Bool("include-untracked", false, "include non-ignored untracked input; requires --working")
+	profileName := flags.String("profile", "", "profile to use (default: DIFFUSE_PROFILE, then default_profile)")
+	base := flags.String("base", "", "compare against this revision (default: the repository's default branch)")
+	working := flags.Bool("working", false, "review uncommitted changes instead of committed branch work")
+	untracked := flags.Bool("include-untracked", false, "with --working, include untracked files")
+	instructions := flags.String("instructions", "", "extra guidance for this run, such as a focus area (at most 4000 bytes)")
 	format := flags.String("format", "text", "output format: text or json")
-	timeout := flags.Duration("timeout", 0, "investigation time budget (1s to 1h, whole seconds; default 5m)")
-	requests := flags.Int("max-requests", 0, "maximum provider requests (1 to 64; default 12)")
-	tools := flags.Int("max-tool-calls", 0, "maximum read/search calls (1 to 512; default 64)")
-	tokens := flags.Int("max-completion-tokens", 0, "per-request completion token ceiling (1 to 16384; default 4096)")
-	verify := flags.Bool("verify", false, "re-check each finding with a second independent run and drop those it cannot reproduce (also: verify = true in the profile)")
-	publish := flags.Bool("publish", false, "post the review and a check run to the GitHub pull request this CI job runs for (needs GITHUB_TOKEN; see docs/github.md)")
-	instructions := flags.String("instructions", "", "extra guidance for this run, such as a focus area (at most 4000 bytes); trusted, shown on stderr, never read from the repository")
-	rerun := flags.Bool("rerun", false, "run the review again even if this input was already reviewed with this profile")
+	publish := flags.Bool("publish", false, "post the review to the GitHub pull request this CI job runs for (see docs/github.md)")
+	dryRun := flags.Bool("dry-run", false, "show what would be sent and to whom, without calling anything")
 	var allow, deny pathFlags
-	flags.Var(&allow, "allow-path", "explicitly admit an exact captured sensitive/configuration path; repeatable")
-	flags.Var(&deny, "exclude-path", "withhold an exact captured path from both revisions; repeatable")
+	flags.Var(&allow, "allow-path", "send this exact withheld file anyway (repeatable; may disclose secrets)")
+	flags.Var(&deny, "exclude-path", "withhold this exact file (repeatable)")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || (*format != "text" && *format != "json") || (*untracked && !*working) || len(*instructions) > engine.MaxInstructions || strings.ContainsAny(*keyEnv, "=\x00") || *requests < 0 || *tools < 0 || *tokens < 0 || *timeout < 0 {
+	if flags.NArg() != 0 || (*format != "text" && *format != "json") || (*untracked && !*working) || len(*instructions) > engine.MaxInstructions || (*dryRun && *publish) {
 		fmt.Fprintln(stderr, "diffuse review: invalid arguments; use 'diffuse review --help'")
 		return 2
 	}
@@ -78,12 +73,16 @@ func review(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	client, profile, err := newInvestigator(config.Overrides{Verify: *verify, Profile: *profileName, Endpoint: *endpoint, Model: *model, APIKeyEnv: *keyEnv, Timeout: durationText(*timeout), MaxRequests: *requests, MaxToolCalls: *tools, MaxCompletionTokens: *tokens})
-	if err != nil {
-		fmt.Fprintln(stderr, "diffuse review:", err)
-		return 2
+	// A dry run needs no working profile; it only names the destination if one exists.
+	var client engine.Investigator
+	if !*dryRun {
+		var err error
+		if client, _, err = backend.Open(*profileName); err != nil {
+			fmt.Fprintln(stderr, "diffuse review:", err)
+			return 2
+		}
+		defer client.Close()
 	}
-	defer client.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	// Bound capture separately; the runner's timeout bounds model investigation.
@@ -97,19 +96,15 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 		return 3
 	}
-	used := client.Profile()
-	if used.Endpoint != "" {
-		fmt.Fprintf(stderr, "Review endpoint: %s; model: %s\n", terminalText(used.Endpoint), terminalText(used.Model))
-	} else {
-		fmt.Fprintf(stderr, "Review agent: %s; model: %s\n", terminalText(used.Adapter), terminalText(firstNonEmpty(used.Model, "agent default")))
+	if *dryRun {
+		return printDryRun(stdout, prepared, destination(*profileName), *format)
 	}
+	used := client.Profile()
+	fmt.Fprintf(stderr, "Reviewing with %s\n", destinationOf(used))
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", terminalText(excluded.Path), terminalText(excluded.Reason))
 	}
 	digest := used.Digest
-	if profile.Verify {
-		digest += "+verify"
-	}
 	if *instructions != "" {
 		sum := sha256.Sum256([]byte(*instructions))
 		digest += "+instructions:" + hex.EncodeToString(sum[:8])
@@ -117,20 +112,11 @@ func review(args []string, stdout, stderr io.Writer) int {
 	}
 	id := records.ID(prepared.Request().Identity, digest)
 	history := openHistory(ctx, stderr)
-	var result engine.ReviewResult
-	if saved, err := history.Get(id); err == nil && saved.State == records.Completed && saved.Result != nil && !*rerun {
-		fmt.Fprintf(stderr, "Review ID: %s (saved result for this exact input; use --rerun to run again)\n", id)
-		result = *saved.Result
-	} else {
-		if history.begin(id, prepared.Request().Identity.HeadSHA) {
-			fmt.Fprintln(stderr, "Review ID:", id)
-		}
-		result = prepared.Review(ctx, client)
-		if profile.Verify {
-			result = prepared.Verify(ctx, client, result)
-		}
-		history.finish(id, result)
+	if history.begin(id, prepared.Request().Identity.HeadSHA) {
+		fmt.Fprintln(stderr, "Review ID:", id)
 	}
+	result := prepared.Review(ctx, client)
+	history.finish(id, result)
 	var outputErr error
 	if *format == "json" && history.recording(id) {
 		outputErr = json.NewEncoder(stdout).Encode(struct {
@@ -159,6 +145,59 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return reviewExit(result.Report)
+}
+
+// destinationOf names where a review's source goes, from the execution profile.
+func destinationOf(p runner.Profile) string {
+	if p.Endpoint != "" {
+		return fmt.Sprintf("%s, model %s", terminalText(p.Endpoint), terminalText(p.Model))
+	}
+	return fmt.Sprintf("%s agent (model %s)", terminalText(p.Adapter), terminalText(firstNonEmpty(p.Model, "default")))
+}
+
+// destination describes a profile for a dry run without building it, so a dry run
+// works before sign-in or a key exists.
+func destination(selected string) string {
+	_, profile, err := backend.Resolve(selected)
+	if err != nil {
+		return "no profile configured (" + err.Error() + ")"
+	}
+	switch profile.Kind {
+	case "claude", "codex", "command":
+		return fmt.Sprintf("%s agent (model %s)", profile.Kind, firstNonEmpty(profile.Model, "default"))
+	}
+	return fmt.Sprintf("%s, model %s", profile.Endpoint, profile.Model)
+}
+
+// printDryRun shows exactly what a review would send: the change identity, the files
+// and commentable lines, what is withheld, and the destination. Nothing is called.
+func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string) int {
+	request := prepared.Request()
+	if format == "json" {
+		encoder := json.NewEncoder(out)
+		encoder.SetIndent("", "  ")
+		if encoder.Encode(struct {
+			Destination string                `json:"destination"`
+			Request     core.ReviewRequest    `json:"request"`
+			Exclusions  []workspace.Exclusion `json:"exclusions"`
+		}{where, request, prepared.Exclusions()}) != nil {
+			return 3
+		}
+		return 0
+	}
+	var text strings.Builder
+	fmt.Fprintf(&text, "Would review %d changed file(s) with %d commentable line(s).\n", len(request.ChangedFiles), len(request.Lines))
+	fmt.Fprintf(&text, "Base %.12s, head %.12s.\nDestination: %s\n", request.Identity.BaseSHA, request.Identity.HeadSHA, terminalText(where))
+	for _, name := range request.ChangedFiles {
+		fmt.Fprintf(&text, "  %s\n", terminalText(name))
+	}
+	for _, excluded := range prepared.Exclusions() {
+		fmt.Fprintf(&text, "Withheld: %s (%s)\n", terminalText(excluded.Path), terminalText(excluded.Reason))
+	}
+	if _, err := io.WriteString(out, text.String()); err != nil {
+		return 3
+	}
+	return 0
 }
 
 // reviewExit keeps incomplete execution distinct from completed reviews with findings.
@@ -192,9 +231,6 @@ func renderReview(output io.Writer, result engine.ReviewResult, format string) e
 	}
 	for _, finding := range result.Report.Findings {
 		fmt.Fprintf(&text, "\n%s:%d: %s\n%s\n  + %s\n", terminalText(finding.Path), finding.Line, terminalText(finding.Title), terminalText(finding.Body), terminalText(finding.Evidence))
-	}
-	if v := result.Verification; v != nil {
-		fmt.Fprintf(&text, "\nVerification: %d checked, %d confirmed, %d dropped, %d unverified\n", v.Checked, v.Confirmed, v.Rejected, v.Unverified)
 	}
 	fmt.Fprintf(&text, "\nProvider requests: %d; tool calls: %d\n", result.Stats.Requests, result.Stats.ToolCalls)
 	if result.Stats.UsageKnown {

@@ -77,7 +77,7 @@ func alive(pid int) bool {
 }
 
 // ID names a review by its pinned input and execution profile, so the same input
-// reviewed with the same profile reuses one record.
+// reviewed with the same profile overwrites one record.
 func ID(identity core.ChangeIdentity, profileDigest string) string {
 	sum := sha256.Sum256([]byte(strings.Join([]string{identity.BaseSHA, identity.HeadSHA, identity.WorkspaceDigest, identity.DiffDigest, identity.ContextDigest, profileDigest}, "\n")))
 	return hex.EncodeToString(sum[:8])

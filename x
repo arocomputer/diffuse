@@ -6,8 +6,8 @@ export GOTOOLCHAIN=local
 export GOFLAGS=-mod=readonly
 
 usage() {
-    echo 'usage: ./x [check|docs|lint|test|fmt [--check]|build|smoke|audit|container|help]' >&2
-    echo 'test forwards arguments to go test; other commands reject extra arguments.' >&2
+    echo 'usage: ./x [check|docs|lint|test|fmt [--check]|build|smoke|evals|audit|container|help]' >&2
+    echo 'test forwards arguments to go test, evals to the evaluation tool; other commands reject extra arguments.' >&2
 }
 
 check_format() {
@@ -21,7 +21,7 @@ check_format() {
 command=${1:-check}
 if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
-    test) ;;
+    test|evals) ;;
     fmt)
         if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --check ]; }; then
             usage; exit 2
@@ -63,6 +63,7 @@ case "$command" in
         if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts; fi
         ;;
     build) go build -trimpath -o bin/diffuse ./src/cli ;;
+    evals) go run ./scripts/evals "$@" ;;
     smoke)
         go build -trimpath -o bin/diffuse ./src/cli
         env -i PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \

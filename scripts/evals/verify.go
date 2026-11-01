@@ -1,11 +1,11 @@
-package engine
+package main
 
 import (
 	"context"
 
 	"github.com/arocomputer/diffuse/src/core"
+	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/runner"
-	"github.com/arocomputer/diffuse/src/workspace"
 )
 
 const (
@@ -25,17 +25,17 @@ type Verification struct {
 	Unverified int `json:"unverified"`
 }
 
-// Verify drops findings that a second, independent investigation does not
-// reproduce. For each candidate it re-reviews only that finding's file, with the
-// same investigator but a fresh run that is told nothing about the candidate, and
-// keeps the finding only if that run independently reports a finding in the same
-// file within a few lines. A verifier that fails, is partial or is cancelled leaves
-// the finding in place as unverified. Results that are not completed or partial
-// reports with findings are returned unchanged.
-func (p *Prepared) Verify(ctx context.Context, client Investigator, result ReviewResult) ReviewResult {
+// verify is an experiment, not a product feature: it drops findings that a second,
+// independent investigation does not reproduce. For each candidate it re-reviews only
+// that finding's file with a fresh run that is told nothing about the candidate, and
+// keeps the finding only if that run independently reports a finding in the same file
+// within a few lines. A verifier that fails, is partial or is cancelled leaves the
+// finding in place as unverified. It lives in the evaluation tool so its effect can be
+// measured (run with -verify and compare) before it earns a place in `diffuse review`.
+func verify(ctx context.Context, p *engine.Prepared, client engine.Investigator, result engine.ReviewResult) (engine.ReviewResult, *Verification) {
 	report := result.Report
 	if client == nil || (report.Outcome != core.Completed && report.Outcome != core.Partial) || len(report.Findings) == 0 {
-		return result
+		return result, nil
 	}
 	summary := &Verification{}
 	var kept []core.Finding
@@ -55,7 +55,7 @@ func (p *Prepared) Verify(ctx context.Context, client Investigator, result Revie
 				narrowed.Lines = append(narrowed.Lines, line)
 			}
 		}
-		second := client.Run(ctx, narrowed, workspace.NewSource(p.snapshot), p.Exclusions())
+		second := client.Run(ctx, narrowed, p.Source(), p.Exclusions())
 		result.Stats = runner.AddStats(result.Stats, second.Stats)
 		switch confirmed, decided := agrees(narrowed, second.Report, finding); {
 		case !decided:
@@ -72,8 +72,8 @@ func (p *Prepared) Verify(ctx context.Context, client Investigator, result Revie
 	if report.Findings == nil {
 		report.Findings = []core.Finding{}
 	}
-	result.Report, result.Verification = report, summary
-	return result
+	result.Report = report
+	return result, summary
 }
 
 // agrees reports whether the second review found the defect again. decided is

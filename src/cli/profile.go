@@ -8,87 +8,18 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/arocomputer/diffuse/src/agent"
+	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
-	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/home"
 	"github.com/arocomputer/diffuse/src/runner"
 )
 
 // input is where `init` reads missing answers; tests replace it.
 var input io.Reader = os.Stdin
-
-// durationText renders a flag duration for config resolution; zero means unset.
-func durationText(d time.Duration) string {
-	if d == 0 {
-		return ""
-	}
-	return d.String()
-}
-
-// newInvestigator resolves the selected profile (flags over environment over file)
-// and builds its API client or agent adapter. Nothing is captured or disclosed
-// before this succeeds.
-func newInvestigator(overrides config.Overrides) (engine.Investigator, config.Profile, error) {
-	name, profile, err := resolveProfile(overrides)
-	if err != nil {
-		return nil, profile, err
-	}
-	var timeout time.Duration
-	if profile.Timeout != "" {
-		if timeout, err = time.ParseDuration(profile.Timeout); err != nil {
-			return nil, profile, fmt.Errorf("timeout %q is not a duration like 5m", profile.Timeout)
-		}
-	}
-	if protocol, isAPI := map[string]string{"api": runner.Chat, "anthropic": runner.Messages, "openai": runner.Responses}[profile.Kind]; isAPI {
-		key := os.Getenv(profile.APIKeyEnv)
-		if key == "" && (profile.Kind == "anthropic" || profile.Kind == "openai") {
-			return nil, profile, fmt.Errorf("%s is not set; export your %s API key", profile.APIKeyEnv, profile.Kind)
-		}
-		client, err := runner.New(runner.Config{Protocol: protocol, Endpoint: profile.Endpoint, Model: profile.Model, APIKey: key, MaxRequests: profile.MaxRequests, MaxToolCalls: profile.MaxToolCalls, MaxCompletionTokens: profile.MaxCompletionTokens, Timeout: timeout})
-		if err != nil {
-			return nil, profile, err
-		}
-		return client, profile, nil
-	}
-	settings, err := agentConfig(name, profile, timeout)
-	if err != nil {
-		return nil, profile, err
-	}
-	client, err := agent.New(settings)
-	if err != nil {
-		return nil, profile, err
-	}
-	return client, profile, nil
-}
-
-func resolveProfile(overrides config.Overrides) (string, config.Profile, error) {
-	path, err := config.Path()
-	if err != nil {
-		return "", config.Profile{}, err
-	}
-	file, err := config.Load(path)
-	if err != nil {
-		return "", config.Profile{}, err
-	}
-	return file.Resolve(os.Getenv, overrides)
-}
-
-// agentConfig maps a profile to adapter settings. The agent's private home, where
-// its login lives, is ~/.diffuse/agents/<profile>.
-func agentConfig(name string, profile config.Profile, timeout time.Duration) (agent.Config, error) {
-	directory, err := home.Dir()
-	if err != nil {
-		return agent.Config{}, err
-	}
-	return agent.Config{Kind: profile.Kind, Executable: profile.Executable, Argv: profile.Command, Model: profile.Model, Home: filepath.Join(directory, "agents", name), PassEnv: profile.PassEnv, Sandbox: profile.Sandbox, Timeout: timeout}, nil
-}
 
 // loginCommand signs an agent profile in through the vendor's own flow.
 func loginCommand(args []string, stdout, stderr io.Writer) int {
@@ -109,12 +40,12 @@ func loginCommand(args []string, stdout, stderr io.Writer) int {
 	if len(positional) > 0 {
 		selected, vendor = positional[0], positional[1:]
 	}
-	name, profile, err := resolveProfile(config.Overrides{Profile: selected})
+	name, profile, err := backend.Resolve(selected)
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse login:", err)
 		return 2
 	}
-	settings, err := agentConfig(name, profile, 0)
+	settings, err := backend.AgentConfig(name, profile, 0)
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse login:", err)
 		return 3
@@ -193,7 +124,7 @@ func initCommand(args []string, stdout, stderr io.Writer) int {
 		file.DefaultProfile = *name
 	}
 	// Validate the result the way `review` will before writing anything.
-	if _, _, err := file.Resolve(func(string) string { return "" }, config.Overrides{Profile: *name}); err != nil {
+	if _, _, err := file.Resolve(func(string) string { return "" }, *name); err != nil {
 		fmt.Fprintln(stderr, "diffuse init:", err)
 		return 2
 	}
@@ -212,12 +143,12 @@ func initCommand(args []string, stdout, stderr io.Writer) int {
 	case "api":
 		fmt.Fprintf(stdout, "Set the provider key in %s, then run 'diffuse review'.\n", firstNonEmpty(*keyEnv, config.DefaultAPIKeyEnv))
 	case "anthropic", "openai":
-		_, profile, _ := file.Resolve(os.Getenv, config.Overrides{Profile: *name})
+		_, profile, _ := file.Resolve(os.Getenv, *name)
 		fmt.Fprintf(stdout, "Export your API key as %s, then run 'diffuse review'.\n", profile.APIKeyEnv)
 	case "claude", "codex":
 		fmt.Fprintf(stdout, "Run 'diffuse login %s' to sign the agent in, then 'diffuse review'.\n", *name)
-		if _, profile, err := file.Resolve(os.Getenv, config.Overrides{Profile: *name}); err == nil {
-			if settings, err := agentConfig(*name, profile, 0); err == nil {
+		if _, profile, err := file.Resolve(os.Getenv, *name); err == nil {
+			if settings, err := backend.AgentConfig(*name, profile, 0); err == nil {
 				if _, err := agent.New(settings); err != nil {
 					fmt.Fprintln(stderr, "Warning:", err)
 				}

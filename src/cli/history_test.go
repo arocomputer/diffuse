@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/arocomputer/diffuse/src/config"
+	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/records"
 )
@@ -90,7 +90,7 @@ func invoke(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), diagnostic.String()
 }
 
-func TestReviewSavesReusesAndReopensLocalHistory(t *testing.T) {
+func TestReviewSavesAndReopensLocalHistory(t *testing.T) {
 	isolatedHome(t)
 	var calls atomic.Int32
 	server := provider(t, &calls)
@@ -107,11 +107,12 @@ func TestReviewSavesReusesAndReopensLocalHistory(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &first) != nil || first.ReviewID == "" || first.Report.Outcome != core.Completed || calls.Load() != 1 {
 		t.Fatalf("first review: code %d, calls %d, %s %s", code, calls.Load(), out, diagnostic)
 	}
-	if code, _, diagnostic = invoke(t, review...); code != 0 || calls.Load() != 1 || !strings.Contains(diagnostic, "saved result") {
-		t.Fatalf("identical input must reuse the saved result: code %d, calls %d, %s", code, calls.Load(), diagnostic)
+	// A review always runs; the same input and profile overwrite one record.
+	if code, _, _ = invoke(t, review...); code != 0 || calls.Load() != 2 {
+		t.Fatalf("a second review must call the model again: code %d, calls %d", code, calls.Load())
 	}
-	if code, _, _ = invoke(t, append(review, "--rerun")...); code != 0 || calls.Load() != 2 {
-		t.Fatalf("--rerun must call the model again: code %d, calls %d", code, calls.Load())
+	if code, out, _ = invoke(t, "review", "list"); code != 0 || strings.Count(out, first.ReviewID) != 1 {
+		t.Fatalf("one input and profile should keep one record: %d %s", code, out)
 	}
 	if code, out, _ = invoke(t, "review", "status", "--commit", first.Report.Identity.HeadSHA[:8], "--format", "json"); code != 0 || !strings.Contains(out, `"state":"completed"`) || strings.Contains(out, "evidence") {
 		t.Fatalf("status: %d %s", code, out)
@@ -156,7 +157,7 @@ func TestReviewWithAnExternalAgentProfileRunsEndToEnd(t *testing.T) {
 	var result struct {
 		Report core.ReviewReport `json:"report"`
 	}
-	if code != 1 || json.Unmarshal([]byte(out), &result) != nil || result.Report.Outcome != core.Completed || len(result.Report.Findings) != 1 || !strings.Contains(diagnostic, "Review agent: command-agent-v1") {
+	if code != 1 || json.Unmarshal([]byte(out), &result) != nil || result.Report.Outcome != core.Completed || len(result.Report.Findings) != 1 || !strings.Contains(diagnostic, "Reviewing with command-agent-v1") {
 		t.Fatalf("code %d, report %+v, diagnostic %q", code, result.Report, diagnostic)
 	}
 	if code, out, _ = invoke(t, "review", "show"); code != 0 || !strings.Contains(out, "Changed") {
@@ -173,85 +174,6 @@ func TestInitRejectsIncompleteAgentProfiles(t *testing.T) {
 	}
 	if code, _, _ := invoke(t, "login", "missing"); code != 2 {
 		t.Errorf("login of an unknown profile: %d", code)
-	}
-}
-
-func TestEvalScoresAProfileAgainstLabelledCases(t *testing.T) {
-	isolatedHome(t)
-	var calls atomic.Int32
-	server := provider(t, &calls, core.Finding{Path: "code.go", Line: 1, Title: "Defect", Body: "Why", Evidence: "after"})
-	root := t.TempDir()
-	for name, body := range map[string]string{
-		"bug":   `{"working":true,"base":"HEAD","expected":[{"path":"code.go","line":1}]}`,
-		"clean": `{"working":true,"base":"HEAD","expected":[]}`,
-	} {
-		dir := filepath.Join(root, name)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "case.json"), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		repo := filepath.Join(dir, "repo")
-		if err := os.MkdirAll(repo, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		fixtureIn(t, repo)
-	}
-	if code, _, diagnostic := invoke(t, "init", "--endpoint", server.URL+"/v1/chat/completions", "--model", "fake"); code != 0 {
-		t.Fatalf("init: %d %s", code, diagnostic)
-	}
-	code, out, diagnostic := invoke(t, "eval", root, "--repeat", "2", "--format", "json")
-	var result struct {
-		Runs    []struct{ Case string } `json:"runs"`
-		Summary struct {
-			Runs, Matched, Unmatched, Missed int
-			CleanRunsWithNoise               int `json:"clean_case_runs_with_findings"`
-			Precision, Recall                float64
-		} `json:"summary"`
-	}
-	if code != 0 || json.Unmarshal([]byte(out), &result) != nil {
-		t.Fatalf("eval: %d %s %s", code, out, diagnostic)
-	}
-	s := result.Summary
-	if len(result.Runs) != 4 || calls.Load() != 4 || s.Matched != 2 || s.Unmatched != 2 || s.Missed != 0 || s.CleanRunsWithNoise != 2 || s.Precision != 0.5 || s.Recall != 1 {
-		t.Fatalf("summary = %+v, runs %d, calls %d", s, len(result.Runs), calls.Load())
-	}
-	if code, out, _ = invoke(t, "eval", root); code != 0 || !strings.Contains(out, "Precision 50%, recall 100%") {
-		t.Fatalf("text eval: %d %s", code, out)
-	}
-	if code, _, _ = invoke(t, "eval", filepath.Join(root, "nope")); code != 3 {
-		t.Fatalf("missing root exit = %d, want 3", code)
-	}
-	if code, _, _ = invoke(t, "eval", root, "--repeat", "0"); code != 2 {
-		t.Fatalf("bad repeat exit = %d, want 2", code)
-	}
-}
-
-func TestVerifyFlagDropsAFindingTheSecondRunDoesNotReproduce(t *testing.T) {
-	isolatedHome(t)
-	var calls atomic.Int32
-	defect := core.Finding{Path: "code.go", Line: 1, Title: "Defect", Body: "Why", Evidence: "after"}
-	server := providerSequence(t, &calls, func(call int32) []core.Finding {
-		if call == 1 {
-			return []core.Finding{defect}
-		}
-		return nil
-	})
-	t.Chdir(fixture(t))
-	if code, _, diagnostic := invoke(t, "init", "--endpoint", server.URL+"/v1/chat/completions", "--model", "fake"); code != 0 {
-		t.Fatalf("init: %d %s", code, diagnostic)
-	}
-	code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--verify", "--format", "json")
-	var result struct {
-		Report       core.ReviewReport               `json:"report"`
-		Verification struct{ Checked, Rejected int } `json:"verification"`
-	}
-	if code != 0 || json.Unmarshal([]byte(out), &result) != nil || len(result.Report.Findings) != 0 || result.Verification.Checked != 1 || result.Verification.Rejected != 1 || calls.Load() != 2 {
-		t.Fatalf("code %d, calls %d, %s %s", code, calls.Load(), out, diagnostic)
-	}
-	if code, _, diagnostic = invoke(t, "review", "--working", "--base", "HEAD", "--format", "json"); calls.Load() != 3 {
-		t.Fatalf("an unverified review must not reuse a verified record: calls %d, code %d, %s", calls.Load(), code, diagnostic)
 	}
 }
 
@@ -305,16 +227,16 @@ func TestReviewPublishPostsOnceToThePullRequest(t *testing.T) {
 	if code, _, diagnostic := invoke(t, review...); code != 1 || !strings.Contains(diagnostic, "Published to o/r#9: 1 inline") || strings.Join(posted, ",") != "/repos/o/r/pulls/9/reviews,/repos/o/r/check-runs" {
 		t.Fatalf("first publish: %d %v %s", code, posted, diagnostic)
 	}
-	if code, _, diagnostic := invoke(t, review...); code != 1 || !strings.Contains(diagnostic, "already posted") || len(posted) != 2 || calls.Load() != 1 {
-		t.Fatalf("second run must reuse the result and post nothing: %d %v calls %d %s", code, posted, calls.Load(), diagnostic)
+	if code, _, diagnostic := invoke(t, review...); code != 1 || !strings.Contains(diagnostic, "already posted") || len(posted) != 2 {
+		t.Fatalf("a re-run of the same job must post nothing new: %d %v %s", code, posted, diagnostic)
 	}
 	t.Setenv("DIFFUSE_GITHUB_SHA", strings.Repeat("a", 40))
-	if code, _, diagnostic := invoke(t, append(review, "--rerun")...); code != 3 || !strings.Contains(diagnostic, "not the pull request head") {
+	if code, _, diagnostic := invoke(t, review...); code != 3 || !strings.Contains(diagnostic, "not the pull request head") {
 		t.Fatalf("a stale head must not publish: %d %s", code, diagnostic)
 	}
 }
 
-func TestInstructionsReachTheModelAndKeyTheSavedReview(t *testing.T) {
+func TestInstructionsReachTheModel(t *testing.T) {
 	isolatedHome(t)
 	var calls atomic.Int32
 	var seen atomic.Value
@@ -347,14 +269,11 @@ func TestInstructionsReachTheModelAndKeyTheSavedReview(t *testing.T) {
 	if code, _, diagnostic := invoke(t, append(base, "--instructions", "focus on error handling")...); code != 0 || seen.Load() != "focus on error handling" || !strings.Contains(diagnostic, "Instructions: focus on error handling") {
 		t.Fatalf("code %d, model saw %v, %s", code, seen.Load(), diagnostic)
 	}
-	if invoke(t, append(base, "--instructions", "focus on error handling")...); calls.Load() != 1 {
-		t.Fatalf("identical instructions must reuse the saved review: %d calls", calls.Load())
-	}
 	if invoke(t, append(base, "--instructions", "focus on security")...); calls.Load() != 2 || seen.Load() != "focus on security" {
-		t.Fatalf("different instructions must run again: %d calls", calls.Load())
+		t.Fatalf("different instructions must reach the model: %d calls", calls.Load())
 	}
 	if invoke(t, base...); calls.Load() != 3 || seen.Load() != "" {
-		t.Fatalf("no instructions must run again too: %d calls", calls.Load())
+		t.Fatalf("no instructions must reach the model as none: %d calls", calls.Load())
 	}
 	if code, _, _ := invoke(t, append(base, "--instructions", strings.Repeat("x", 4001))...); code != 2 || calls.Load() != 3 {
 		t.Fatalf("oversized instructions: code %d", code)
@@ -369,11 +288,11 @@ func TestHostedProviderProfilesNeedOnlyAModelAndTheProvidersKey(t *testing.T) {
 		if code, _, diagnostic := invoke(t, "init", "--kind", kind, "--model", "some-model"); code != 0 {
 			t.Fatalf("%s init: %d %s", kind, code, diagnostic)
 		}
-		if _, _, err := newInvestigator(config.Overrides{Profile: kind}); err == nil || !strings.Contains(err.Error(), keyEnv+" is not set") {
+		if _, _, err := backend.Open(kind); err == nil || !strings.Contains(err.Error(), keyEnv+" is not set") {
 			t.Fatalf("%s: a missing key must fail before capture: %v", kind, err)
 		}
 		t.Setenv(keyEnv, "sk-test")
-		client, profile, err := newInvestigator(config.Overrides{Profile: kind})
+		client, profile, err := backend.Open(kind)
 		if err != nil || profile.Model != "some-model" || client.Profile().Adapter == "" {
 			t.Fatalf("%s: %+v %v", kind, client, err)
 		}
@@ -409,5 +328,30 @@ func TestDoctorChecksProfilesWithoutCallingAModel(t *testing.T) {
 	invoke(t, "init", "--kind", "command", "--name", "agent", "--command", `["sh","-c","true"]`, "--sandbox", "none")
 	if code, out, _ = invoke(t, "doctor", "agent"); code != 0 || !strings.Contains(out, "ok   start") {
 		t.Fatalf("command profile: %d %s", code, out)
+	}
+}
+
+func TestDryRunShowsWhatWouldBeSentWithoutAProfileOrAnyCall(t *testing.T) {
+	isolatedHome(t)
+	t.Chdir(fixture(t))
+	if code, out, diagnostic := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD"); code != 0 || !strings.Contains(out, "Would review 1 changed file(s)") || !strings.Contains(out, "code.go") || !strings.Contains(out, "no profile configured") {
+		t.Fatalf("text dry run: %d %s %s", code, out, diagnostic)
+	}
+	var calls atomic.Int32
+	server := provider(t, &calls)
+	invoke(t, "init", "--endpoint", server.URL+"/v1/chat/completions", "--model", "fake")
+	code, out, _ := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD", "--format", "json")
+	var shown struct {
+		Destination string             `json:"destination"`
+		Request     core.ReviewRequest `json:"request"`
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &shown) != nil || !strings.Contains(shown.Destination, "model fake") || len(shown.Request.Lines) != 1 || shown.Request.Lines[0].Text != "after" || calls.Load() != 0 {
+		t.Fatalf("json dry run: %d %s calls %d", code, out, calls.Load())
+	}
+	if code, _, _ := invoke(t, "review", "--dry-run", "--base", "diffuse-missing-base"); code != 3 {
+		t.Fatalf("an unusable base must fail preparation (3), got %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("DIFFUSE_HOME"), "reviews")); err == nil {
+		t.Fatal("a dry run must not write history")
 	}
 }

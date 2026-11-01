@@ -1,10 +1,11 @@
-package engine
+package main
 
 import (
 	"context"
 	"testing"
 
 	"github.com/arocomputer/diffuse/src/core"
+	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/runner"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
@@ -22,35 +23,53 @@ func (s *stub) Run(_ context.Context, request core.ReviewRequest, _ *workspace.S
 	return runner.Result{Report: s.reply(request), Stats: runner.Stats{Requests: 1, UsageKnown: true}}
 }
 
-func verifyFixture(t *testing.T) (*Prepared, ReviewResult) {
+// verifyFixture prepares a shipped corpus case and a first-pass result with one finding.
+func verifyFixture(t *testing.T) (*engine.Prepared, engine.ReviewResult) {
 	t.Helper()
-	prepared, err := Prepare(context.Background(), preparationFixture(t), Preparation{Capture: workspace.Options{Base: "HEAD"}})
+	cases, err := Load("../../evals")
 	if err != nil {
 		t.Fatal(err)
 	}
-	finding := core.Finding{Path: "code.go", Line: 1, Title: "Defect", Body: "Why", Evidence: "admitted"}
-	var result ReviewResult
-	result.Report = core.ReviewReport{Identity: prepared.Request().Identity, Outcome: core.Partial, Reason: "Sensitive source excluded", ReviewedFiles: []string{"code.go"}, Findings: []core.Finding{finding}}
+	var c Case
+	for _, candidate := range cases {
+		if candidate.Name == "go-page-slice" {
+			c = candidate
+		}
+	}
+	dir, base, working, cleanup, err := c.Open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	prepared, err := engine.Prepare(context.Background(), dir, engine.Preparation{Capture: workspace.Options{Base: base, Committed: !working}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := prepared.Request().Lines[0]
+	var result engine.ReviewResult
+	result.Report = core.ReviewReport{Identity: prepared.Request().Identity, Outcome: core.Completed, ReviewedFiles: prepared.Request().ChangedFiles, Findings: []core.Finding{{Path: line.Path, Line: line.Line, Title: "Defect", Body: "Why", Evidence: line.Text}}}
 	result.Stats = runner.Stats{Requests: 1, UsageKnown: true}
 	return prepared, result
 }
 
 func answer(request core.ReviewRequest, outcome core.Outcome, findings ...core.Finding) core.ReviewReport {
-	return core.ReviewReport{Identity: request.Identity, Outcome: outcome, Reason: map[bool]string{true: "", false: "stopped"}[outcome == core.Completed], ReviewedFiles: request.ChangedFiles, Findings: findings}
+	reason := ""
+	if outcome != core.Completed {
+		reason = "stopped"
+	}
+	return core.ReviewReport{Identity: request.Identity, Outcome: outcome, Reason: reason, ReviewedFiles: request.ChangedFiles, Findings: findings}
 }
 
 func TestVerifyKeepsAFindingAnIndependentRunReproduces(t *testing.T) {
 	prepared, result := verifyFixture(t)
-	// The fixture's first line is the only commentable one, so the verifier anchors there.
 	verifier := &stub{reply: func(r core.ReviewRequest) core.ReviewReport {
-		return answer(r, core.Completed, core.Finding{Path: "code.go", Line: r.Lines[0].Line, Title: "Same bug", Body: "Again", Evidence: r.Lines[0].Text})
+		return answer(r, core.Completed, core.Finding{Path: "page/page.go", Line: r.Lines[0].Line, Title: "Same bug", Body: "Again", Evidence: r.Lines[0].Text})
 	}}
-	verified := prepared.Verify(context.Background(), verifier, result)
-	if verified.Verification == nil || verified.Verification.Confirmed != 1 || len(verified.Report.Findings) != 1 || verified.Stats.Requests != 2 {
-		t.Fatalf("verification = %+v, findings %d, requests %d", verified.Verification, len(verified.Report.Findings), verified.Stats.Requests)
+	verified, summary := verify(context.Background(), prepared, verifier, result)
+	if summary == nil || summary.Confirmed != 1 || len(verified.Report.Findings) != 1 || verified.Stats.Requests != 2 {
+		t.Fatalf("summary = %+v, findings %d, requests %d", summary, len(verified.Report.Findings), verified.Stats.Requests)
 	}
-	narrowed := verifier.requests[0]
-	if len(narrowed.ChangedFiles) != 1 || narrowed.ChangedFiles[0] != "code.go" || narrowed.ExcludedFiles != nil {
+	if narrowed := verifier.requests[0]; len(narrowed.ChangedFiles) != 1 || narrowed.ChangedFiles[0] != "page/page.go" || narrowed.ExcludedFiles != nil {
 		t.Fatalf("the verifier was not narrowed to the finding's file: %+v", narrowed)
 	}
 	if err := prepared.Validate(verified.Report); err != nil {
@@ -61,9 +80,9 @@ func TestVerifyKeepsAFindingAnIndependentRunReproduces(t *testing.T) {
 func TestVerifyDropsAFindingTheIndependentRunDoesNotReproduce(t *testing.T) {
 	prepared, result := verifyFixture(t)
 	verifier := &stub{reply: func(r core.ReviewRequest) core.ReviewReport { return answer(r, core.Completed) }}
-	verified := prepared.Verify(context.Background(), verifier, result)
-	if verified.Verification.Rejected != 1 || len(verified.Report.Findings) != 0 {
-		t.Fatalf("verification = %+v, findings %v", verified.Verification, verified.Report.Findings)
+	verified, summary := verify(context.Background(), prepared, verifier, result)
+	if summary.Rejected != 1 || len(verified.Report.Findings) != 0 {
+		t.Fatalf("summary = %+v, findings %v", summary, verified.Report.Findings)
 	}
 	if err := prepared.Validate(verified.Report); err != nil {
 		t.Fatal(err)
@@ -81,9 +100,9 @@ func TestVerifyNeverTreatsAVerifierFailureAsRejection(t *testing.T) {
 			return report
 		},
 	} {
-		verified := prepared.Verify(context.Background(), &stub{reply: reply}, result)
-		if verified.Verification.Unverified != 1 || len(verified.Report.Findings) != 1 {
-			t.Errorf("%s: %+v", name, verified.Verification)
+		verified, summary := verify(context.Background(), prepared, &stub{reply: reply}, result)
+		if summary.Unverified != 1 || len(verified.Report.Findings) != 1 {
+			t.Errorf("%s: %+v", name, summary)
 		}
 	}
 }
@@ -93,12 +112,12 @@ func TestVerifyLeavesResultsWithoutFindingsOrCompletionUntouched(t *testing.T) {
 	never := &stub{reply: func(core.ReviewRequest) core.ReviewReport { t.Fatal("verifier ran"); return core.ReviewReport{} }}
 	failed := result
 	failed.Report.Outcome, failed.Report.Findings = core.Failed, nil
-	if got := prepared.Verify(context.Background(), never, failed); got.Verification != nil {
+	if _, summary := verify(context.Background(), prepared, never, failed); summary != nil {
 		t.Fatal("verified a failed review")
 	}
 	clean := result
 	clean.Report.Findings = nil
-	if got := prepared.Verify(context.Background(), never, clean); got.Verification != nil {
+	if _, summary := verify(context.Background(), prepared, never, clean); summary != nil {
 		t.Fatal("verified a review with no findings")
 	}
 }
@@ -111,10 +130,10 @@ func TestVerifyCapsExtraInvestigations(t *testing.T) {
 		result.Report.Findings = append(result.Report.Findings, finding)
 	}
 	verifier := &stub{reply: func(r core.ReviewRequest) core.ReviewReport {
-		return answer(r, core.Completed, core.Finding{Path: "code.go", Line: 1, Title: "x", Body: "y", Evidence: r.Lines[0].Text})
+		return answer(r, core.Completed, core.Finding{Path: "page/page.go", Line: r.Lines[0].Line, Title: "x", Body: "y", Evidence: r.Lines[0].Text})
 	}}
-	verified := prepared.Verify(context.Background(), verifier, result)
-	if len(verifier.requests) != maxVerified || verified.Verification.Unverified != 4 || len(verified.Report.Findings) != maxVerified+4 {
-		t.Fatalf("runs %d, verification %+v", len(verifier.requests), verified.Verification)
+	verified, summary := verify(context.Background(), prepared, verifier, result)
+	if len(verifier.requests) != maxVerified || summary.Unverified != 4 || len(verified.Report.Findings) != maxVerified+4 {
+		t.Fatalf("runs %d, summary %+v", len(verifier.requests), summary)
 	}
 }

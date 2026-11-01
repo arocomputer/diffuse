@@ -21,23 +21,11 @@ func TestUnimplementedCommandsFail(t *testing.T) {
 	}
 }
 
-func TestCaptureRejectsUnknownArgumentsBeforeReadingRepository(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"debug", "capture", "--unknown"}, &stdout, &stderr); code != 2 || stdout.Len() != 0 {
-		t.Fatalf("status %d; output %q", code, stdout.String())
-	}
-}
-
-func TestCommittedCaptureRejectsUntrackedFlag(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"debug", "capture", "--committed", "--include-untracked"}, &stdout, &stderr); code != 2 || stdout.Len() != 0 {
-		t.Fatalf("status %d; output %q", code, stdout.String())
-	}
-}
-
+// TestRemovedCommandsAndFlagsAreRejected keeps the surface small: per-run provider
+// overrides, result reuse, verification, debug and eval are not part of the CLI.
 func TestRemovedDurableReviewFlagsAreRejected(t *testing.T) {
 	isolatedHome(t)
-	for _, args := range [][]string{{"review", "cancel", "abc"}, {"review", "--database-env", "X"}, {"review", "--scope", "s"}, {"review", "--job-key", "k"}} {
+	for _, args := range [][]string{{"review", "cancel", "abc"}, {"review", "--database-env", "X"}, {"review", "--rerun"}, {"review", "--verify"}, {"review", "--endpoint", "https://x.example/chat"}, {"review", "--model", "m"}, {"review", "--timeout", "1m"}, {"review", "--max-requests", "3"}, {"debug", "capture"}, {"eval"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 || stdout.Len() != 0 {
 			t.Fatalf("args %v: code %d", args, code)

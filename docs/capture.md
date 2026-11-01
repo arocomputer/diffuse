@@ -1,17 +1,19 @@
 # Local change capture
 
-`diffuse debug capture` is an input inspection command, **not a review**. It does not
-invoke an agent, fetch a remote, call Aro, execute a build or publish anything.
-It is a development diagnostic, not the public review workflow. See the
-[CLI reference](cli.md) for that interface; its branch-review
-default must not be confused with this diagnostic's HEAD/dirty-worktree default.
+Capture is the first step of every review: it pins exactly which bytes of which files
+are being reviewed. `diffuse review --dry-run` runs only this step and prints the result,
+so you can see what a review would send, and to whom, before anything is sent. It
+invokes no agent, fetches no remote, calls no model and publishes nothing.
 
 ```sh
 ./x build
-./bin/diffuse debug capture --base HEAD
-./bin/diffuse debug capture --base origin/v2 --include-untracked
-./bin/diffuse debug capture --committed --base origin/v2
+./bin/diffuse review --dry-run --working --base HEAD
+./bin/diffuse review --dry-run --working --include-untracked
+./bin/diffuse review --dry-run --base origin/main --format json
 ```
+
+`--working` reviews uncommitted work against an exact base (default HEAD); without it the
+committed branch work since the merge-base is reviewed.
 
 Use a locally available base appropriate for your checkout; `origin/v2` is this
 repository's development base, not a required branch name in reviewed projects.
@@ -23,10 +25,10 @@ Renames are represented as removal/addition, not inferred identities.
 
 ## Committed branch input
 
-`--committed` captures the entire HEAD context directly from committed blobs,
+Committed review (the default, without `--working`) captures the entire HEAD context directly from committed blobs,
 not the index or live source. Staged, unstaged and untracked edits cannot leak
 into either changed files or surrounding context. It cannot be combined with
-`--include-untracked`.
+`--include-untracked` (which requires `--working`).
 
 The comparison begins at the unique merge-base of HEAD and the selected base,
 so unrelated updates to the base branch are not attributed to this branch.

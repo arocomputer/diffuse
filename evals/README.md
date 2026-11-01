@@ -1,7 +1,7 @@
 # Shared evaluation corpus
 
 Small synthetic changes with known defects and known-clean changes, for scoring a
-review profile with `diffuse eval ./evals` ([how it works](../docs/evals.md)).
+review profile with `./x evals` ([how it works](../docs/evals.md)).
 
 Each case holds a `base/` tree, a `head/` tree and a `case.json` listing the true
 defects (`expected`). A case with `"expected": []` is a clean change where any finding

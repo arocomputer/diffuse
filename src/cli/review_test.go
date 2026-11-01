@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
@@ -18,7 +19,7 @@ func isolatedHome(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
 	t.Setenv("DIFFUSE_HOME", directory)
-	for _, name := range []string{"DIFFUSE_PROFILE", "DIFFUSE_ENDPOINT", "DIFFUSE_MODEL", "DIFFUSE_API_KEY"} {
+	for _, name := range []string{"DIFFUSE_PROFILE", "DIFFUSE_API_KEY"} {
 		t.Setenv(name, "")
 	}
 	return directory
@@ -26,7 +27,7 @@ func isolatedHome(t *testing.T) string {
 
 func TestReviewValidatesProfileBeforeCapturingSource(t *testing.T) {
 	isolatedHome(t)
-	for _, args := range [][]string{{}, {"--endpoint", "http://unsafe.example/chat", "--model", "model"}, {"--endpoint", "https://model.example/chat"}, {"--include-untracked"}, {"--format", "yaml"}, {"--unknown"}, {"--profile", "missing"}, {"--max-requests", "-1"}} {
+	for _, args := range [][]string{{}, {"--include-untracked"}, {"--format", "yaml"}, {"--unknown"}, {"--profile", "missing"}, {"--dry-run", "--publish"}} {
 		var out, diagnostic bytes.Buffer
 		if code := review(args, &out, &diagnostic); code != 2 || out.Len() != 0 || strings.Contains(diagnostic.String(), "preparation failed") {
 			t.Fatalf("args %v: code %d, diagnostic %q", args, code, diagnostic.String())
@@ -48,16 +49,12 @@ func TestInitWritesAProfileThatReviewResolvesWithoutFlags(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("config.toml: %v %v", info, err)
 	}
-	client, _, err := newInvestigator(config.Overrides{})
+	client, _, err := backend.Open("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if profile := client.Profile(); profile.Model != "local-model" || profile.Endpoint != "http://127.0.0.1:9/v1/chat/completions" {
 		t.Fatalf("profile = %+v", profile)
-	}
-	t.Setenv("DIFFUSE_MODEL", "env-model")
-	if client, _, err = newInvestigator(config.Overrides{}); err != nil || client.Profile().Model != "env-model" {
-		t.Fatalf("environment override not applied: %v", err)
 	}
 }
 

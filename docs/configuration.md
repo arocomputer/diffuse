@@ -45,7 +45,6 @@ kind = "claude"              # or "codex"
 model = "sonnet"             # optional; the agent's own default otherwise
 pass_env = ["ANTHROPIC_API_KEY"]   # optional: variables forwarded to the agent
 sandbox = "bwrap"            # bwrap (default when installed) or none
-verify = true                # optional: agreement check on every review
 
 [profile.mine]
 kind = "command"
@@ -55,32 +54,26 @@ command = ["my-agent", "--review"]   # prompt on stdin, JSON report on stdout
 `executable` overrides the vendor binary name. `command` is a JSON array; `pass_env`
 is a list (comma-separated on the command line).
 
-Precedence, highest first: command-line flag, `DIFFUSE_*` environment variable,
-selected profile, built-in default. The profile is chosen by `--profile`, then
-`DIFFUSE_PROFILE`, then `default_profile`. `DIFFUSE_ENDPOINT` and `DIFFUSE_MODEL`
-override the profile's values. With no profile, `review` fails and points at
-`diffuse init`; passing a complete `--endpoint` and `--model` works without a file.
-Profile names are 1-32 lowercase letters, digits, `-` or `_`. `--endpoint` and
-`DIFFUSE_ENDPOINT` apply only to api profiles.
+A review uses the profile named by `--profile`, else `DIFFUSE_PROFILE`, else
+`default_profile`. There are no per-run overrides: the endpoint, model, key variable
+and budgets come from the profile alone, so a review is reproducible from it. With no
+profile, `review` fails and points at `diffuse init`. Profile names are 1-32 lowercase
+letters, digits, `-` or `_`.
 
 ## CLI
 
 Commands, flags and exit codes are in the [CLI reference](cli.md). Flags use the
-standard Go parser, not a persisted settings layer. `debug capture` defaults to
-`--base HEAD` and excludes non-ignored untracked files unless requested. It
-accepts no positional repository argument; run from the checkout or a
-subdirectory. Bases must resolve locally to commits; unborn HEAD, absent
-revisions and unsupported repositories fail rather than fetch or infer a base.
-`--committed` switches to committed-object source and a unique merge-base; when
-no base is supplied, a single local remote HEAD must identify the default.
-It rejects untracked inclusion as an invalid combination. Discovery ambiguity,
-unrelated histories and multiple merge bases are errors, not guessed fallbacks.
-See [capture](capture.md) for input semantics, limits and source disclosure.
+standard Go parser, not a persisted settings layer. Bases must resolve locally to commits;
+unborn HEAD, absent revisions and unsupported repositories fail rather than fetch or infer
+a base. Without `--working`, a unique merge-base is used and, when no base is supplied, a
+single local remote HEAD must identify the default; `--working` takes an exact base
+(default HEAD). Discovery ambiguity, unrelated histories and multiple merge bases are
+errors, not guessed fallbacks. See [capture](capture.md) for input semantics, limits and source disclosure.
 
 ## Environment and secrets
 
 The CLI never loads `.env`. Only `review` reads the profile's provider-key environment
-variable (`DIFFUSE_API_KEY` by default, selected with `api_key_env` or `--api-key-env`). Missing keys
+variable (`DIFFUSE_API_KEY` by default, selected with the profile's `api_key_env`). Missing keys
 are allowed for local/unauthenticated endpoints; there is no ambient login or
 provider fallback. Keys go only into the endpoint's Authorization header, never
 the model prompt, subprocess environment or result. `PATH` locates the Git

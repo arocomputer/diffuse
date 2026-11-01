@@ -20,7 +20,7 @@ vet, and `go test -race -count=1 ./...`. Keep tests beside the package they cove
   redirects, invalid/truncated results, budgets and cancellation, without sockets.
 - `src/cli`: profile validation, terminal escaping, review exit codes, and an
   end-to-end review against a loopback provider stub that checks saved history,
-  reuse, `--rerun`, `show`, `status`, `list` and `prune`.
+  `show`, `status`, `list`, `prune` and `--dry-run`.
 - `src/github` runs against a fake GitHub API: idempotency, the inline-comment fallback,
   stale-head refusal, text neutralization and check conclusions.
 - `src/engine` verification and `src/eval` scoring use scripted investigators, no provider.

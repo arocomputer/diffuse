@@ -27,6 +27,7 @@ See [contributing](../CONTRIBUTING.md) for the branch and PR workflow.
 | `./x fmt --check` | Check formatting without writes |
 | `./x fmt` | Rewrite Go formatting under `src/` and `scripts/` |
 | `./x build` | Build `bin/diffuse` from `src/cli`, without installing globally |
+| `./x evals [flags] [DIR]` | Score a profile against labelled cases; sends their source to the provider, never part of `check` |
 | `./x smoke` | Build and test the binary against a disposable local repository; no Docker or model |
 | `./x audit` | Workflow/shell lint, advisory scan and secret scans; needs installed tools |
 | `./x container` | Build image and run a constrained synthetic capture against that artifact |
@@ -40,11 +41,11 @@ application source. The check script does not load an operator `.env`.
 ./x check
 ./x build
 ./bin/diffuse help
-./bin/diffuse debug capture --base HEAD
+./bin/diffuse review --dry-run --working
 ```
 
-`debug capture` can quote sensitive source. Inspect output before sharing; it is not
-a review, a secret detector, or an exported durable agent workspace.
+`review --dry-run` can quote sensitive source. Inspect output before sharing; it is not
+a secret detector.
 
 ## Container
 
