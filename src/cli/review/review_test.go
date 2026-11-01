@@ -556,6 +556,7 @@ func TestVerifyRechecksFindingsWithASecondPass(t *testing.T) {
 	isolatedHome(t)
 	var calls atomic.Int32
 	var instructions []string
+	var candidates [][]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		request, _, ok := reviewRequest(t, r)
@@ -563,6 +564,7 @@ func TestVerifyRechecksFindingsWithASecondPass(t *testing.T) {
 			return
 		}
 		instructions = append(instructions, request.Instructions)
+		candidates = append(candidates, request.Candidates)
 		// A first pass reports A and B; a second pass confirms candidate 1, A.
 		names := []string{"read", "report"}
 		args := []map[string]any{{"side": "head", "path": "code.go", "start": 1, "count": 200}, {"path": "code.go", "line": 1, "title": "[1] Defect A", "body": "Why A", "severity": "P1", "evidence": "after"}}
@@ -586,8 +588,8 @@ func TestVerifyRechecksFindingsWithASecondPass(t *testing.T) {
 	if code != 1 || calls.Load() != 2 || !strings.Contains(out, "1 issue in 1 of 1 file") || !strings.Contains(out, "Defect A") || strings.Contains(out, "Defect B") || !strings.Contains(out, " · 1 finding, 1 unconfirmed · saved as ") || !strings.Contains(diagnostic, "Verifying the findings with a second pass\n") {
 		t.Fatalf("code %d, calls %d\n%s\n%s", code, calls.Load(), out, diagnostic)
 	}
-	if !strings.Contains(instructions[1], "These findings were reported by a previous pass, numbered.") || !strings.Contains(instructions[1], "1. code.go:1 [P1] Defect A\n   Why A\n2. code.go:2 [P2] Defect B\n   Why B") || instructions[0] != "" {
-		t.Fatalf("the verifier saw %q", instructions[1])
+	if !strings.Contains(instructions[1], "reported by a previous pass") || instructions[0] != "" || len(candidates[0]) != 0 || len(candidates[1]) != 2 || candidates[1][0] != "1. code.go:1 [P1] Defect A — Why A" || candidates[1][1] != "2. code.go:2 [P2] Defect B — Why B" {
+		t.Fatalf("the verifier saw %q and %q", instructions[1], candidates[1])
 	}
 	code, shown, _ := invoke(t, "review", "show")
 	if code != 0 || strings.Contains(shown, "Defect B") {
