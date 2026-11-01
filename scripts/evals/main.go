@@ -19,6 +19,8 @@ import (
 
 	"github.com/arocomputer/diffuse/src/agents"
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/capture"
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -106,7 +108,7 @@ func firstNonEmpty(values ...string) string {
 // evalOnce reviews one case and scores the result. Failures to open or prepare a case
 // are failed runs, never silently skipped.
 func evalOnce(ctx context.Context, client engine.Investigator, check bool, c Case, attempt int) Run {
-	run := Run{Case: c.Name, Attempt: attempt, Outcome: engine.Failed}
+	run := Run{Case: c.Name, Attempt: attempt, Outcome: report.Failed}
 	repo, base, working, cleanup, err := c.Open(ctx)
 	if err != nil {
 		run.Reason = "could not open the case"
@@ -114,7 +116,7 @@ func evalOnce(ctx context.Context, client engine.Investigator, check bool, c Cas
 	}
 	defer cleanup()
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	prepared, err := engine.Prepare(captureCtx, repo, engine.Preparation{Capture: engine.Options{Base: base, Committed: !working}})
+	prepared, err := engine.Prepare(captureCtx, repo, engine.Preparation{Capture: capture.Options{Base: base, Committed: !working}})
 	cancel()
 	if err != nil {
 		run.Reason = "preparation failed"

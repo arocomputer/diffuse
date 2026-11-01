@@ -3,6 +3,9 @@ package engine
 import (
 	"context"
 	"fmt"
+
+	"github.com/arocomputer/diffuse/src/engine/capture"
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 // Investigator runs one bounded investigation of pinned input and returns a terminal
@@ -10,7 +13,7 @@ import (
 // validates whatever they return against the pinned request.
 type Investigator interface {
 	Profile() Profile
-	Run(ctx context.Context, request ReviewRequest, source *Source, exclusions []Exclusion) Result
+	Run(ctx context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) Result
 	Close()
 }
 
@@ -21,8 +24,8 @@ type Investigator interface {
 // No full source trees, provider transcript or credential is stored in this value.
 type ReviewResult struct {
 	Result
-	ChangedFiles []string    `json:"changed_files"`
-	Exclusions   []Exclusion `json:"exclusions"`
+	ChangedFiles []string            `json:"changed_files"`
+	Exclusions   []capture.Exclusion `json:"exclusions"`
 }
 
 // Review executes the shared local workflow.
@@ -44,9 +47,9 @@ func Review(ctx context.Context, directory string, preparation Preparation, clie
 func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult {
 	result := ReviewResult{ChangedFiles: append([]string{}, p.snapshot.Request.ChangedFiles...), Exclusions: p.Exclusions()}
 	fail := func(reason string) ReviewResult {
-		result.Report = ReviewReport{Identity: p.snapshot.Request.Identity, Outcome: Failed, Reason: reason}
+		result.Report = report.Report{Identity: p.snapshot.Request.Identity, Outcome: report.Failed, Reason: reason}
 		if ctx.Err() != nil {
-			result.Report.Outcome, result.Report.Reason = Cancelled, "Review cancelled"
+			result.Report.Outcome, result.Report.Reason = report.Cancelled, "Review cancelled"
 		}
 		return result
 	}
@@ -54,7 +57,7 @@ func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult
 		return fail("An explicit model client is required")
 	}
 	result.Profile = client.Profile()
-	result.Result = client.Run(ctx, p.Request(), NewSource(p.snapshot), result.Exclusions)
+	result.Result = client.Run(ctx, p.Request(), capture.NewSource(p.snapshot), result.Exclusions)
 	if err := p.Validate(result.Report); err != nil {
 		return fail("Review result failed report validation")
 	}

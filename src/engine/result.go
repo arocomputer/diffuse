@@ -1,5 +1,9 @@
 package engine
 
+import (
+	"github.com/arocomputer/diffuse/src/engine/report"
+)
+
 // What a reviewer hands back, whichever kind it is (the diffuse reviewer, Claude Code or
 // Codex). The reviewers import these; they do not import one another.
 
@@ -30,9 +34,9 @@ type Stats struct {
 // Result always carries honest terminal status, including invalid-output failures.
 // Raw transcripts/provider errors are deliberately not retained or returned.
 type Result struct {
-	Report  ReviewReport `json:"report"`
-	Profile Profile      `json:"profile"`
-	Stats   Stats        `json:"stats"`
+	Report  report.Report `json:"report"`
+	Profile Profile       `json:"profile"`
+	Stats   Stats         `json:"stats"`
 }
 
 // AddStats sums two executions' work counters, for a review plus its verification.

@@ -1,25 +1,32 @@
-// Package agents owns the reviewers and what wires them: the diffuse reviewer
-// (diffuse_*.go, a bounded model loop over the frozen source), the Claude Code and
-// Codex reviewers (vendor_*.go and sandbox.go, the vendor CLI as a sandboxed child
-// process), Diffuse's pinned copies of those CLIs (managed.go), the review tools a
-// model works with (tools_*.go) and select.go, where the reviewer configured in
-// ~/.diffuse/config.toml becomes a running engine.Investigator, so the command line
-// and the evaluation tooling mean the same thing by the same settings. It must not
-// decide what is true (engine.ValidateReport does), touch Git or the operator's
-// repository, or let one reviewer use another's unexported identifiers; ./x check
-// enforces the last.
+// Package agents turns the reviewer configured in ~/.diffuse/config.toml into a running
+// engine.Investigator, so the command line and the evaluation tooling mean the same
+// thing by the same settings. It is the only code that knows all three reviewers: the
+// diffuse reviewer (package diffuse) and the Claude Code and Codex agents (claude.Spec
+// and codex.Spec, run by package share), whose managed copies under ~/.diffuse/agents
+// it names and installs by kind. It must not decide what is true (report.Validate
+// does) or touch Git or the operator's repository.
 package agents
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
+	"sort"
 	"time"
 
+	"github.com/arocomputer/diffuse/src/agents/claude"
+	"github.com/arocomputer/diffuse/src/agents/codex"
+	"github.com/arocomputer/diffuse/src/agents/diffuse"
+	"github.com/arocomputer/diffuse/src/agents/share"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/store"
 )
+
+// specs are the agents Diffuse can run, by the kind named in the config.
+var specs = map[string]share.Spec{"claude": claude.Spec(), "codex": codex.Spec()}
 
 // Resolve loads the configuration and returns the reviewer's settings with defaults
 // filled in, or store.ErrNotConfigured if none has been chosen.
@@ -51,7 +58,7 @@ func Open() (engine.Investigator, store.Settings, error) {
 		if key == "" && NeedsKey(settings) {
 			return nil, settings, fmt.Errorf("%s is not set; export your %s key", settings.APIKeyEnv, settings.Provider)
 		}
-		client, err := NewDiffuse(DiffuseConfig{Protocol: settings.Protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key, MaxRequests: settings.MaxRequests, MaxToolCalls: settings.MaxToolCalls, MaxCompletionTokens: settings.MaxCompletionTokens, Timeout: timeout})
+		client, err := diffuse.New(diffuse.Config{Protocol: settings.Protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key, MaxRequests: settings.MaxRequests, MaxToolCalls: settings.MaxToolCalls, MaxCompletionTokens: settings.MaxCompletionTokens, Timeout: timeout})
 		if err != nil {
 			return nil, settings, err
 		}
@@ -65,11 +72,11 @@ func Open() (engine.Investigator, store.Settings, error) {
 			return nil, settings, fmt.Errorf("%s is missing a file it needs; run 'diffuse update'", Label(settings.Kind))
 		}
 	}
-	agentConfig, err := VendorConfigFor(settings, timeout)
+	agentConfig, err := ConfigFor(settings, timeout)
 	if err != nil {
 		return nil, settings, err
 	}
-	client, err := NewVendor(agentConfig)
+	client, err := share.NewRunner(agentConfig)
 	if err != nil {
 		return nil, settings, err
 	}
@@ -103,22 +110,98 @@ func Timeout(settings store.Settings) (time.Duration, error) {
 	return timeout, nil
 }
 
-// VendorConfigFor maps the settings of a claude or codex reviewer to adapter settings. It
-// runs Diffuse's own managed copy (see managed.go) with that agent's directory as
+// ConfigFor maps the settings of a claude or codex reviewer to the runner's
+// configuration. It runs Diffuse's own managed copy with that agent's directory as
 // HOME, so its sign-in is separate from any agent you installed yourself.
-func VendorConfigFor(settings store.Settings, timeout time.Duration) (VendorConfig, error) {
+func ConfigFor(settings store.Settings, timeout time.Duration) (share.Config, error) {
 	if !Known(settings.Kind) {
-		return VendorConfig{}, fmt.Errorf("%q is not an agent reviewer", settings.Kind)
+		return share.Config{}, fmt.Errorf("%q is not an agent reviewer", settings.Kind)
 	}
 	dir, err := Dir(settings.Kind)
 	if err != nil {
-		return VendorConfig{}, err
+		return share.Config{}, err
 	}
 	executable := settings.Executable
 	if executable == "" {
 		if executable, err = Executable(settings.Kind); err != nil {
-			return VendorConfig{}, err
+			return share.Config{}, err
 		}
 	}
-	return VendorConfig{Kind: settings.Kind, Executable: executable, Model: settings.Model, Home: dir, PassEnv: settings.PassEnv, Sandbox: settings.Sandbox, Timeout: timeout}, nil
+	return share.Config{Spec: specs[settings.Kind], Executable: executable, Model: settings.Model, Home: dir, PassEnv: settings.PassEnv, Sandbox: settings.Sandbox, Timeout: timeout}, nil
+}
+
+// Names lists the managed agents, sorted.
+func Names() []string {
+	names := make([]string, 0, len(specs))
+	for name := range specs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Known reports whether name is a managed agent.
+func Known(name string) bool { _, ok := specs[name]; return ok }
+
+// Label is the agent's display name, such as "Claude Code".
+func Label(name string) string { return specs[name].Label }
+
+// Version is the version this Diffuse is pinned to.
+func Version(name string) string { return specs[name].Version }
+
+// Dir is the agent's private directory under ~/.diffuse/agents, which is also its HOME.
+func Dir(name string) (string, error) {
+	if !Known(name) {
+		return "", fmt.Errorf("unknown agent %q", name)
+	}
+	base, err := store.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "agents", name), nil
+}
+
+// Executable is where the managed binary lives, whether or not it is installed yet.
+func Executable(name string) (string, error) {
+	dir, err := Dir(name)
+	if err != nil {
+		return "", err
+	}
+	return specs[name].Executable(dir), nil
+}
+
+// Installed reports the installed version, or "" if the agent is not installed.
+func Installed(name string) string {
+	dir, err := Dir(name)
+	if err != nil {
+		return ""
+	}
+	return specs[name].Installed(dir)
+}
+
+// Complete reports whether everything the agent needs to run is on disk; see
+// share.Spec.Complete.
+func Complete(name string) bool {
+	dir, err := Dir(name)
+	return err == nil && specs[name].Complete(dir)
+}
+
+// Current reports whether the installed copy is the version this Diffuse pins and is
+// complete.
+func Current(name string) bool {
+	dir, err := Dir(name)
+	return err == nil && specs[name].Current(dir)
+}
+
+// Supported reports whether a managed build exists for this machine.
+func Supported(name string) bool { return specs[name].Supported() }
+
+// Install downloads the pinned build into the agent's directory, verifying it; see
+// share.Spec.Install.
+func Install(ctx context.Context, name string, onProgress func(done, total int64)) error {
+	dir, err := Dir(name)
+	if err != nil {
+		return err
+	}
+	return specs[name].Install(ctx, dir, onProgress)
 }

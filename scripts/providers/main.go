@@ -1,4 +1,4 @@
-// Command providers regenerates src/store/providers_table.go from the models.dev catalogue
+// Command providers regenerates src/store/table.go from the models.dev catalogue
 // (https://models.dev, MIT licensed). Run it with `./x providers` when bumping a
 // release. The curated list and each provider's default model are decided here, by
 // hand: "newest tool-calling model" picks cheap, free or experimental models, so the
@@ -56,7 +56,7 @@ type catalogue map[string]struct {
 
 func main() {
 	in := flag.String("in", "https://models.dev/api.json", "catalogue URL or file")
-	out := flag.String("out", "src/store/providers_table.go", "output file")
+	out := flag.String("out", "src/store/table.go", "output file")
 	flag.Parse()
 	data, err := load(*in)
 	if err != nil {

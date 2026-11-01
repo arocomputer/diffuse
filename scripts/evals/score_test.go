@@ -7,20 +7,22 @@ import (
 	"testing"
 
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/capture"
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-func finding(path string, line int) engine.Finding { return engine.Finding{Path: path, Line: line} }
+func finding(path string, line int) report.Finding { return report.Finding{Path: path, Line: line} }
 
 func TestMatchPairsEachFindingWithAtMostOneExpectedDefect(t *testing.T) {
 	c := Case{Tolerance: 3, Expected: []Expected{{"a.go", 10}, {"b.go", 5}}}
-	score := Match(c, []engine.Finding{finding("a.go", 12), finding("a.go", 11), finding("c.go", 1)})
+	score := Match(c, []report.Finding{finding("a.go", 12), finding("a.go", 11), finding("c.go", 1)})
 	if score != (Score{Findings: 3, Matched: 1, Unmatched: 2, Missed: 1}) {
 		t.Fatalf("score = %+v", score)
 	}
-	if got := Match(c, []engine.Finding{finding("a.go", 14)}); got.Matched != 0 || got.Missed != 2 {
+	if got := Match(c, []report.Finding{finding("a.go", 14)}); got.Matched != 0 || got.Missed != 2 {
 		t.Fatalf("outside tolerance matched: %+v", got)
 	}
-	if got := Match(Case{}, []engine.Finding{finding("a.go", 1)}); got != (Score{Findings: 1, Unmatched: 1}) {
+	if got := Match(Case{}, []report.Finding{finding("a.go", 1)}); got != (Score{Findings: 1, Unmatched: 1}) {
 		t.Fatalf("clean case: %+v", got)
 	}
 }
@@ -28,14 +30,14 @@ func TestMatchPairsEachFindingWithAtMostOneExpectedDefect(t *testing.T) {
 func TestSummarizeOmitsUndefinedRatesAndCountsNoiseOnCleanCases(t *testing.T) {
 	cases := []Case{{Name: "bug", Expected: []Expected{{"a.go", 1}}}, {Name: "clean"}}
 	runs := []Run{
-		{Case: "bug", Outcome: engine.Completed, Score: Score{Findings: 2, Matched: 1, Unmatched: 1}, UsageKnown: true},
-		{Case: "clean", Outcome: engine.Partial, Score: Score{Findings: 1, Unmatched: 1}, UsageKnown: false},
+		{Case: "bug", Outcome: report.Completed, Score: Score{Findings: 2, Matched: 1, Unmatched: 1}, UsageKnown: true},
+		{Case: "clean", Outcome: report.Partial, Score: Score{Findings: 1, Unmatched: 1}, UsageKnown: false},
 	}
 	s := Summarize(cases, runs)
 	if s.Incomplete != 1 || s.CleanRuns != 1 || s.CleanRunsWithNoise != 1 || s.AllUsageKnown || s.Precision == nil || *s.Precision != 1.0/3 || s.Recall == nil || *s.Recall != 1 {
 		t.Fatalf("summary = %+v", s)
 	}
-	empty := Summarize(cases, []Run{{Case: "clean", Outcome: engine.Completed, UsageKnown: true}})
+	empty := Summarize(cases, []Run{{Case: "clean", Outcome: report.Completed, UsageKnown: true}})
 	if empty.Precision != nil || empty.Recall != nil {
 		t.Fatal("rates must be omitted when there is nothing to divide")
 	}
@@ -101,7 +103,7 @@ func TestSharedCorpusLabelsPointAtRealAddedLines(t *testing.T) {
 		if err != nil {
 			t.Fatal(c.Name, err)
 		}
-		prepared, err := engine.Prepare(context.Background(), dir, engine.Preparation{Capture: engine.Options{Base: base, Committed: !working}})
+		prepared, err := engine.Prepare(context.Background(), dir, engine.Preparation{Capture: capture.Options{Base: base, Committed: !working}})
 		if err != nil {
 			cleanup()
 			t.Fatal(c.Name, err)

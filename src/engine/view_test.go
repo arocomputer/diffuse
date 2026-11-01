@@ -5,20 +5,23 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/arocomputer/diffuse/src/engine/capture"
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 func TestViewOrdersFindingsAndMeasuresCoverageAgainstTheChange(t *testing.T) {
 	var result ReviewResult
 	result.Report.ReviewedFiles = []string{"a.go", "b.go"}
-	result.Report.Findings = []Finding{{Path: "b.go", Line: 9}, {Path: "a.go", Line: 5, Severity: P2}, {Path: "b.go", Line: 1}, {Path: "c.go", Line: 2, Severity: P0}, {Path: "a.go", Line: 1, Severity: P2}}
+	result.Report.Findings = []report.Finding{{Path: "b.go", Line: 9}, {Path: "a.go", Line: 5, Severity: report.P2}, {Path: "b.go", Line: 1}, {Path: "c.go", Line: 2, Severity: report.P0}, {Path: "a.go", Line: 1, Severity: report.P2}}
 	result.ChangedFiles = []string{"a.go", "b.go", "c.go", ".env"}
-	result.Exclusions = []Exclusion{{Path: ".env", Reason: "environment file"}, {Path: "docs/agents.md", Reason: "agent configuration"}}
+	result.Exclusions = []capture.Exclusion{{Path: ".env", Reason: "environment file"}, {Path: "docs/agents.md", Reason: "agent configuration"}}
 	view := NewView(result)
-	want := []Finding{{Path: "c.go", Line: 2, Severity: P0}, {Path: "a.go", Line: 1, Severity: P2}, {Path: "a.go", Line: 5, Severity: P2}, {Path: "b.go", Line: 1}, {Path: "b.go", Line: 9}}
+	want := []report.Finding{{Path: "c.go", Line: 2, Severity: report.P0}, {Path: "a.go", Line: 1, Severity: report.P2}, {Path: "a.go", Line: 5, Severity: report.P2}, {Path: "b.go", Line: 1}, {Path: "b.go", Line: 9}}
 	if !reflect.DeepEqual(view.Findings, want) {
 		t.Fatalf("order = %v", view.Findings)
 	}
-	if view.Count(P0) != 1 || view.Count(P1) != 0 || view.Count(P2) != 2 || view.Count("") != 2 {
+	if view.Count(report.P0) != 1 || view.Count(report.P1) != 0 || view.Count(report.P2) != 2 || view.Count("") != 2 {
 		t.Fatal("counts", view)
 	}
 	// Only the withheld changed file counts against coverage; a withheld context file does not.
@@ -41,7 +44,7 @@ func TestViewOfAnOlderRecordWithoutChangedFilesStillLoads(t *testing.T) {
 // A clean tree with an excluded unchanged file is a change with no changed file, not
 // an old record: saved and loaded again, it still shows nothing as withheld.
 func TestSavedEmptyChangeIsNotMistakenForAnOlderRecord(t *testing.T) {
-	result := ReviewResult{ChangedFiles: []string{}, Exclusions: []Exclusion{{Path: ".env", Reason: "sensitive path"}}}
+	result := ReviewResult{ChangedFiles: []string{}, Exclusions: []capture.Exclusion{{Path: ".env", Reason: "sensitive path"}}}
 	data, err := json.Marshal(result)
 	if err != nil {
 		t.Fatal(err)
@@ -57,10 +60,10 @@ func TestSavedEmptyChangeIsNotMistakenForAnOlderRecord(t *testing.T) {
 
 func TestReviewRecordsTheCapturedChangedFiles(t *testing.T) {
 	directory := preparationFixture(t)
-	reviewer := &stubInvestigator{report: func(request ReviewRequest) ReviewReport {
-		return ReviewReport{Identity: request.Identity, Outcome: Partial, Reason: "withheld", ReviewedFiles: []string{"code.go"}}
+	reviewer := &stubInvestigator{report: func(request report.Request) report.Report {
+		return report.Report{Identity: request.Identity, Outcome: report.Partial, Reason: "withheld", ReviewedFiles: []string{"code.go"}}
 	}}
-	result, err := Review(context.Background(), directory, Preparation{Capture: Options{Base: "HEAD"}}, reviewer)
+	result, err := Review(context.Background(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}}, reviewer)
 	if err != nil {
 		t.Fatal(err)
 	}

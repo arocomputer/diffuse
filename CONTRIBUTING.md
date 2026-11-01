@@ -35,13 +35,14 @@ See [development](docs/development.md) for commands and audit-tool setup.
 
 - Keep work focused on a concrete review workflow or failure mode. Discuss major
   architecture, dependency and command-surface changes before implementing them.
-- Put CLI wiring in `src/cli`, deterministic contracts in `src/engine` (`report.go`,
-  `validate.go`) and local capture/I/O in its `capture_*.go` files; [src](src/README.md)
-  maps the five packages. Planned packages are not an invitation to build an unused
-  general framework. See [how it works](docs/how-it-works.md).
-- Prefer simple lowercase filenames such as `capture.go`, `report.go`, `select.go`
-  and matching `_test.go` files. Descriptive camelCase/PascalCase identifiers
-  remain idiomatic Go; clarity matters more than forcing every name to one word.
+- Put CLI wiring in `src/cli`, deterministic contracts in `src/engine/report` and local
+  capture/I/O in `src/engine/capture`; [src](src/README.md) maps the packages and what
+  may import what. Planned packages are not an invitation to build an unused general
+  framework. See [how it works](docs/how-it-works.md).
+- Name Go files one lowercase word, such as `capture.go`, `report.go`, `select.go`, with
+  matching `_test.go` files; the folder says what a prefix used to. Descriptive
+  camelCase/PascalCase identifiers remain idiomatic Go; clarity matters more than
+  forcing every name to one word.
 - Keep tests next to the behavior. Use local synthetic repositories, fixed
   inputs and explicit expectations; never use an operator checkout as a fixture.
 - Tests should protect a meaningful behavior, not a historical implementation

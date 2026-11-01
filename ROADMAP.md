@@ -58,9 +58,10 @@ and Codex on Linux (bubblewrap, on an allowlist of mounts proven by sentinel tes
 one flat config written by `diffuse setup` with an arrow-key list; `doctor`, `update`,
 `uninstall`, `paths`, completions; local review history; publishing a review and a
 check to a pull request from CI; a release workflow and self-update (no release
-published yet); an evaluation tool and a small corpus; a layering check that keeps
-[src/README.md](src/README.md) true. The five packages are `engine`, `store`,
-`agents`, `publish` and `cli`.
+published yet); an evaluation tool and a small corpus; an import-rule check that keeps
+[src/README.md](src/README.md) true. The packages are `engine` (with `engine/report`
+and `engine/capture`), `agents` (with `agents/share`, `agents/claude`, `agents/codex`
+and `agents/diffuse`), `store`, `publish` and `cli`.
 
 ## Next, in order
 
@@ -91,8 +92,8 @@ per pinned agent because vendors change their hostnames, is a separate later ste
 
 ### 4. The review tools — tools and the `diffuse` reviewer built, agents next
 
-Built: the four tools `read`, `search`, `report` and `finish` in `agents` (`tools_*.go`),
-transport-agnostic; a short `diffuse-instructions.md` about judgment only, with the
+Built: the four tools `read`, `search`, `report` and `finish` in `agents/share` (`tools.go`),
+transport-agnostic; a short `instructions.md` about judgment only, with the
 output contract in the tool descriptions and schemas; `report` validates the anchor and
 the quote at once and answers with the true line text on a mismatch; `finish` refuses
 to finish while a refused report is unresolved and a refusal withdraws a finish

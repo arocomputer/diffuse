@@ -1,20 +1,18 @@
 // Command check checks local documentation links, shared toolchain pins, dependency
-// licenses, the package layering described in src/README.md and that the reviewers in
-// src/agents do not reference one another.
+// licenses, the import rules between the packages under src (described in
+// src/README.md) and that their Go files are named one lowercase word.
 // It uses only the standard library and never fetches documentation URLs.
 package main
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -141,71 +139,57 @@ func checkLicenses(root string) error {
 	return nil
 }
 
-// layerRow matches a package row of the table in src/README.md: | `name` | owns | imports |.
-var layerRow = regexp.MustCompile("(?m)^\\| `([a-z]+)` \\|[^|]*\\|([^|]*)\\|\\s*$")
-
-// readLayers returns, for each package in the src/README.md table, the packages it may
-// import. A nil entry means "any" (the cli wires everything together).
-func readLayers(readme string) map[string][]string {
-	layers := map[string][]string{}
-	for _, row := range layerRow.FindAllStringSubmatch(readme, -1) {
-		cell := strings.TrimSpace(row[2])
-		switch {
-		case cell == "none":
-			layers[row[1]] = []string{}
-		case strings.HasPrefix(cell, "all of"):
-			layers[row[1]] = nil
-		default:
-			allowed := []string{}
-			for _, name := range regexp.MustCompile("`([a-z]+)`").FindAllStringSubmatch(cell, -1) {
-				allowed = append(allowed, name[1])
-			}
-			layers[row[1]] = allowed
-		}
-	}
-	return layers
+// imports lists, for each package under src, the packages of this module it may
+// import; nil means any (cli wires everything together). Dependencies point one way:
+// report knows nothing, capture knows report, engine knows both; share serves the
+// reviewers, which never import one another or agents; agents alone knows all three.
+var imports = map[string][]string{
+	"engine/report":  {},
+	"engine/capture": {"engine/report"},
+	"engine":         {"engine/report", "engine/capture"},
+	"agents/share":   {"engine", "engine/report", "engine/capture"},
+	"agents/claude":  {"agents/share", "engine", "engine/report", "engine/capture"},
+	"agents/codex":   {"agents/share", "engine", "engine/report", "engine/capture"},
+	"agents/diffuse": {"agents/share", "engine", "engine/report", "engine/capture"},
+	"agents":         {"agents/claude", "agents/codex", "agents/diffuse", "agents/share", "engine", "engine/report", "engine/capture", "store"},
+	"store":          {"engine", "engine/report"},
+	"publish":        {"engine", "engine/report"},
+	"cli":            nil,
 }
 
-// layerProblems compares the documented layering with the real imports. actual maps each
-// package to the src packages it imports; every package needs a row, every row a package,
-// and no package may import beyond its row.
-func layerProblems(layers, actual map[string][]string) []string {
+// importProblems compares the rules with the real import graph. actual maps each
+// package under src to the module packages it imports; every package needs a rule,
+// every rule a package, and no package may import beyond its rule.
+func importProblems(rules, actual map[string][]string) []string {
 	var problems []string
-	for pkg, imports := range actual {
-		allowed, documented := layers[pkg]
-		if !documented {
-			problems = append(problems, fmt.Sprintf("src/%s has no row in src/README.md", pkg))
+	for pkg, imported := range actual {
+		allowed, known := rules[pkg]
+		if !known {
+			problems = append(problems, fmt.Sprintf("src/%s has no import rule in scripts/check.go", pkg))
 			continue
 		}
 		if allowed == nil {
 			continue
 		}
-		for _, imp := range imports {
-			ok := false
-			for _, a := range allowed {
-				ok = ok || a == imp
-			}
-			if !ok {
-				problems = append(problems, fmt.Sprintf("src/%s imports src/%s, which src/README.md does not allow", pkg, imp))
+		for _, imp := range imported {
+			if !slices.Contains(allowed, imp) {
+				problems = append(problems, fmt.Sprintf("src/%s imports src/%s, which the import rules do not allow", pkg, imp))
 			}
 		}
 	}
-	for pkg := range layers {
+	for pkg := range rules {
 		if _, exists := actual[pkg]; !exists {
-			problems = append(problems, fmt.Sprintf("src/README.md lists %s, which is not a package", pkg))
+			problems = append(problems, fmt.Sprintf("the import rules list %s, which is not a package", pkg))
 		}
 	}
 	sort.Strings(problems)
 	return problems
 }
 
-// checkLayers keeps src/README.md true: the packages and the imports it documents are the
-// packages and imports that exist.
-func checkLayers(root string) error {
-	readme, err := os.ReadFile(filepath.Join(root, "src", "README.md"))
-	if err != nil {
-		return err
-	}
+// checkImports keeps the import graph under src the one src/README.md describes: the
+// rules above, including that the reviewers (claude, codex, diffuse) import share and
+// never one another, which the compiler then proves.
+func checkImports(root string) error {
 	list := exec.Command("go", "list", "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./src/...")
 	list.Dir = root
 	out, err := list.Output()
@@ -224,115 +208,49 @@ func checkLayers(root string) error {
 			}
 		}
 	}
-	if problems := layerProblems(readLayers(string(readme)), actual); len(problems) > 0 {
-		return fmt.Errorf("package layering differs from src/README.md:\n  %s", strings.Join(problems, "\n  "))
+	if problems := importProblems(imports, actual); len(problems) > 0 {
+		return fmt.Errorf("package imports differ from the rules in scripts/check.go:\n  %s", strings.Join(problems, "\n  "))
 	}
 	return nil
 }
 
-// reviewers are the file-name prefixes of the reviewers in src/agents: the diffuse
-// reviewer, the Claude Code and Codex adapters (one implementation, vendor_*.go) and the
-// names reserved for separate claude_*.go and codex_*.go adapters.
-var reviewers = []string{"diffuse", "vendor", "claude", "codex"}
-
-// reviewerOf names the reviewer a file of src/agents belongs to, or "" for a shared file
-// (sandbox, managed, tools, select) that any reviewer may use.
-func reviewerOf(name string) string {
-	for _, r := range reviewers {
-		if name == r+".go" || name == r+"_test.go" || strings.HasPrefix(name, r+"_") {
-			return r
-		}
-	}
-	return ""
-}
-
-// reviewerProblems parses the Go files of dir and reports every unexported top-level
-// identifier that one reviewer's files declare and another reviewer's files use. An
-// identifier a file does not declare itself is looked up by name, so a shared file may
-// declare it for everyone, but a reviewer may not reach into a peer.
-func reviewerProblems(dir string) ([]string, error) {
-	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
-	if err != nil {
-		return nil, err
-	}
-	fset := token.NewFileSet()
-	files := map[string]*ast.File{}
-	declared := map[string]map[string]bool{} // reviewer -> unexported top-level names
-	for _, name := range names {
-		file, err := parser.ParseFile(fset, name, nil, 0)
-		if err != nil {
-			return nil, err
-		}
-		files[name] = file
-		reviewer := reviewerOf(filepath.Base(name))
-		if reviewer == "" {
-			continue
-		}
-		if declared[reviewer] == nil {
-			declared[reviewer] = map[string]bool{}
-		}
-		for _, decl := range file.Decls {
-			switch decl := decl.(type) {
-			case *ast.FuncDecl:
-				if decl.Recv == nil && !decl.Name.IsExported() {
-					declared[reviewer][decl.Name.Name] = true
-				}
-			case *ast.GenDecl:
-				for _, spec := range decl.Specs {
-					switch spec := spec.(type) {
-					case *ast.TypeSpec:
-						if !spec.Name.IsExported() {
-							declared[reviewer][spec.Name.Name] = true
-						}
-					case *ast.ValueSpec:
-						for _, id := range spec.Names {
-							if !id.IsExported() {
-								declared[reviewer][id.Name] = true
-							}
-						}
-					}
-				}
-			}
-		}
-	}
+// nameProblems returns the Go files among names whose base name is not one lowercase
+// word: an underscore is allowed only as the _test.go suffix.
+func nameProblems(names []string) []string {
 	var problems []string
-	for name, file := range files {
-		reviewer := reviewerOf(filepath.Base(name))
-		if reviewer == "" {
-			continue
-		}
-		seen := map[string]bool{}
-		// Unresolved identifiers are those not declared in this file: package-level
-		// names from other files, imports and the universe. Local names resolve.
-		for _, id := range file.Unresolved {
-			for other, names := range declared {
-				if other != reviewer && names[id.Name] && !declared[reviewer][id.Name] && !seen[id.Name] {
-					seen[id.Name] = true
-					problems = append(problems, fmt.Sprintf("%s uses %s, which belongs to the %s reviewer", filepath.Base(name), id.Name, other))
-				}
-			}
+	for _, name := range names {
+		base := strings.TrimSuffix(filepath.Base(name), ".go")
+		base = strings.TrimSuffix(base, "_test")
+		if strings.ContainsAny(base, "_-") || strings.ToLower(base) != base {
+			problems = append(problems, name)
 		}
 	}
 	sort.Strings(problems)
-	return problems, nil
+	return problems
 }
 
-// checkReviewers keeps the reviewers in src/agents peers: none may use another's
-// unexported identifiers, so a new reviewer is added beside the others, not inside one.
-func checkReviewers(root string) error {
-	problems, err := reviewerProblems(filepath.Join(root, "src", "agents"))
+// checkNames keeps Go file names under src one lowercase word (plus _test.go), so the
+// folder and the package say what a prefix used to.
+func checkNames(root string) error {
+	var names []string
+	err := filepath.WalkDir(filepath.Join(root, "src"), func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && strings.HasSuffix(name, ".go") {
+			names = append(names, name)
+		}
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	if len(problems) > 0 {
-		return fmt.Errorf("reviewers in src/agents reference each other:\n  %s", strings.Join(problems, "\n  "))
+	if problems := nameProblems(names); len(problems) > 0 {
+		return fmt.Errorf("Go file names under src must be one lowercase word (plus _test.go):\n  %s", strings.Join(problems, "\n  "))
 	}
 	return nil
 }
 
 // main runs the check from the repository root supplied by ./x.
 func main() {
-	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkLayers, checkReviewers} {
+	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkImports, checkNames} {
 		if err := check("."); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

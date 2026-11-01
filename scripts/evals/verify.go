@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 const (
@@ -31,13 +32,13 @@ type Verification struct {
 // finding in place as unverified. It lives in the evaluation tool so its effect can be
 // measured (run with -verify and compare) before it earns a place in `diffuse review`.
 func verify(ctx context.Context, p *engine.Prepared, client engine.Investigator, result engine.ReviewResult) (engine.ReviewResult, *Verification) {
-	report := result.Report
-	if client == nil || (report.Outcome != engine.Completed && report.Outcome != engine.Partial) || len(report.Findings) == 0 {
+	rep := result.Report
+	if client == nil || (rep.Outcome != report.Completed && rep.Outcome != report.Partial) || len(rep.Findings) == 0 {
 		return result, nil
 	}
 	summary := &Verification{}
-	var kept []engine.Finding
-	for index, finding := range report.Findings {
+	var kept []report.Finding
+	for index, finding := range rep.Findings {
 		if index >= maxVerified || ctx.Err() != nil {
 			summary.Unverified++
 			kept = append(kept, finding)
@@ -66,18 +67,18 @@ func verify(ctx context.Context, p *engine.Prepared, client engine.Investigator,
 			summary.Rejected++
 		}
 	}
-	report.Findings = kept
-	if report.Findings == nil {
-		report.Findings = []engine.Finding{}
+	rep.Findings = kept
+	if rep.Findings == nil {
+		rep.Findings = []report.Finding{}
 	}
-	result.Report = report
+	result.Report = rep
 	return result, summary
 }
 
 // agrees reports whether the second review found the defect again. decided is
 // false when the second review cannot support a verdict.
-func agrees(request engine.ReviewRequest, second engine.ReviewReport, original engine.Finding) (confirmed, decided bool) {
-	if second.Outcome != engine.Completed || engine.ValidateReport(request, second) != nil {
+func agrees(request report.Request, second report.Report, original report.Finding) (confirmed, decided bool) {
+	if second.Outcome != report.Completed || report.Validate(request, second) != nil {
 		return false, false
 	}
 	for _, found := range second.Findings {
