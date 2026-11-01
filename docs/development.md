@@ -16,10 +16,10 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 
 | Command | Behavior |
 | --- | --- |
-| `./x` / `./x check` | Formatting, docs/pins/dependency-license checks, package layering against [src/README.md](../src/README.md), module tidy diff, vet, race-enabled uncached tests |
+| `./x` / `./x check` | Formatting, docs/pins/dependency-license checks, package layering against [src/README.md](../src/README.md) and reviewer independence inside `agents`, module tidy diff, vet, race-enabled uncached tests |
 | `./x test [args]` | Race-enabled tests; args go to `go test` and default to `./...` (`./x test ./src/cli -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
-| `./x lint` / `./x fmt [--check]` | Formatting, tidy diff and vet / rewrite or check formatting |
+| `./x lint` / `./x fmt [--check]` | Formatting, tidy diff, vet, actionlint and shellcheck / rewrite or check formatting |
 | `./x build` | Build `bin/diffuse` |
 | `./x smoke` | Build the binary and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
@@ -36,18 +36,35 @@ A passing run is not evidence of good findings, a safe agent sandbox or a workin
 service. Tests sit beside the code and use synthetic temporary Git repositories without
 remotes; they read no `.env`, call no provider and fetch nothing.
 
-- `core`, `workspace`, `engine`: identity, evidence and coverage; captured bytes, dirty
+- `engine`: identity, evidence and coverage; captured bytes, dirty
   edits, committed-context isolation, base discovery, hostile paths, limits,
   cancellation; both-revision exclusions and overrides.
-- `harness`: both API protocols over fake transports (tool boundaries, credentials,
-  redirects, truncation, budgets, cancellation, fail-closed cases).
-- `agent`: the environment is scrubbed, output is bounded and killed with its process
-  group, and a real bubblewrap run hides a secret in a fake home while keeping the
-  change copy read-only (skipped where namespaces are unavailable).
+- `agents` (`tools_*`): each rule of the review tools (a wrong quote refused with the true line and the
+  retry stored with it, non-commentable lines, duplicates, `completed` refused while a file
+  is unread, withheld files forcing `partial`, an unfinished session partial, the event
+  stream surviving a kill) and the loader that reads a materialized directory back.
+- `agents` (`diffuse_*`): the `diffuse` reviewer's two provider protocols over fake transports speaking
+  tool calls (a read-report-finish run with measured coverage, refusals as error results,
+  prose answered by one reminder, credentials, redirects, truncation, budgets,
+  cancellation, fail-closed cases).
+- `agents` (`vendor_*`, `sandbox`): the environment is scrubbed, output is bounded and killed with its process
+  group, and a real bubblewrap run hides sentinels in a fake home PATH directory and
+  another host directory outside the allowlist while keeping the change copy read-only.
+  Doctor also runs a stand-in inside the sandbox (skipped where namespaces are
+  unavailable; the outside-host sentinel needs a checkout outside `/tmp`).
 - `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
-  `--publish` against a fake GitHub, agent and hosted-provider reviewers, `doctor`).
-- `config`, `records`, `github`: strict parsing, record lifecycle, idempotent
-  publication, stale-head refusal, text neutralization.
+  `--publish` against a fake GitHub, agent reviewers and the `diffuse` reviewer with hosted
+  and local providers, `doctor`),
+  golden files for the terminal renderer (plain and colored, narrow, a real saved review
+  without severity, clean, failed), and release updates against a loopback fake
+  (checksums, atomic replacement, read-only checks, manual fallbacks and rejected HTTP
+  redirects).
+- `store`, `publish`: strict parsing, record lifecycle, the summary comment
+  created then edited in place, findings never posted twice (only a bot's marker
+  counts), stale-head refusal, text neutralization, golden files for each body.
+
+Golden files live in a `testdata` directory beside the renderer; after an intended
+output change run `go test ./src/cli ./src/publish -update` and review the diff.
 - `scripts/evals`: scoring, the verification experiment, and that every shipped corpus
   label points at a real added line.
 
@@ -89,7 +106,7 @@ does not, and its redacted output is not permission to commit credentials.
 
 ## Bumping a managed agent
 
-`src/managed` pins each agent's version, download URLs and SHA-256 for linux and darwin on
+`src/agents/managed.go` pins each agent's version, download URLs and SHA-256 for linux and darwin on
 amd64 and arm64; a test checks they are well formed. To bump Claude Code, read the new
 `manifest.json` at `https://downloads.claude.ai/claude-code-releases/VERSION/manifest.json`
 for the four platforms' checksums; for Codex, take each `codex-*.tar.gz` asset's
@@ -100,26 +117,107 @@ agent's flags.
 
 ## Releasing
 
-Nothing has been released: no tag exists and `.github/workflows/release.yml` has never
-run. Tags are `v0.MINOR.PATCH`; the module path has no `/v2` suffix, so a `v2.x.y` tag
-would break `go install …@VERSION`. Move to `v1.0.0` only when the command line, config
-file and saved-review format are meant to be stable.
+**Proposed until the first release.** Nothing has been released: no tag exists and
+`.github/workflows/release.yml` has never run. Tags must be canonical `v0.MINOR.PATCH`
+(no leading zeroes, suffixes or prereleases), and their commits must be reachable from
+`main`. The module path has no `/v2` suffix, so a `v2.x.y` tag would break
+`go install …@VERSION`. A move to v1 requires a separate policy and workflow change.
 
-A release is static `diffuse` binaries (`CGO_ENABLED=0`, `-trimpath`) for linux and
-darwin on amd64 and arm64, each archive carrying `LICENSE`, `NOTICE` and `TRADEMARKS.md`,
-plus `SHA256SUMS` and a CycloneDX SBOM (`go run ./scripts/sbom VERSION`). Cutting one:
+Release assets are:
 
-1. Merge to `main` and let CI pass on both architectures.
-2. Tag the commit: `git tag -s v0.1.0 && git push origin v0.1.0`.
-3. The workflow runs `./x check`, builds the four binaries with the version stamped in
-   (`diffuse version`), checksums them, attests build provenance and the SBOM, and stages
-   a **draft** GitHub release. It never publishes.
-4. Download the draft, run `sha256sum --check SHA256SUMS` and
-   `gh attestation verify FILE --repo arocomputer/diffuse`, run one real review, then
-   publish the draft by hand.
+- `diffuse_<version>_<os>_<arch>.tar.gz` for `linux/amd64`, `linux/arm64`,
+  `darwin/amd64` and `darwin/arm64`. Each contains a directory matching the archive
+  stem, with `diffuse`, `LICENSE`, `NOTICE` and `TRADEMARKS.md`. Binaries are built with
+  `CGO_ENABLED=0`: the Linux binaries are static and the macOS binaries link only the
+  system libraries. They are built with `-trimpath` and stamped using
+  `-ldflags "-s -w -X main.version=${VERSION}"`.
+- `diffuse.cdx.json`, the existing CycloneDX SBOM from `go run ./scripts/sbom VERSION`.
+- `SHA256SUMS`, covering all four archives **and the SBOM**.
+- `SHA256SUMS.bundle.json`, a cosign keyless signature bundle for `SHA256SUMS`,
+  using the release workflow's GitHub OIDC identity and transparency log.
 
-Undecided: a support policy, package managers, and a documentation site. The action versions pinned in the workflow were looked up when it was
-written and have not been exercised.
+Build provenance and SBOM attestations are also retained. Every action stays pinned
+by commit SHA. Only the `draft` job has `id-token: write`, for signing and attestations;
+other jobs have only read access. The workflow refuses malformed tags, commits off
+`main` and any missing expected archive. It creates a **draft**, never publishes it.
+
+**First-release blocker:** the workflow intentionally has empty `COSIGN_URL` and
+`COSIGN_SHA256` pins. They could not be established offline. Before using it, a maintainer
+must select a cosign release supporting `sign-blob --bundle` and `verify-blob --bundle`,
+independently verify its official `cosign-linux-amd64` download URL and SHA-256, and fill
+both literal values in the workflow through a PR. The install step fails closed while
+these are unset. It downloads over HTTPS only, verifies the pinned SHA-256 before
+execution, and adds no action. Do not bypass that check or use a made-up checksum.
+
+Once those pins and the artifact identity/policy are agreed, the proposed release steps are:
+
+1. Merge to `main` and let all `v2-ci` checks pass. Locally run `./x lint`, `./x check`
+   and `./x smoke`. Advisory checks and managed-agent live verification remain the
+   separate maintainer checks described above; offline tests prove no model quality.
+2. From an up-to-date `main`, choose an unused canonical tag. For example, for a future
+   first release: `git tag -s v0.1.0`, then `git push origin v0.1.0`. These are maintainer
+   release operations, not part of local validation.
+3. The workflow checks tag ancestry and format, runs `./x check`, builds all four
+   archives, generates the SBOM and explicit checksum manifest, runs
+   `cosign sign-blob --yes --bundle dist/SHA256SUMS.bundle.json dist/SHA256SUMS`,
+   attests the archives and stages the draft release.
+4. Download all draft assets into an empty directory with
+   `gh release download v0.1.0 --repo arocomputer/diffuse --dir ./release-verify`.
+   Authenticated draft access requires a maintainer. In that directory, verify the
+   signature and every checksum using the commands below, then verify attestations.
+   Check the native binary's `diffuse version`, run a real review, and confirm all four
+   archives contain their binary and notices.
+5. Publish the reviewed draft by hand only after those checks pass. A draft is not
+   visible to `diffuse update`; it uses GitHub's latest published release endpoint.
+
+To verify a manifest and **all** assets, with a trusted cosign supporting bundles and
+GNU `sha256sum` (coreutils on macOS), run in the downloaded assets directory. Replace
+`v0.1.0` with the actual tag; the certificate identity must match that exact tag:
+
+```sh
+version=v0.1.0
+cosign verify-blob \
+  --bundle SHA256SUMS.bundle.json \
+  --certificate-identity "https://github.com/arocomputer/diffuse/.github/workflows/release.yml@refs/tags/${version}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS
+sha256sum --check --strict SHA256SUMS
+for platform in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+  gh attestation verify "diffuse_${version}_${platform}.tar.gz" --repo arocomputer/diffuse
+done
+```
+
+Stop on any verification failure. For a published release, a person installing only
+one platform can instead download its archive, `SHA256SUMS` and the bundle:
+
+```sh
+version=v0.1.0                     # future example only
+archive="diffuse_${version}_linux_amd64.tar.gz"  # choose your OS and architecture
+base="https://github.com/arocomputer/diffuse/releases/download/${version}"
+curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/$archive"
+curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/SHA256SUMS"
+curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/SHA256SUMS.bundle.json"
+cosign verify-blob \
+  --bundle SHA256SUMS.bundle.json \
+  --certificate-identity "https://github.com/arocomputer/diffuse/.github/workflows/release.yml@refs/tags/${version}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS
+grep -F "  $archive" SHA256SUMS | sha256sum --check --strict
+```
+
+Run the verification commands individually and stop on failure before extracting.
+`sha256sum --check` without filtering is appropriate only when all five checksummed
+assets are present. A bare checksum does not authenticate a release; verify the cosign
+bundle against the exact workflow identity and issuer first.
+
+`diffuse update` is an explicit user action and the only time the CLI contacts GitHub
+on its own behalf. It checks HTTPS release metadata and the archive checksum, but
+**does not verify the cosign signature** (there is no cosign dependency in the CLI).
+Manual verification above authenticates the manifest. See [usage](usage.md#update)
+for limits, the loopback-test override and manual-install behavior.
+
+Undecided: a support policy, package managers and a documentation site. The pinned
+action versions and signing flow have not been exercised in a real release.
 
 ## Troubleshooting
 

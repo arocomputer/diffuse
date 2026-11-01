@@ -13,7 +13,7 @@ it exactly. No account, no hosted service, no telemetry.
 ```sh
 ./x build                              # Go 1.27.3 and Git; builds bin/diffuse
 
-./bin/diffuse setup                    # pick Claude Code, Codex or a model API; one sign-in
+./bin/diffuse setup                    # pick diffuse (your provider key), Claude Code or Codex
 ./bin/diffuse review --dry-run         # see exactly what would be sent, and to whom
 ./bin/diffuse review                   # review your committed branch work
 ```
@@ -24,8 +24,45 @@ before `setup` starts `setup` for you.
 
 Claude Code and Codex run as **Diffuse's own pinned copies**, downloaded and
 checksum-verified, with their own sign-in. Your own installed agents are never read or
-changed ([agents](docs/agents.md)). `diffuse update` moves the copies to the versions this
-Diffuse is pinned to. For a model API, export `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` first.
+changed ([agents](docs/agents.md)). `diffuse update` explicitly checks GitHub for a newer
+Diffuse release and moves installed agent copies to this build's pinned versions.
+`diffuse update --check` only reports Diffuse versions. For the `diffuse` reviewer, export
+your provider's key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) first.
+
+## Install after the first release (proposed)
+
+**Nothing has been released. These commands become available only after the first
+release is published.** Today, build from source with `./x build` as above.
+
+For an archive, choose a published `v0.MINOR.PATCH` and `linux` or `darwin`, with
+`amd64` or `arm64`. This example assumes a future `v0.1.0` on Linux amd64:
+
+```sh
+version=v0.1.0
+archive="diffuse_${version}_linux_amd64.tar.gz"
+base="https://github.com/arocomputer/diffuse/releases/download/${version}"
+curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/$archive"
+curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/SHA256SUMS"
+grep -F "  $archive" SHA256SUMS | sha256sum --check --strict
+# Verify the manifest's cosign signature before extracting; see Development below.
+tar -xzf "$archive"
+mkdir -p "$HOME/.local/bin"
+install -m 755 "${archive%.tar.gz}/diffuse" "$HOME/.local/bin/diffuse"
+```
+
+See [release verification](docs/development.md#releasing) for exact cosign commands.
+Keep the archive's `LICENSE`, `NOTICE` and `TRADEMARKS.md` when redistributing it.
+With the Go version in `go.mod`, the proposed alternative is:
+
+```sh
+mkdir -p "$HOME/.local/bin"
+GOBIN="$HOME/.local/bin" go install github.com/arocomputer/diffuse/src/cli@v0.1.0
+mv "$HOME/.local/bin/cli" "$HOME/.local/bin/diffuse"
+```
+
+Both methods need `$HOME/.local/bin` on `PATH`. Go names the command `cli` because
+that is the source directory; rename it as shown. Go installs and package-manager
+installs use manual updates; a writable archive installation can update itself.
 
 ## What it guarantees
 

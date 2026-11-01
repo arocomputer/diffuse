@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 
-	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
 )
 
@@ -33,11 +32,11 @@ type Verification struct {
 // measured (run with -verify and compare) before it earns a place in `diffuse review`.
 func verify(ctx context.Context, p *engine.Prepared, client engine.Investigator, result engine.ReviewResult) (engine.ReviewResult, *Verification) {
 	report := result.Report
-	if client == nil || (report.Outcome != core.Completed && report.Outcome != core.Partial) || len(report.Findings) == 0 {
+	if client == nil || (report.Outcome != engine.Completed && report.Outcome != engine.Partial) || len(report.Findings) == 0 {
 		return result, nil
 	}
 	summary := &Verification{}
-	var kept []core.Finding
+	var kept []engine.Finding
 	for index, finding := range report.Findings {
 		if index >= maxVerified || ctx.Err() != nil {
 			summary.Unverified++
@@ -69,7 +68,7 @@ func verify(ctx context.Context, p *engine.Prepared, client engine.Investigator,
 	}
 	report.Findings = kept
 	if report.Findings == nil {
-		report.Findings = []core.Finding{}
+		report.Findings = []engine.Finding{}
 	}
 	result.Report = report
 	return result, summary
@@ -77,8 +76,8 @@ func verify(ctx context.Context, p *engine.Prepared, client engine.Investigator,
 
 // agrees reports whether the second review found the defect again. decided is
 // false when the second review cannot support a verdict.
-func agrees(request core.ReviewRequest, second core.ReviewReport, original core.Finding) (confirmed, decided bool) {
-	if second.Outcome != core.Completed || core.ValidateReport(request, second) != nil {
+func agrees(request engine.ReviewRequest, second engine.ReviewReport, original engine.Finding) (confirmed, decided bool) {
+	if second.Outcome != engine.Completed || engine.ValidateReport(request, second) != nil {
 		return false, false
 	}
 	for _, found := range second.Findings {

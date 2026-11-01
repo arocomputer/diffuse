@@ -16,10 +16,11 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 - [ROADMAP.md](ROADMAP.md): what is built, what is next and the decisions already made.
 - [src/README.md](src/README.md): where everything lives and what may import what.
 
-Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep `core`
-independent of I/O and provider types. Capture/Git/filesystem work belongs in
-`workspace`. Introduce packages and interfaces for concrete responsibilities,
-not speculative frameworks. Planned folders are not deployed services.
+Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep the report
+contract in `engine` (`report.go`, `validate.go`) independent of I/O and provider types.
+Capture/Git/filesystem work belongs in the `capture_*.go` files of `engine`. Introduce
+packages and interfaces for concrete responsibilities, not speculative frameworks.
+Planned folders are not deployed services.
 Prefer short, lowercase, single-word filenames when their purpose stays clear;
 use matching `_test.go` names for Go tests. Keep descriptive idiomatic Go
 identifiers rather than shortening multiword names into ambiguous abbreviations.

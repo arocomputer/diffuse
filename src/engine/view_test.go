@@ -1,0 +1,51 @@
+package engine
+
+import (
+	"context"
+	"reflect"
+	"testing"
+)
+
+func TestViewOrdersFindingsAndMeasuresCoverageAgainstTheChange(t *testing.T) {
+	var result ReviewResult
+	result.Report.ReviewedFiles = []string{"a.go", "b.go"}
+	result.Report.Findings = []Finding{{Path: "b.go", Line: 9}, {Path: "a.go", Line: 5, Severity: P2}, {Path: "b.go", Line: 1}, {Path: "c.go", Line: 2, Severity: P0}, {Path: "a.go", Line: 1, Severity: P2}}
+	result.ChangedFiles = []string{"a.go", "b.go", "c.go", ".env"}
+	result.Exclusions = []Exclusion{{Path: ".env", Reason: "environment file"}, {Path: "docs/agents.md", Reason: "agent configuration"}}
+	view := NewView(result)
+	want := []Finding{{Path: "c.go", Line: 2, Severity: P0}, {Path: "a.go", Line: 1, Severity: P2}, {Path: "a.go", Line: 5, Severity: P2}, {Path: "b.go", Line: 1}, {Path: "b.go", Line: 9}}
+	if !reflect.DeepEqual(view.Findings, want) {
+		t.Fatalf("order = %v", view.Findings)
+	}
+	if view.Count(P0) != 1 || view.Count(P1) != 0 || view.Count(P2) != 2 || view.Count("") != 2 {
+		t.Fatal("counts", view)
+	}
+	// Only the withheld changed file counts against coverage; a withheld context file does not.
+	if view.Reviewed != 2 || view.Changed != 4 || len(view.Withheld) != 1 || view.Withheld[0].Path != ".env" {
+		t.Fatalf("coverage = %+v", view)
+	}
+}
+
+func TestViewOfAnOlderRecordWithoutChangedFilesStillLoads(t *testing.T) {
+	var result ReviewResult
+	result.Report.ReviewedFiles = []string{"a.go"}
+	result.Exclusions = []Exclusion{{Path: "x", Reason: "r"}}
+	view := NewView(result)
+	if view.Changed != 0 || view.Reviewed != 1 || len(view.Withheld) != 1 {
+		t.Fatalf("view = %+v", view)
+	}
+}
+
+func TestReviewRecordsTheCapturedChangedFiles(t *testing.T) {
+	directory := preparationFixture(t)
+	reviewer := &stubInvestigator{report: func(request ReviewRequest) ReviewReport {
+		return ReviewReport{Identity: request.Identity, Outcome: Partial, Reason: "withheld", ReviewedFiles: []string{"code.go"}}
+	}}
+	result, err := Review(context.Background(), directory, Preparation{Capture: Options{Base: "HEAD"}}, reviewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.ChangedFiles) != 2 || len(result.Exclusions) != 1 {
+		t.Fatalf("changed %v, exclusions %v", result.ChangedFiles, result.Exclusions)
+	}
+}

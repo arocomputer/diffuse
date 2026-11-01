@@ -6,9 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
-
-	"github.com/arocomputer/diffuse/src/core"
-	"github.com/arocomputer/diffuse/src/workspace"
 )
 
 // preparationFixture creates remote-free dirty input, including a withheld secret.
@@ -47,7 +44,7 @@ func preparationFixture(t *testing.T) string {
 
 func TestPreparationFreezesAdmittedSourceAndValidatesCoverage(t *testing.T) {
 	directory := preparationFixture(t)
-	prepared, err := Prepare(context.Background(), directory, Preparation{Capture: workspace.Options{Base: "HEAD"}})
+	prepared, err := Prepare(context.Background(), directory, Preparation{Capture: Options{Base: "HEAD"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +54,7 @@ func TestPreparationFreezesAdmittedSourceAndValidatesCoverage(t *testing.T) {
 	if string(prepared.snapshot.Files["code.go"].Content) != "admitted\n" {
 		t.Fatal("preparation did not freeze source")
 	}
-	for _, files := range []map[string]workspace.File{prepared.snapshot.Files, prepared.snapshot.BaseFiles} {
+	for _, files := range []map[string]File{prepared.snapshot.Files, prepared.snapshot.BaseFiles} {
 		if _, ok := files[".env"]; ok {
 			t.Fatal("excluded source admitted")
 		}
@@ -70,11 +67,11 @@ func TestPreparationFreezesAdmittedSourceAndValidatesCoverage(t *testing.T) {
 	if prepared.Request().ExcludedFiles[0] != ".env" {
 		t.Fatal("request aliases trusted input")
 	}
-	report := core.ReviewReport{Identity: r.Identity, Outcome: core.Partial, Reason: "Source excluded", ReviewedFiles: []string{"code.go"}}
+	report := ReviewReport{Identity: r.Identity, Outcome: Partial, Reason: "Source excluded", ReviewedFiles: []string{"code.go"}}
 	if err := prepared.Validate(report); err != nil {
 		t.Fatal(err)
 	}
-	report.Outcome = core.Completed
+	report.Outcome = Completed
 	if err := prepared.Validate(report); err == nil {
 		t.Fatal("excluded coverage claimed complete")
 	}

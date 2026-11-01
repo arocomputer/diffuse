@@ -56,8 +56,7 @@ jobs:
       - name: Lint workflows and shell
         run: |
           GOTOOLCHAIN=local go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          actionlint -shellcheck=shellcheck
-          shellcheck x scripts/smoke.sh
+          ./x lint
 
   security:
     runs-on: ubuntu-24.04

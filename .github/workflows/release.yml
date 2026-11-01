@@ -1,17 +1,37 @@
 # Builds release artifacts for a tag and stages a DRAFT release for a maintainer to
 # review and publish by hand. It never publishes. Tags look like v0.1.0; see
-# docs/releasing.md. This workflow has not run yet.
+# docs/development.md#releasing. This workflow has not run yet. The cosign pin
+# below must be filled from independently verified upstream data before first use.
 name: Release
 
 on:
   push:
-    tags: ["v0.*", "v1.*"]
+    tags: ["v0.*"]
 
 permissions: {}
 
 jobs:
+  validate:
+    name: validate release tag
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a canonical v0 tag on main
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -eu
+          printf '%s\n' "$VERSION" | grep -Eq '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+
   build:
     name: build (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: validate
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -44,7 +64,7 @@ jobs:
           name="diffuse_${VERSION}_${GOOS}_${GOARCH}"
           mkdir -p "dist/${name}"
           go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/${name}/diffuse" ./src/cli
-          cp LICENSE NOTICE TRADEMARKS.md README.md "dist/${name}/"
+          cp LICENSE NOTICE TRADEMARKS.md "dist/${name}/"
           tar -C dist -czf "dist/${name}.tar.gz" "${name}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -77,8 +97,37 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           set -eu
-          (cd dist && sha256sum ./*.tar.gz > SHA256SUMS)
           go run ./scripts/sbom "${VERSION}" > dist/diffuse.cdx.json
+          test -s dist/diffuse.cdx.json
+          for platform in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+            test -s "dist/diffuse_${VERSION}_${platform}.tar.gz"
+          done
+          (cd dist && sha256sum \
+            "diffuse_${VERSION}_linux_amd64.tar.gz" \
+            "diffuse_${VERSION}_linux_arm64.tar.gz" \
+            "diffuse_${VERSION}_darwin_amd64.tar.gz" \
+            "diffuse_${VERSION}_darwin_arm64.tar.gz" diffuse.cdx.json > SHA256SUMS)
+      - name: Install pinned cosign (BLOCKED until verified upstream pin is supplied)
+        env:
+          # Intentionally unset: never invent a tool checksum or trust an unchecked download.
+          COSIGN_URL: ""
+          COSIGN_SHA256: ""
+        run: |
+          set -eu
+          test -n "$COSIGN_URL" && test -n "$COSIGN_SHA256" || {
+            echo 'BLOCKED: fill the independently verified cosign linux-amd64 URL and SHA-256 pin.' >&2
+            exit 1
+          }
+          printf '%s\n' "$COSIGN_URL" | grep -Eq '^https://github\.com/sigstore/cosign/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/cosign-linux-amd64$'
+          printf '%s\n' "$COSIGN_SHA256" | grep -Eq '^[a-f0-9]{64}$'
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            "$COSIGN_URL" --output "$RUNNER_TEMP/cosign"
+          echo "${COSIGN_SHA256}  $RUNNER_TEMP/cosign" | sha256sum --check --strict
+          chmod 755 "$RUNNER_TEMP/cosign"
+      - name: Sign the checksum manifest with GitHub OIDC
+        run: |
+          set -eu
+          "$RUNNER_TEMP/cosign" sign-blob --yes --bundle dist/SHA256SUMS.bundle.json dist/SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*.tar.gz
@@ -92,6 +141,6 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           set -eu
-          gh release create "${VERSION}" dist/*.tar.gz dist/SHA256SUMS dist/diffuse.cdx.json \
+          gh release create "${VERSION}" dist/*.tar.gz dist/SHA256SUMS dist/SHA256SUMS.bundle.json dist/diffuse.cdx.json \
             --draft --verify-tag --title "Diffuse ${VERSION}" \
-            --notes "Draft. Verify with: sha256sum --check SHA256SUMS; gh attestation verify FILE --repo ${GITHUB_REPOSITORY}"
+            --notes "Draft. Verify the signed SHA256SUMS bundle using cosign verify-blob and the exact workflow identity, then sha256sum --check --strict SHA256SUMS. See docs/development.md#releasing."

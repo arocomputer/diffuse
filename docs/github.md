@@ -7,20 +7,45 @@ in your CI secrets. A hosted GitHub App with webhooks is a separate, later piece
 
 ## What it posts
 
+- One **summary comment** per pull request, created on the first run and edited in
+  place on every later one, found by a hidden `<!-- diffuse:summary -->` marker on a
+  bot-authored comment. It holds a verdict line with counts by severity (`🔴 1 P0`,
+  `🟠 2 P1`, `🟡 1 P2`, as text, never images) that follows the review's outcome (a
+  partial review starts "Partial review ·" and gives its reason), "What this PR does"
+  when the reviewer wrote a summary, a table of findings (severity, `path:line`, title),
+  a collapsed coverage section naming the withheld files and their reasons, and a footer
+  `Reviews N · last reviewed <short sha>`. Nothing it writes names the product: the bot
+  is already called diffuse.
 - One pull request **review** (event `COMMENT`, never an approval or a change request)
-  with an inline comment per finding on the added line it concerns. If GitHub rejects
-  the inline lines (for example a line outside the pull request diff), the findings are
-  moved into the review body so none are lost.
-- One **check run** named "Diffuse": `success` for a completed review with no findings,
-  `neutral` for findings or a partial review, `failure` when the review could not
-  complete, `cancelled` when cancelled. Findings never fail the check by themselves.
-  A cancelled run posts no review.
-- Posting is idempotent: the review carries a hidden marker with the review ID, so
-  re-running the job on the same commit and reviewer posts nothing new.
+  with an inline comment per *new* finding on the added line it concerns. A comment
+  starts `🔴 **P0** · <title>` (no badge when unrated), then the explanation, then a
+  hidden `<!-- diffuse:finding:<fingerprint> -->` marker. If GitHub rejects the inline
+  lines (for example a line outside the pull request diff), the findings are moved into
+  the review body so none are lost; when that body would pass GitHub's size limit, each
+  explanation is shortened evenly and every marker is kept, so the findings still count
+  as posted next time. No review is posted when nothing is new.
+- One **check run** named `diffuse` with a one-line title such as
+  `3 issues (1 P0) · 35 of 37 files reviewed`, prefixed "Partial review ·" when the
+  review is partial, with the reason in the check's summary: `success` only for a
+  completed review with no findings, `neutral` for findings or a partial review,
+  `failure` when the review could not complete, `cancelled` when cancelled. Findings
+  never fail the check by themselves. A cancelled run posts only the check.
+
+Before posting, Diffuse lists every page of the pull request's existing review comments
+and reviews and skips every finding whose fingerprint marker is already there. Only a
+marker on a comment whose author is a bot counts, so a person cannot suppress a finding
+by pasting one; the same rule finds the summary comment. The fingerprint ignores the
+line number (see [how it works](how-it-works.md#the-report-contract)), so a re-run on
+the same head, or a later run after unrelated edits above the line, does not repeat an
+open finding. A pull request with more than 10,000 comments or reviews of one kind is
+refused rather than deduplicated against part of its history. There is no
+`@diffuse review` command and no thread replies yet.
 
 It refuses to publish unless the reviewed commit is the pull request's current head,
-so check out the head commit, not the merge commit. Model-written text has `@` mentions,
-remote images and HTML comments neutralized before it is posted.
+both as the job's event or `DIFFUSE_GITHUB_SHA` names it and as GitHub reports it at
+publish time, so a push during the review posts nothing; check out the head commit, not
+the merge commit. Model-written text has `@` mentions, remote images and HTML comments
+neutralized before it is posted, and every body is bounded below GitHub's size limit.
 
 ## Workflow
 
@@ -48,7 +73,7 @@ jobs:
         run: go install github.com/arocomputer/diffuse/src/cli@COMMIT && mv "$(go env GOPATH)/bin/cli" /usr/local/bin/diffuse
       - name: Configure
         run: >-
-          diffuse setup --reviewer api --endpoint "$MODEL_ENDPOINT" --model "$MODEL"
+          diffuse setup --reviewer diffuse --provider custom --endpoint "$MODEL_ENDPOINT" --model "$MODEL"
         env:
           MODEL_ENDPOINT: ${{ vars.DIFFUSE_ENDPOINT }}
           MODEL: ${{ vars.DIFFUSE_MODEL }}
@@ -65,8 +90,8 @@ tagged release yet, so the install line builds from source: replace `COMMIT` wit
 commit SHA you have reviewed. The workflow is an untested template (this repository's tests use a fake GitHub API, not a real runner), and a private repository needs
 `GOPRIVATE` and credentials for `go install`.
 
-Use an API reviewer in CI (`diffuse setup --reviewer anthropic|openai|api ...` with the key
-in a secret). Claude Code and Codex sign in interactively, so they are for developer
+Use the `diffuse` reviewer in CI (`diffuse setup --reviewer diffuse --provider
+anthropic|openai|custom ...` with the key in a secret). Claude Code and Codex sign in interactively, so they are for developer
 machines; a CI job cannot complete that step. Use a runner you trust with the repository,
 because the reviewed code is untrusted input to the model.
 
@@ -80,6 +105,7 @@ reviews and, optionally, checks. Without checks permission the review still post
 ## Limits
 
 Fork pull requests get a read-only `GITHUB_TOKEN` and no secrets, so publication fails
-or the model key is missing there; this is GitHub's design. Findings are not tracked
-across pushes: each new head gets a fresh review. Comments appear once per head even if
-a defect persists.
+or the model key is missing there; this is GitHub's design. Each push gets a fresh
+review; a finding that persists is not posted again because its fingerprint is already
+on the pull request, and one that was fixed is not resolved or deleted. The summary
+comment always describes the latest run.

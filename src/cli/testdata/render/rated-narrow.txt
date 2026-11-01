@@ -1,0 +1,42 @@
+main…HEAD · 5 files · codex
+
+Partial review · 3 issues in 3 of 5 files   2 files withheld
+  AGENTS.md and docs/agents.md were
+  excluded and were not reviewed.
+
+  Adds local review history under
+  ~/.diffuse/reviews and a `review show`
+  command that reopens a saved review.
+  Records are trimmed to the newest 50
+  per repository.
+
+[P0] src/records/records.go:237
+  Trimming can delete a review that is still running
+  If 50 newer reviews finish while an
+  older one is still running, trim
+  removes its record, so its Finish
+  fails and the result is lost.
+
+  237 │ os.Remove(s.path(record.ID))
+
+[P1] src/cli/update.go:23
+  Update ignores a download that returns HTTP 500
+  The status code is never checked, so a
+  failed download is unpacked as if it
+  were the archive.
+
+  A transient outage then leaves a
+  half-installed agent that `doctor`
+  reports as healthy.
+
+  23 │ response, err := http.Get(url)
+
+[P2] src/cli/record.go:61
+  History failure message names the wrong command
+  The message says `diffuse review` for
+  every caller, including `review show`.
+
+  61 │ fmt.Fprintln(stderr, "diffuse review: history unavailable, result will not be saved:", err)
+
+withheld  AGENTS.md, docs/agents.md (agent configuration)
+1m 02s · 48210 input tokens, 1907 completion tokens

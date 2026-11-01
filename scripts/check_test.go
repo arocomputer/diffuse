@@ -94,3 +94,32 @@ func TestTheRealLayeringMatchesTheREADME(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReviewersMayShareFilesButNotEachOthersIdentifiers(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"sandbox.go":       "package agents\n\nfunc shared() {}\n",
+		"diffuse_chat.go":  "package agents\n\nconst reminder = 1\n\nfunc loop() { shared(); helper() }\n\nfunc helper() {}\n",
+		"vendor.go":        "package agents\n\nfunc run() { shared(); var reminder int; _ = reminder }\n",
+		"claude_prompt.go": "package agents\n\nfunc prompt() int { helper(); return reminder }\n",
+		"select.go":        "package agents\n\nfunc Open() { loop(); run(); prompt() }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	problems, err := reviewerProblems(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"claude_prompt.go uses helper, which belongs to the diffuse reviewer", "claude_prompt.go uses reminder, which belongs to the diffuse reviewer"}
+	if strings.Join(problems, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("problems = %q, want %q", problems, want)
+	}
+}
+
+func TestTheRealReviewersAreIndependent(t *testing.T) {
+	if err := checkReviewers(".."); err != nil {
+		t.Fatal(err)
+	}
+}

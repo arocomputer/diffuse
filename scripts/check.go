@@ -1,10 +1,14 @@
 // Command check checks local documentation links, shared toolchain pins, dependency
-// licenses and the package layering described in src/README.md.
+// licenses, the package layering described in src/README.md and that the reviewers in
+// src/agents do not reference one another.
 // It uses only the standard library and never fetches documentation URLs.
 package main
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"net/url"
 	"os"
@@ -226,9 +230,109 @@ func checkLayers(root string) error {
 	return nil
 }
 
+// reviewers are the file-name prefixes of the reviewers in src/agents: the diffuse
+// reviewer, the Claude Code and Codex adapters (one implementation, vendor_*.go) and the
+// names reserved for separate claude_*.go and codex_*.go adapters.
+var reviewers = []string{"diffuse", "vendor", "claude", "codex"}
+
+// reviewerOf names the reviewer a file of src/agents belongs to, or "" for a shared file
+// (sandbox, managed, tools, select) that any reviewer may use.
+func reviewerOf(name string) string {
+	for _, r := range reviewers {
+		if name == r+".go" || name == r+"_test.go" || strings.HasPrefix(name, r+"_") {
+			return r
+		}
+	}
+	return ""
+}
+
+// reviewerProblems parses the Go files of dir and reports every unexported top-level
+// identifier that one reviewer's files declare and another reviewer's files use. An
+// identifier a file does not declare itself is looked up by name, so a shared file may
+// declare it for everyone, but a reviewer may not reach into a peer.
+func reviewerProblems(dir string) ([]string, error) {
+	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return nil, err
+	}
+	fset := token.NewFileSet()
+	files := map[string]*ast.File{}
+	declared := map[string]map[string]bool{} // reviewer -> unexported top-level names
+	for _, name := range names {
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			return nil, err
+		}
+		files[name] = file
+		reviewer := reviewerOf(filepath.Base(name))
+		if reviewer == "" {
+			continue
+		}
+		if declared[reviewer] == nil {
+			declared[reviewer] = map[string]bool{}
+		}
+		for _, decl := range file.Decls {
+			switch decl := decl.(type) {
+			case *ast.FuncDecl:
+				if decl.Recv == nil && !decl.Name.IsExported() {
+					declared[reviewer][decl.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, spec := range decl.Specs {
+					switch spec := spec.(type) {
+					case *ast.TypeSpec:
+						if !spec.Name.IsExported() {
+							declared[reviewer][spec.Name.Name] = true
+						}
+					case *ast.ValueSpec:
+						for _, id := range spec.Names {
+							if !id.IsExported() {
+								declared[reviewer][id.Name] = true
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	var problems []string
+	for name, file := range files {
+		reviewer := reviewerOf(filepath.Base(name))
+		if reviewer == "" {
+			continue
+		}
+		seen := map[string]bool{}
+		// Unresolved identifiers are those not declared in this file: package-level
+		// names from other files, imports and the universe. Local names resolve.
+		for _, id := range file.Unresolved {
+			for other, names := range declared {
+				if other != reviewer && names[id.Name] && !declared[reviewer][id.Name] && !seen[id.Name] {
+					seen[id.Name] = true
+					problems = append(problems, fmt.Sprintf("%s uses %s, which belongs to the %s reviewer", filepath.Base(name), id.Name, other))
+				}
+			}
+		}
+	}
+	sort.Strings(problems)
+	return problems, nil
+}
+
+// checkReviewers keeps the reviewers in src/agents peers: none may use another's
+// unexported identifiers, so a new reviewer is added beside the others, not inside one.
+func checkReviewers(root string) error {
+	problems, err := reviewerProblems(filepath.Join(root, "src", "agents"))
+	if err != nil {
+		return err
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("reviewers in src/agents reference each other:\n  %s", strings.Join(problems, "\n  "))
+	}
+	return nil
+}
+
 // main runs the check from the repository root supplied by ./x.
 func main() {
-	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkLayers} {
+	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkLayers, checkReviewers} {
 		if err := check("."); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

@@ -1,0 +1,5 @@
+--working · 2 files · gpt-5
+
+No issues found in 2 of 2 files. This is not proof the change is correct.
+
+34s · saved as 0123456789abcdef · diffuse review show 0123456789abcdef

@@ -8,9 +8,11 @@ never part of `./x check`, which makes no provider calls.
 
 ## Cases
 
-The shared corpus is [`evals/`](../evals/README.md): six small synthetic cases (four
-defects, two clean changes). Pass another directory to use private cases; keep private
-source and answers out of the repository.
+The shared corpus is [`evals/`](../evals/README.md): 33 small synthetic cases in Go and
+Python. 23 hold one known defect: 17 bugs in added code, four deleted safeguards and two
+bugs beside text telling the reviewer to report nothing. 10 expect no findings: seven
+correct changes and three pieces of correct code that look suspicious. Pass another
+directory to use private cases; keep private source and answers out of the repository.
 
 ```text
 evals/
@@ -35,8 +37,11 @@ defects as head-side file and line; a finding within `tolerance` lines (default 
 an unclaimed one in the same file is a match. A case with `"expected": []` is a clean
 change where any finding is noise: include realistic clean changes, or a reviewer that
 flags everything scores perfect recall. A defect must be an **added** line, because
-findings can only anchor to added lines; a change that merely deletes a safeguard
-cannot be labelled. A test checks every shipped label points at a real added line.
+findings can only anchor to added lines: when a change deletes a safeguard, label the
+nearest line the same change added, where a reviewer must report it. A change that only
+deletes lines cannot be labelled. A test checks every shipped label points at a real
+added line. Go cases are packages of the Diffuse module, so `./x check` also builds, vets
+and tests them.
 
 ## Running
 
@@ -62,5 +67,5 @@ self-consistency filter, not proof of correctness: a real defect one run misses 
 dropped. It lives here, not in `diffuse review`, until these numbers show it helps; run
 with and without it on the same cases and compare precision and recall.
 
-Six cases are a smoke test of the harness, not a benchmark. No results are committed
-because none exist yet against a live model.
+A few dozen synthetic cases are a first baseline, not a benchmark. No results are
+committed because none exist yet against a live model.
