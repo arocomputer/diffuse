@@ -21,6 +21,7 @@ may appear before or after its flags.
 | `review status [ID \| --commit SHA]` | One-line state; the exit code reports it |
 | `review list [--limit N]` | Newest saved reviews for this repository |
 | `review prune [--keep N]` | Delete all but the newest N saved reviews |
+| `review --publish` | Post the review and a check run to the CI job's pull request ([github](github.md)) |
 | `review --rerun` | Ignore a saved result for identical input |
 | `review --verify` | Re-check each finding with a second independent run ([evals](evals.md#agreement-check)) |
 | `eval [DIR] [--profile NAME] [--repeat N] [--verify] [--format text\|json]` | Score a profile against labelled cases; sends case source to the provider ([evals](evals.md)) |

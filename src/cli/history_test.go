@@ -253,3 +253,62 @@ func TestVerifyFlagDropsAFindingTheSecondRunDoesNotReproduce(t *testing.T) {
 		t.Fatalf("an unverified review must not reuse a verified record: calls %d, code %d, %s", calls.Load(), code, diagnostic)
 	}
 }
+
+func TestReviewPublishPostsOnceToThePullRequest(t *testing.T) {
+	isolatedHome(t)
+	var calls atomic.Int32
+	model := provider(t, &calls, core.Finding{Path: "code.go", Line: 1, Title: "Defect", Body: "Why", Evidence: "after"})
+	directory := fixture(t)
+	t.Chdir(directory)
+	head, err := exec.Command("git", "-C", directory, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var posted []string
+	var bodies []string
+	githubAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			list := make([]map[string]string, 0)
+			for _, body := range bodies {
+				list = append(list, map[string]string{"body": body})
+			}
+			json.NewEncoder(w).Encode(list)
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		var body struct {
+			Body string `json:"body"`
+		}
+		json.Unmarshal(data, &body)
+		posted = append(posted, r.URL.Path)
+		if strings.HasSuffix(r.URL.Path, "/reviews") {
+			bodies = append(bodies, body.Body)
+		}
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte("{}"))
+	}))
+	t.Cleanup(githubAPI.Close)
+	if code, _, diagnostic := invoke(t, "init", "--endpoint", model.URL+"/v1/chat/completions", "--model", "fake"); code != 0 {
+		t.Fatalf("init: %d %s", code, diagnostic)
+	}
+	review := []string{"review", "--working", "--base", "HEAD", "--publish"}
+	for _, key := range []string{"GITHUB_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_PATH", "GITHUB_API_URL", "DIFFUSE_GITHUB_PR", "DIFFUSE_GITHUB_SHA"} {
+		t.Setenv(key, "")
+	}
+	if code, _, diagnostic := invoke(t, review...); code != 2 || calls.Load() != 0 || !strings.Contains(diagnostic, "--publish:") {
+		t.Fatalf("a missing pull request context must fail before any model request: %d %d %s", code, calls.Load(), diagnostic)
+	}
+	for key, value := range map[string]string{"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": "o/r", "DIFFUSE_GITHUB_PR": "9", "DIFFUSE_GITHUB_SHA": strings.TrimSpace(string(head)), "GITHUB_API_URL": githubAPI.URL} {
+		t.Setenv(key, value)
+	}
+	if code, _, diagnostic := invoke(t, review...); code != 1 || !strings.Contains(diagnostic, "Published to o/r#9: 1 inline") || strings.Join(posted, ",") != "/repos/o/r/pulls/9/reviews,/repos/o/r/check-runs" {
+		t.Fatalf("first publish: %d %v %s", code, posted, diagnostic)
+	}
+	if code, _, diagnostic := invoke(t, review...); code != 1 || !strings.Contains(diagnostic, "already posted") || len(posted) != 2 || calls.Load() != 1 {
+		t.Fatalf("second run must reuse the result and post nothing: %d %v calls %d %s", code, posted, calls.Load(), diagnostic)
+	}
+	t.Setenv("DIFFUSE_GITHUB_SHA", strings.Repeat("a", 40))
+	if code, _, diagnostic := invoke(t, append(review, "--rerun")...); code != 3 || !strings.Contains(diagnostic, "not the pull request head") {
+		t.Fatalf("a stale head must not publish: %d %s", code, diagnostic)
+	}
+}

@@ -323,6 +323,10 @@ or it is not kept.
 
 ### Phase 4: GitHub pull-request review
 
+**Implemented first, without a server:** `diffuse review --publish` in a CI job posts a
+review and a check run using the job's token ([github](github.md)). The server,
+webhook and App work below is what remains.
+
 This is where the server and PostgreSQL arrive. It reuses the same engine,
 adapters and report validator as the CLI.
 
