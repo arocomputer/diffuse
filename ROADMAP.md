@@ -30,18 +30,11 @@ the real bugs in it.
   afterward, so the saved review always keeps every finding. Findings carry a priority
   badge: **P0** critical, must fix; **P1** high, should fix; **P2** medium, consider
   fixing.
-- **Where things live.** Two Cloudflare Workers, in the `Aro Computer Company` account:
-  - `aro` (repository `arocomputer/site`) serves `aro.computer` and its subdomains. The
-    product page is `https://aro.computer/diffuse`, and the site's own API is
-    `https://aro.computer/api`. It deploys only through that repository's GitHub Actions
-    after a merged pull request. It must keep its name and keep serving
-    `/api/unsubscribe`.
-  - `api` (private repository `arocomputer/api`) serves `https://api.aro.computer`: the
-    API identity, the Diffuse hub under `/diffuse`, and `/unsubscribe`, which it forwards
-    to `aro` through a service binding so links in emails already sent keep working. It is
-    deployed by hand with `wrangler deploy` until the owner stores a Cloudflare API token
-    as a repository secret. Only this Worker declares `api.aro.computer`; if `aro` ever
-    declared it, a deploy would take the hostname back.
+- **Where things live.** One Cloudflare Worker, `aro` (repository `arocomputer/site`), in the
+  `Aro Computer Company` account. It serves `aro.computer` and its subdomains: the product
+  page is `https://aro.computer/diffuse`, and Aro's API, including the Diffuse hub under
+  `/diffuse`, is `https://api.aro.computer`. It deploys only through that repository's
+  GitHub Actions after a merged pull request, and keeps its name.
   - The hub console, where installations, repositories and later organization and user
     settings are managed, will be `https://diffuse.aro.computer`. Until it exists that
     host keeps redirecting to the product page.
@@ -134,7 +127,7 @@ instructions beat the previous ones on it.
 - Register the App with minimal permissions (pull requests write, checks write,
   contents read) and events (`pull_request`, `pull_request_review_comment`,
   `issue_comment`, `installation`, `installation_repositories`).
-- The hub routes under `https://api.aro.computer/diffuse` are live in the `api` Worker:
+- The hub routes under `https://api.aro.computer/diffuse` are live in the `aro` Worker:
   `GET /health`; `POST /github/webhook`, which checks the signature on the raw body and
   answers 503 until `DIFFUSE_WEBHOOK_SECRET` is set; and `GET /github/setup` and
   `GET /github/callback`, which redirect to `diffuse.aro.computer` and drop their query.
@@ -185,5 +178,3 @@ update itself. Nothing has been released yet.
   `https://api.aro.computer/diffuse/github/webhook`, setup
   `https://api.aro.computer/diffuse/github/setup`, callback
   `https://api.aro.computer/diffuse/github/callback`.
-- **Automatic deploys of the `api` Worker:** they need a Cloudflare API token stored as a
-  secret of `arocomputer/api`, which only the owner can create.
