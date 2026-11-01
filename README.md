@@ -53,11 +53,9 @@ Diffuse is pinned to. For a model API, export `ANTHROPIC_API_KEY` or `OPENAI_API
 | [Development](docs/development.md) | Build, test, CI, release process |
 | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Workflow and reporting |
 
-## Not built yet
+## What is next
 
-A local web UI and an MCP server are the next interfaces. Also missing: an outbound
-network allowlist for agents, macOS and Windows sandboxing, safe `--resume`,
-repository-level review guidance, a hosted or webhook-driven mode, and a first release.
+The plan, in order and with what is built and what is not, is in [ROADMAP](ROADMAP.md).
 
 ## License
 
