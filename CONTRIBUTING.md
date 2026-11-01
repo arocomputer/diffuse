@@ -27,8 +27,7 @@ git switch -c feat/short-description
 
 Private repository access is required while the repository is private. Install
 the Go patch release in `go.mod` (also `.go-version`), Git, and a C compiler.
-Linux amd64/arm64 are the CI reference platforms. Docker is optional for native
-development but required for container checks. No provider account, database,
+CI runs on Linux amd64, Linux arm64 and macOS (Apple silicon). No provider account,
 `.env`, or paid subscription is needed to build and run the offline suite.
 See [development](docs/development.md) for commands and audit-tool setup.
 
@@ -57,9 +56,8 @@ See [development](docs/development.md) for commands and audit-tool setup.
 ```sh
 ./x check
 ./x build
-./x smoke       # built CLI, disposable local Git input; no Docker/model
+./x smoke       # built CLI, disposable local Git input; no model
 ./x audit       # additional installed tools; uses advisory network access
-./x container   # packaging/process/filesystem/native-dependency changes
 ```
 
 `./x fmt` writes Go formatting; `./x fmt --check` is read-only. `./x check` does
@@ -70,7 +68,7 @@ for what the checks do and do not prove.
 Open a focused PR targeting **`v2`**. Use a conventional
 title such as `fix: reject ambiguous capture inputs`. State the problem, solution,
 validation, and known limitations. Link the issue when there is one. Explain
-checks you could not run; a green unit suite is not a container pass.
+checks you could not run; a green unit suite is not a real review.
 
 Branch protection requires PRs and the `v2-ci` gate, up-to-date branches, resolved
 conversations, and linear history. Do not use admin bypasses, force pushes, or

@@ -40,10 +40,8 @@ Do not infer a response-time SLA from these reporting instructions.
   Outbound network is unrestricted, and macOS and Windows have no sandbox.
 - Posted GitHub text has mentions, images and HTML comments neutralized, and
   publication refuses a review of any commit other than the pull request head.
-- The image is non-root. Its runtime test uses read-only root, no network,
-  dropped capabilities, no-new-privileges and disposable writable tmpfs.
 
-These statements concern capture/packaging, not a proven agent sandbox. See
+These statements describe what the code does and tests, not a proven agent sandbox. See
 [how it works](docs/how-it-works.md) for the capture limits and validation contract.
 
 ## Current limitations and data handling
@@ -82,7 +80,7 @@ untrusted. Do not execute repository-supplied code simply to inspect it.
   allowlists and container YAML alone are not proof of containment.
 - Keep SCM/database/operator authority out of agent execution. Give provider
   credentials only to the execution boundary that needs them. No Docker socket,
-  key in process arguments, credential-bearing image layer or secret in logs.
+  key in process arguments or secret in logs.
 - Bound and validate remote decoding/artifacts, archive member types, paths,
   expansion sizes and identity before materializing source.
 - Authenticate events/users, authorize repository access, deduplicate deliveries,

@@ -55,18 +55,15 @@ for the current capture/race tests. `./x help` lists commands.
 ```sh
 ./x check           # docs/pins, formatting, module consistency, vet, race tests
 ./x build           # bin/diffuse
-./x smoke           # built CLI against disposable local Git input; no Docker
+./x smoke           # built CLI against disposable local Git input
 ./x docs            # local Markdown file links and toolchain pin consistency
 ./x audit           # installed audit tools; advisory lookup uses the network
-./x container       # native image build and constrained capture test; Docker
 ```
 
 `./x fmt` writes Go formatting; `./x fmt --check` does not. Do not reformat
-unrelated code. Run check/build/smoke after code changes, docs after documentation
-changes, and container for packaging, dependencies, process or filesystem work.
+unrelated code. Run check and smoke after code changes and docs after documentation changes.
 Report missing infrastructure; never claim an unexecuted or skipped check passed.
-See [development](docs/development.md) for the difference between unit, container and
-model-quality validation.
+See [development](docs/development.md) for what the checks do and do not prove.
 
 ## Security and test boundaries
 
@@ -86,7 +83,7 @@ model-quality validation.
 
 ## Infrastructure changes
 
-Keep workflow actions and container bases pinned. Local checks and CI must use
+Keep workflow actions pinned by commit SHA. Local checks and CI must use
 the same `./x` commands. Preserve the `v2-ci` aggregate check and fail closed when
 required jobs fail, cancel or skip. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.

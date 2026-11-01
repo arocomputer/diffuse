@@ -1,4 +1,4 @@
-# Scan all source and v2 history; no path exemptions or inherited fake-key rules.
+# Scan all source and reachable history; no path exemptions or inherited fake-key rules.
 [extend]
 useDefault = true
 

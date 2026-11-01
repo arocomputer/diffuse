@@ -15,7 +15,6 @@ import (
 
 var markdownLink = regexp.MustCompile(`!?\[[^\]]*\]\(([^\s)]+)\)`)
 var goDirective = regexp.MustCompile(`(?m)^go ([0-9]+\.[0-9]+\.[0-9]+)$`)
-var goBuilder = regexp.MustCompile(`(?m)^FROM golang:([0-9]+\.[0-9]+\.[0-9]+)-[^@ ]+@sha256:[a-f0-9]{64} AS build$`)
 
 // checkLinks validates file destinations of inline Markdown links, not anchors,
 // reference-style links, external URLs or proposed command examples.
@@ -59,8 +58,8 @@ func checkLinks(root string) error {
 	})
 }
 
-// checkPins keeps the developer version file and native image builder on the
-// exact patch release declared in go.mod, avoiding separate CI/local toolchains.
+// checkPins keeps the developer version file on the exact patch release declared in
+// go.mod, so ./x, CI and the release workflow all use one toolchain.
 func checkPins(root string) error {
 	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
@@ -74,13 +73,8 @@ func checkPins(root string) error {
 	if err != nil {
 		return err
 	}
-	docker, err := os.ReadFile(filepath.Join(root, "Dockerfile"))
-	if err != nil {
-		return err
-	}
-	image := goBuilder.FindSubmatch(docker)
-	if strings.TrimSpace(string(local)) != string(version[1]) || image == nil || string(image[1]) != string(version[1]) {
-		return fmt.Errorf("go.mod, .go-version and the digest-pinned Go builder must agree")
+	if strings.TrimSpace(string(local)) != string(version[1]) {
+		return fmt.Errorf("go.mod and .go-version must name the same Go release")
 	}
 	return nil
 }

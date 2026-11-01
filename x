@@ -1,13 +1,40 @@
 #!/bin/sh
-# Keep local development and CI on the same read-only checks and build commands.
+# Diffuse's one front door for development: the same commands run locally and in CI.
 set -eu
 cd "$(dirname "$0")"
 export GOTOOLCHAIN=local
 export GOFLAGS=-mod=readonly
 
 usage() {
-    echo 'usage: ./x [check|docs|lint|test|fmt [--check]|build|smoke|evals|audit|container|help]' >&2
-    echo 'test forwards arguments to go test, evals to the evaluation tool; other commands reject extra arguments.' >&2
+    cat <<'USAGE'
+Usage: ./x <command>
+
+  check            everything CI runs on each platform: format, docs and licenses,
+                   module tidiness, vet, and the race-enabled tests
+  test [args]      race-enabled tests; args go to `go test` and default to ./...
+                   e.g. ./x test ./src/cli -run Setup   or   ./x test -run Setup
+  build            build bin/diffuse
+  smoke            build the binary and exercise it on a disposable repository
+  fmt [--check]    format Go code, or only check it
+  lint             format, module tidiness and vet only (fast)
+  docs             Markdown links, the Go version pin and dependency licenses
+  evals [flags]    score a profile against labelled cases; sends their source to the
+                   provider, so it is never part of `check`
+  audit            advisory, secret, workflow and shell scans (needs govulncheck,
+                   gitleaks, actionlint and shellcheck on PATH)
+  help             this message
+USAGE
+}
+
+# Fail early and plainly when the toolchain is wrong. GOTOOLCHAIN=local would
+# otherwise surface a confusing "requires go >= ..." error from deep inside a build.
+need_go() {
+    want=$(tr -d '[:space:]' < .go-version)
+    have=$(go env GOVERSION 2>/dev/null | sed 's/^go//') || have=
+    if [ "$have" != "$want" ]; then
+        echo "Go $want is required (found ${have:-none}). Install it from https://go.dev/dl/" >&2
+        exit 1
+    fi
 }
 
 check_format() {
@@ -21,14 +48,19 @@ check_format() {
 command=${1:-check}
 if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
+    help|-h|--help) usage; exit 0 ;;
     test|evals) ;;
     fmt)
         if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --check ]; }; then
-            usage; exit 2
+            usage >&2; exit 2
         fi
         ;;
-    *) [ "$#" -eq 0 ] || { usage; exit 2; } ;;
+    check|lint|docs|build|smoke|audit)
+        [ "$#" -eq 0 ] || { usage >&2; exit 2; }
+        ;;
+    *) usage >&2; exit 2 ;;
 esac
+[ "$command" = audit ] || need_go
 
 case "$command" in
     check)
@@ -45,6 +77,21 @@ case "$command" in
         go vet ./...
         ;;
     docs) go run ./scripts ;;
+    test)
+        case "${1:-}" in "" | -*) set -- ./... "$@" ;; esac
+        go test -race -count=1 "$@"
+        ;;
+    fmt)
+        if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts; fi
+        ;;
+    build) go build -trimpath -o bin/diffuse ./src/cli ;;
+    smoke)
+        go build -trimpath -o bin/diffuse ./src/cli
+        env -i PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
+            GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+            /bin/sh scripts/smoke.sh "$PWD/bin/diffuse"
+        ;;
+    evals) go run ./scripts/evals "$@" ;;
     audit)
         for tool in govulncheck actionlint shellcheck gitleaks; do
             command -v "$tool" >/dev/null 2>&1 || {
@@ -58,33 +105,4 @@ case "$command" in
         gitleaks dir . --config .gitleaks.toml --redact --no-banner
         gitleaks git . --log-opts=HEAD --config .gitleaks.toml --redact --no-banner
         ;;
-    test) go test -race -count=1 ./... "$@" ;;
-    fmt)
-        if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts; fi
-        ;;
-    build) go build -trimpath -o bin/diffuse ./src/cli ;;
-    evals) go run ./scripts/evals "$@" ;;
-    smoke)
-        go build -trimpath -o bin/diffuse ./src/cli
-        env -i PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
-            GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
-            /bin/sh scripts/smoke.sh "$PWD/bin/diffuse"
-        ;;
-    container)
-        command -v docker >/dev/null 2>&1 || {
-            echo 'Docker is required for the container check.' >&2; exit 1
-        }
-        docker build --tag diffuse:v2-dev .
-        docker run --rm --read-only --network none --cap-drop ALL \
-            --security-opt no-new-privileges:true \
-            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m diffuse:v2-dev version
-        docker run --rm --interactive --read-only --network none --cap-drop ALL \
-            --security-opt no-new-privileges:true \
-            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001 \
-            --env GIT_CONFIG_NOSYSTEM=1 --env GIT_CONFIG_GLOBAL=/dev/null \
-            --env GIT_TERMINAL_PROMPT=0 \
-            --entrypoint /bin/sh diffuse:v2-dev -s -- /usr/local/bin/diffuse container < scripts/smoke.sh
-        ;;
-    help|-h|--help) usage ;;
-    *) usage; exit 2 ;;
 esac
