@@ -80,7 +80,11 @@ See [development](docs/development.md) for what the checks do and do not prove.
   Keep these limitations visible; use shared disclosure preparation before agents.
 - Keep provider credentials away from the control plane and SCM/database/operator
   credentials away from agent sessions. Never mount a Docker socket for an agent.
-- No entitlement gateway, mandatory relay, phone-home or silent provider fallback.
+- The CLI never phones home and never falls back silently to another provider; review
+  works with no Diffuse service at all. The one hosted component is the Diffuse GitHub
+  App at `api.aro.computer/diffuse` (webhooks, setup and token exchange), kept minimal.
+  It must never receive source code, findings, model keys, agent sign-ins or SCM tokens
+  other than the short-lived, repository-scoped installation token it mints.
 
 ## Infrastructure changes
 
