@@ -140,12 +140,13 @@ func Supported(name string) bool {
 
 // Install downloads the pinned build for this machine, verifies its SHA-256 and
 // places it at Executable(name), replacing any older copy. Sign-in state in the agent's
-// directory is left alone, so an update does not log you out.
-func Install(ctx context.Context, name string, progress io.Writer) error {
-	return install(ctx, name, specs[name], runtime.GOOS+"/"+runtime.GOARCH, progress)
+// directory is left alone, so an update does not log you out. onProgress, which may be
+// nil, receives bytes downloaded so far and the expected total.
+func Install(ctx context.Context, name string, onProgress func(done, total int64)) error {
+	return install(ctx, name, specs[name], runtime.GOOS+"/"+runtime.GOARCH, onProgress)
 }
 
-func install(ctx context.Context, name string, s spec, platform string, progress io.Writer) error {
+func install(ctx context.Context, name string, s spec, platform string, onProgress func(done, total int64)) error {
 	build, ok := s.Artifacts[platform]
 	if !ok {
 		return fmt.Errorf("there is no managed %s build for %s; install it yourself and set `executable` in the config", s.Label, platform)
@@ -157,8 +158,7 @@ func install(ctx context.Context, name string, s spec, platform string, progress
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o700); err != nil {
 		return err
 	}
-	fmt.Fprintf(progress, "Downloading %s %s...\n", s.Label, s.Version)
-	downloaded, err := download(ctx, build, dir)
+	downloaded, err := download(ctx, build, dir, onProgress)
 	if err != nil {
 		return err
 	}
@@ -182,14 +182,13 @@ func install(ctx context.Context, name string, s spec, platform string, progress
 	if err := os.WriteFile(filepath.Join(dir, versionMarker), []byte(s.Version+"\n"), 0o600); err != nil {
 		return err
 	}
-	fmt.Fprintf(progress, "Installed %s %s (checksum verified).\n", s.Label, s.Version)
 	return nil
 }
 
 // download fetches the artifact into dir and returns the temporary file, only after its
 // SHA-256 equals the pinned value. Only HTTPS (or literal loopback HTTP, for tests) is
 // accepted, including across redirects.
-func download(ctx context.Context, build artifact, dir string) (string, error) {
+func download(ctx context.Context, build artifact, dir string, onProgress func(done, total int64)) (string, error) {
 	if err := checkURL(build.URL); err != nil {
 		return "", err
 	}
@@ -216,7 +215,11 @@ func download(ctx context.Context, build artifact, dir string) (string, error) {
 		return "", err
 	}
 	hash := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, maxDownloadBytes+1))
+	counted := &counter{total: response.ContentLength, report: onProgress}
+	_, copyErr := io.Copy(io.MultiWriter(file, hash, counted), io.LimitReader(response.Body, maxDownloadBytes+1))
+	if onProgress != nil && copyErr == nil {
+		onProgress(counted.done, counted.total)
+	}
 	closeErr := file.Close()
 	switch {
 	case copyErr != nil || closeErr != nil:
@@ -227,6 +230,20 @@ func download(ctx context.Context, build artifact, dir string) (string, error) {
 		return "", errors.New("the download does not match the checksum pinned in this Diffuse; refusing to install it")
 	}
 	return file.Name(), nil
+}
+
+// counter reports how many bytes have passed through it.
+type counter struct {
+	done, total int64
+	report      func(done, total int64)
+}
+
+func (c *counter) Write(p []byte) (int, error) {
+	c.done += int64(len(p))
+	if c.report != nil {
+		c.report(c.done, c.total)
+	}
+	return len(p), nil
 }
 
 func checkURL(raw string) error {

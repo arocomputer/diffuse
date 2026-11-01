@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -51,8 +50,8 @@ func register(t *testing.T, name, member string, body []byte, pinned string) spe
 func TestInstallVerifiesTheChecksumAndPlacesAnExecutable(t *testing.T) {
 	binary := []byte("#!/bin/sh\necho hi\n")
 	s := register(t, "fake", "", binary, sum(binary))
-	var progress strings.Builder
-	if err := Install(context.Background(), "fake", &progress); err != nil {
+	var done, total int64
+	if err := Install(context.Background(), "fake", func(d, tot int64) { done, total = d, tot }); err != nil {
 		t.Fatal(err)
 	}
 	exe, _ := Executable("fake")
@@ -61,15 +60,15 @@ func TestInstallVerifiesTheChecksumAndPlacesAnExecutable(t *testing.T) {
 		t.Fatalf("exe %v err %v installed %q", info, err, Installed("fake"))
 	}
 	data, _ := os.ReadFile(exe)
-	if !bytes.Equal(data, binary) || !strings.Contains(progress.String(), "checksum verified") {
-		t.Fatalf("content %q, progress %q", data, progress.String())
+	if !bytes.Equal(data, binary) || done != int64(len(binary)) || total != int64(len(binary)) {
+		t.Fatalf("content %q, progress %d/%d", data, done, total)
 	}
 }
 
 func TestInstallExtractsOnlyTheNamedMemberFromAnArchive(t *testing.T) {
 	archive := tarball(t, map[string]string{"README": "docs", "codex-x": "the binary"})
 	register(t, "fake", "codex-x", archive, sum(archive))
-	if err := Install(context.Background(), "fake", io.Discard); err != nil {
+	if err := Install(context.Background(), "fake", nil); err != nil {
 		t.Fatal(err)
 	}
 	exe, _ := Executable("fake")
@@ -85,14 +84,14 @@ func TestInstallExtractsOnlyTheNamedMemberFromAnArchive(t *testing.T) {
 	}
 	missing := tarball(t, map[string]string{"other": "x"})
 	register(t, "fake2", "wanted", missing, sum(missing))
-	if err := Install(context.Background(), "fake2", io.Discard); err == nil || !strings.Contains(err.Error(), "does not contain") {
+	if err := Install(context.Background(), "fake2", nil); err == nil || !strings.Contains(err.Error(), "does not contain") {
 		t.Fatalf("a missing member must fail: %v", err)
 	}
 }
 
 func TestInstallRefusesABuildThatDoesNotMatchThePinnedChecksum(t *testing.T) {
 	register(t, "fake", "", []byte("tampered"), sum([]byte("expected")))
-	err := Install(context.Background(), "fake", io.Discard)
+	err := Install(context.Background(), "fake", nil)
 	exe, _ := Executable("fake")
 	if err == nil || !strings.Contains(err.Error(), "checksum") || Installed("fake") != "" {
 		t.Fatalf("err %v installed %q", err, Installed("fake"))
@@ -109,7 +108,7 @@ func TestInstallRefusesABuildThatDoesNotMatchThePinnedChecksum(t *testing.T) {
 func TestUpdateReplacesAnOlderCopyAndKeepsTheSignInState(t *testing.T) {
 	v1 := []byte("v1")
 	s := register(t, "fake", "", v1, sum(v1))
-	if err := Install(context.Background(), "fake", io.Discard); err != nil {
+	if err := Install(context.Background(), "fake", nil); err != nil {
 		t.Fatal(err)
 	}
 	dir, _ := Dir("fake")
@@ -125,7 +124,7 @@ func TestUpdateReplacesAnOlderCopyAndKeepsTheSignInState(t *testing.T) {
 	if Current("fake") {
 		t.Fatal("an older copy must not count as current")
 	}
-	if err := Install(context.Background(), "fake", io.Discard); err != nil || !Current("fake") {
+	if err := Install(context.Background(), "fake", nil); err != nil || !Current("fake") {
 		t.Fatalf("update: %v", err)
 	}
 	if kept, _ := os.ReadFile(login); string(kept) != "token" {
@@ -135,7 +134,7 @@ func TestUpdateReplacesAnOlderCopyAndKeepsTheSignInState(t *testing.T) {
 
 func TestUnsupportedPlatformsAndInsecureURLsAreRefused(t *testing.T) {
 	register(t, "fake", "", []byte("x"), sum([]byte("x")))
-	if err := install(context.Background(), "fake", specs["fake"], "plan9/mips", io.Discard); err == nil || !strings.Contains(err.Error(), "no managed") {
+	if err := install(context.Background(), "fake", specs["fake"], "plan9/mips", nil); err == nil || !strings.Contains(err.Error(), "no managed") {
 		t.Fatalf("unsupported platform: %v", err)
 	}
 	for _, bad := range []string{"http://example.com/x", "ftp://example.com/x", "https://user:pass@example.com/x", "https:///x"} {

@@ -80,8 +80,8 @@ func review(args []string, stdout, stderr io.Writer) int {
 	if !*dryRun {
 		var err error
 		if client, _, err = backend.Open(*profileName); errors.Is(err, config.ErrNotConfigured) && interactive() {
-			fmt.Fprintln(stderr, "Nothing is set up yet, so let's do that first.")
-			if code := setupCommand(nil, stdout, stderr); code != 0 {
+			fmt.Fprintln(stderr, "\n  Nothing is set up yet, so let's do that first.")
+			if code := setupCommand(nil, stderr, stderr); code != 0 {
 				return code
 			}
 			client, _, err = backend.Open(*profileName)

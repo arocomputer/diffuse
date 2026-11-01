@@ -313,7 +313,7 @@ func TestDoctorChecksProfilesWithoutCallingAModel(t *testing.T) {
 	}
 	invoke(t, "init", "--kind", "anthropic", "--model", "m")
 	code, out, _ := invoke(t, "doctor")
-	if code != 1 || !strings.Contains(out, "FAIL api key: ANTHROPIC_API_KEY is not set") || !strings.Contains(out, "ok   profile") {
+	if code != 1 || !strings.Contains(out, "FAIL api key  ANTHROPIC_API_KEY is not set") || !strings.Contains(out, "ok profile") {
 		t.Fatalf("missing key: %d %s", code, out)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
@@ -326,7 +326,7 @@ func TestDoctorChecksProfilesWithoutCallingAModel(t *testing.T) {
 		t.Fatalf("with key: %d %s", code, out)
 	}
 	invoke(t, "init", "--kind", "command", "--name", "agent", "--command", `["sh","-c","true"]`, "--sandbox", "none")
-	if code, out, _ = invoke(t, "doctor", "agent"); code != 0 || !strings.Contains(out, "ok   start") {
+	if code, out, _ = invoke(t, "doctor", "agent"); code != 0 || !strings.Contains(out, "ok start") {
 		t.Fatalf("command profile: %d %s", code, out)
 	}
 }
