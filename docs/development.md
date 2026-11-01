@@ -38,19 +38,28 @@ remotes; they read no `.env`, call no provider and fetch nothing.
 
 - `engine/report`, `engine/capture`, `engine`: identity, evidence and coverage; captured
   bytes, dirty edits, committed-context isolation, base discovery, hostile paths, limits,
-  cancellation; both-revision exclusions and overrides.
+  cancellation; the unified diff per changed file and its removal for withheld files;
+  the guidance file read from the base revision within its bounds; both-revision
+  exclusions and overrides.
 - `engine/capture` (`load`): the loader that reads a materialized directory back
   (round trip, symlinks and special files refused).
-- `agents/share` (`tools`): each rule of the review tools (a wrong quote refused with the true line and the
+- `agents/share` (`tools`, `bash`, `instructions`): each rule of the review tools (a wrong quote refused with the true line and the
   retry stored with it, non-commentable and blank lines, duplicates, `completed` refused while a file
   is unread, an empty file read at end-of-file but not a file whose line is too long to
   return, withheld files forcing `partial`, a refusal withdrawing a finish accepted in the
-  same response, an unfinished session partial, the event stream surviving a kill).
+  same response, an unfinished session partial, the event stream surviving a kill);
+  with `bash`, coverage declared by `finish` and `read`/`search` gone; the `bash` tool's
+  output and timeout bounds, and a real-sandbox run (skipped where namespaces are
+  unavailable) reading the copy, refused a sentinel beside the checkout and a write,
+  seeing no operator environment and no host listener, and killed at its limit; the one
+  brief shared by the tool reviewer and the agents, the agents keeping the JSON object.
 - `agents/diffuse`: the `diffuse` reviewer's two provider protocols over fake transports speaking
-  tool calls (a read-report-finish run with measured coverage, refusals as error results,
-  a refused report keeping any finish of its response from ending the run, prose answered
-  by one reminder, credentials, redirects, truncation, budgets, cancellation, fail-closed
-  cases).
+  tool calls (a read-report-finish run with measured coverage, the diff and commentable
+  ranges in the first message with the oversized diff cut by whole files, refusals as
+  error results, a refused report keeping any finish of its response from ending the run,
+  prose answered by one reminder, credentials, redirects, truncation, budgets,
+  cancellation, fail-closed cases; bash offered only with a sandbox, and a real
+  sandboxed run where the host allows it).
 - `agents/share` (`run`, `sandbox`, `login`, `install`): the environment is scrubbed, output is bounded and killed with its process
   group, and a real bubblewrap run hides sentinels in a fake home PATH directory and
   another host directory outside the allowlist while keeping the change copy read-only,
@@ -60,7 +69,9 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   unavailable; the host sentinels need a checkout outside `/tmp`).
 - `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
   `--publish` against a fake GitHub, agent reviewers and the `diffuse` reviewer with hosted
-  and local providers, `doctor`),
+  and local providers, the guidance file reaching the model from the base revision,
+  `doctor`; the stub model reads through `bash` on a host with a sandbox and through
+  `read` elsewhere),
   golden files for the terminal renderer (plain and colored, narrow, a real saved review
   without severity, clean, failed), and release updates against a loopback fake
   (checksums, atomic replacement, read-only checks, manual fallbacks and rejected HTTP

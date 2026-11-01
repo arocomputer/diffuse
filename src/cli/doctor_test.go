@@ -38,7 +38,7 @@ func TestDoctorChecksTheReviewerWithoutCallingAModel(t *testing.T) {
 		OK     bool                    `json:"ok"`
 		Checks []struct{ Name string } `json:"checks"`
 	}
-	if code != 0 || json.Unmarshal([]byte(out), &report) != nil || !report.OK || len(report.Checks) != 3 || strings.Contains(out, "sk-test") {
+	if code != 0 || json.Unmarshal([]byte(out), &report) != nil || !report.OK || len(report.Checks) != 4 || report.Checks[3].Name != "sandboxed bash" || strings.Contains(out, "sk-test") {
 		t.Fatalf("with key: %d %s", code, out)
 	}
 }

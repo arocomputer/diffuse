@@ -22,3 +22,14 @@ func TestAddedLinesPreserveCRLFBytes(t *testing.T) {
 		t.Fatal("line evidence lost CRLF bytes", lines)
 	}
 }
+
+func TestAddedLinesCountContextLinesInHunksWithContext(t *testing.T) {
+	patch := "@@ -1,3 +1,4 @@\n one\n-two\n+2\n+2b\n three\n@@ -10,2 +11,3 @@\n ten\n+eleven\n\\ No newline at end of file\n"
+	lines, err := addedLines("file.txt", []byte(patch))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 3 || lines[0].Line != 2 || lines[0].Text != "2" || lines[1].Line != 3 || lines[2].Line != 12 || lines[2].Text != "eleven" {
+		t.Fatal(lines)
+	}
+}

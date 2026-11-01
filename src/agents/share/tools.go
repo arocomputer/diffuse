@@ -12,6 +12,11 @@
 // never from what the model claims. The tools are transport-agnostic: the diffuse
 // reviewer exposes them as provider function tools, and a stdio MCP adapter can
 // expose the same Definitions and Call without further logic.
+//
+// Where the host can sandbox a process, UseBash replaces read and search with bash
+// (bash.go): one shell command at a time in a materialized copy of the source. The
+// session cannot see what such a command read, so coverage is then declared by
+// finish, as an agent declares it, rather than measured.
 
 package share
 
@@ -75,12 +80,16 @@ type Session struct {
 	deleted  map[string]bool           // changed files absent from head
 	lines    map[string]map[int]string // commentable added lines by path
 
+	shell *Shell // the bash tool's sandbox, nil when read and search are offered
+	dir   string // the materialized copy bash runs in
+
 	calls        int
 	reads        map[string]bool // changed files that count as read
 	findings     []report.Finding
 	fingerprints map[string]int // fingerprint to finding number
 	rejected     string         // the last report attempt, if rejected and unresolved
 	finished     bool
+	assessedAll  bool // the reviewer finished claiming every changed file was assessed
 	outcome      report.Outcome
 	reason       string
 	summary      string
@@ -121,34 +130,44 @@ func NewSession(source *capture.Source, request report.Request, exclusions []cap
 	return s
 }
 
-// Definitions returns the four tools in the order a model should meet them.
-func (s *Session) Definitions() []Definition {
-	return append([]Definition(nil), definitions...)
+// Definitions returns the session's tools in the order a model should meet them:
+// read, search, report and finish, or bash, report and finish after UseBash.
+func (s *Session) Definitions() []Definition { return Tools(s.shell != nil) }
+
+// Tools returns the definitions of one mode: with bash, the shell replaces read and
+// search and finish no longer promises to refuse for unread files; without it, the
+// four tools over the frozen source.
+func Tools(bash bool) []Definition {
+	if bash {
+		return []Definition{bashDefinition, reportDefinition, bashFinishDefinition}
+	}
+	return []Definition{readDefinition, searchDefinition, reportDefinition, finishDefinition}
 }
 
-var definitions = []Definition{
-	{
-		Name:        "read",
-		Description: "Read lines of one captured file. side is base (before the change) or head (after); start is the first line and count how many (at most 200, and at most 64 KiB). Lines come back as number<TAB>text; a final line [truncated: continue at start=N] means more remains. A changed file counts as reviewed once a read from head (from base if the change deleted it) returned a line of it, or end-of-file at start=1 because it is empty; a file whose lines cannot be returned stays unread.",
-		Schema:      json.RawMessage(`{"type":"object","properties":{"side":{"type":"string","enum":["base","head"]},"path":{"type":"string"},"start":{"type":"integer","minimum":1},"count":{"type":"integer","minimum":1,"maximum":200}},"required":["side","path","start","count"],"additionalProperties":false}`),
-		ReadOnly:    true,
-	},
-	{
-		Name:        "search",
-		Description: "Literal, case-sensitive search over every captured text file on one side, for callers, definitions and uses. path_prefix narrows to a directory or file and may be empty. Matches come back as path:line<TAB>text, at most 50 and 64 KiB, with a final [truncated] line when more matched.",
-		Schema:      json.RawMessage(`{"type":"object","properties":{"side":{"type":"string","enum":["base","head"]},"query":{"type":"string"},"path_prefix":{"type":"string"}},"required":["side","query","path_prefix"],"additionalProperties":false}`),
-		ReadOnly:    true,
-	},
-	{
-		Name:        "report",
-		Description: "Record one confirmed finding; call it as soon as reading the code has confirmed a defect, once per defect. path is a changed file and line one of its commentable added lines (listed in the request), which you must have read from head; a blank line is refused, so anchor on the nearest non-blank added line. evidence quotes that line exactly as read shows it. A removed behavior has no added line: anchor it on the nearest added line of the same change and say in body what was removed. severity is P0 (wrong on a normal path, data loss or a security flaw), P1 (wrong on a realistic edge case) or P2 (real but minor or unlikely). title is one line of 1 to 120 characters; body (1 to 4000) names the input or situation that triggers the defect and what goes wrong. A refused call says what is wrong and how to fix it; correct it and call report again.",
-		Schema:      json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"title":{"type":"string"},"body":{"type":"string"},"severity":{"type":"string","enum":["P0","P1","P2"]},"evidence":{"type":"string"}},"required":["path","line","title","body","severity","evidence"],"additionalProperties":false}`),
-	},
-	{
-		Name:        "finish",
-		Description: "End the review once every changed file has been read. outcome is completed when you assessed every changed file, otherwise partial with a non-empty reason; summary is two or three sentences on what the change does (at most 1000 bytes). The call is refused, with the list, while a changed file is unread (read it, or finish partial with a reason) or while your last report was refused and not retried; calling finish again after that refusal abandons the refused report. When files were withheld from the review the outcome is recorded as partial. Calling finish again replaces the earlier outcome.",
-		Schema:      json.RawMessage(`{"type":"object","properties":{"outcome":{"type":"string","enum":["completed","partial"]},"reason":{"type":"string"},"summary":{"type":"string"}},"required":["outcome","reason","summary"],"additionalProperties":false}`),
-	},
+var readDefinition = Definition{
+	Name:        "read",
+	Description: "Read lines of one captured file. side is base (before the change) or head (after); start is the first line and count how many (at most 200, and at most 64 KiB). Lines come back as number<TAB>text; a final line [truncated: continue at start=N] means more remains. A changed file counts as reviewed once a read from head (from base if the change deleted it) returned a line of it, or end-of-file at start=1 because it is empty; a file whose lines cannot be returned stays unread.",
+	Schema:      json.RawMessage(`{"type":"object","properties":{"side":{"type":"string","enum":["base","head"]},"path":{"type":"string"},"start":{"type":"integer","minimum":1},"count":{"type":"integer","minimum":1,"maximum":200}},"required":["side","path","start","count"],"additionalProperties":false}`),
+	ReadOnly:    true,
+}
+
+var searchDefinition = Definition{
+	Name:        "search",
+	Description: "Literal, case-sensitive search over every captured text file on one side, for callers, definitions and uses. path_prefix narrows to a directory or file and may be empty. Matches come back as path:line<TAB>text, at most 50 and 64 KiB, with a final [truncated] line when more matched.",
+	Schema:      json.RawMessage(`{"type":"object","properties":{"side":{"type":"string","enum":["base","head"]},"query":{"type":"string"},"path_prefix":{"type":"string"}},"required":["side","query","path_prefix"],"additionalProperties":false}`),
+	ReadOnly:    true,
+}
+
+var reportDefinition = Definition{
+	Name:        "report",
+	Description: "Record one confirmed finding; call it as soon as reading the code has confirmed a defect, once per defect. path is a changed file and line one of its commentable added lines (listed in the request), which you must have read from head; a blank line is refused, so anchor on the nearest non-blank added line. evidence quotes that line exactly as read shows it. A removed behavior has no added line: anchor it on the nearest added line of the same change and say in body what was removed. severity is P0 (wrong on a normal path, data loss or a security flaw), P1 (wrong on a realistic edge case) or P2 (real but minor or unlikely). title is one line of 1 to 120 characters; body (1 to 4000) names the input or situation that triggers the defect and what goes wrong. A refused call says what is wrong and how to fix it; correct it and call report again.",
+	Schema:      json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"title":{"type":"string"},"body":{"type":"string"},"severity":{"type":"string","enum":["P0","P1","P2"]},"evidence":{"type":"string"}},"required":["path","line","title","body","severity","evidence"],"additionalProperties":false}`),
+}
+
+var finishDefinition = Definition{
+	Name:        "finish",
+	Description: "End the review once every changed file has been read. outcome is completed when you assessed every changed file, otherwise partial with a non-empty reason; summary is two or three sentences on what the change does (at most 1000 bytes). The call is refused, with the list, while a changed file is unread (read it, or finish partial with a reason) or while your last report was refused and not retried; calling finish again after that refusal abandons the refused report. When files were withheld from the review the outcome is recorded as partial. Calling finish again replaces the earlier outcome.",
+	Schema:      json.RawMessage(`{"type":"object","properties":{"outcome":{"type":"string","enum":["completed","partial"]},"reason":{"type":"string"},"summary":{"type":"string"}},"required":["outcome","reason","summary"],"additionalProperties":false}`),
 }
 
 // Call runs one tool on strictly decoded arguments. An unknown tool, oversized or
@@ -168,17 +187,23 @@ func (s *Session) Call(ctx context.Context, name string, arguments []byte) Resul
 			return refuse("the budget of %d tool calls is spent; call finish now", s.limits.Calls)
 		}
 	}
-	switch name {
-	case "read":
+	switch {
+	case name == "read" && s.shell == nil:
 		return s.read(ctx, arguments)
-	case "search":
+	case name == "search" && s.shell == nil:
 		return s.search(ctx, arguments)
-	case "report":
+	case name == "bash" && s.shell != nil:
+		return s.bash(ctx, arguments)
+	case name == "report":
 		return s.report(arguments)
-	case "finish":
+	case name == "finish":
 		return s.finish(arguments)
 	}
-	return refuse("unknown tool %q; the tools are read, search, report and finish", name)
+	names := make([]string, 0, 4)
+	for _, d := range s.Definitions() {
+		names = append(names, d.Name)
+	}
+	return refuse("unknown tool %q; the tools are %s", name, join(names))
 }
 
 // Finished reports whether finish has been accepted and not withdrawn since.
@@ -198,15 +223,23 @@ func (s *Session) Withdraw() {
 }
 
 // Report assembles the review from what was accepted: the request's identity, findings
-// in the order recorded, coverage computed from reads, and the finish outcome. A
-// session that never finished is partial with the reason "the reviewer did not
-// finish", keeping the findings accepted so far; it is never a clean completion.
+// in the order recorded, coverage computed from reads (with bash, declared by finish:
+// every changed file that was not withheld when finish claimed completion, otherwise only
+// the files with findings), and the finish outcome. A session that never finished is
+// partial with the reason "the reviewer did not finish", keeping the findings accepted
+// so far; it is never a clean completion.
 func (s *Session) Report() report.Report {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := report.Report{Identity: s.request.Identity, ReviewedFiles: []string{}, Findings: append([]report.Finding{}, s.findings...), Summary: s.summary}
+	found := map[string]bool{}
+	for _, f := range s.findings {
+		found[f.Path] = true
+	}
 	for _, name := range s.changed {
-		if s.reads[name] {
+		// With bash, reads are not tracked: only a finish that claims completion vouches
+		// for every file; otherwise just the files with findings are claimed.
+		if s.reads[name] || (s.shell != nil && (found[name] || (s.finished && s.assessedAll))) {
 			out.ReviewedFiles = append(out.ReviewedFiles, name)
 		}
 	}
@@ -337,9 +370,10 @@ func (s *Session) report(arguments []byte) Result {
 	if n := utf8.RuneCountInString(args.Body); n < 1 || n > 4000 || strings.TrimSpace(args.Body) == "" {
 		return reject("body must be 1 to 4000 characters")
 	}
-	if !s.reads[args.Path] {
+	if !s.reads[args.Path] && s.shell == nil {
 		return reject("read %s from head before reporting on it", args.Path)
 	}
+	s.reads[args.Path] = true
 	finding := report.Finding{Path: args.Path, Line: args.Line, Severity: report.Severity(args.Severity), Title: args.Title, Body: args.Body, Evidence: text}
 	fingerprint := report.Fingerprint(finding)
 	if n, seen := s.fingerprints[fingerprint]; seen {
@@ -353,8 +387,9 @@ func (s *Session) report(arguments []byte) Result {
 }
 
 // finish records the outcome. It refuses, naming everything at once, while the last
-// report is unresolved or a changed file is unread; that refusal counts as abandoning
-// the unresolved report. Withheld files turn completed into partial.
+// report is unresolved or a changed file is unread (not with bash, where reads are
+// not observed); that refusal counts as abandoning the unresolved report. Withheld
+// files turn completed into partial.
 func (s *Session) finish(arguments []byte) Result {
 	var args struct {
 		Outcome string `json:"outcome"`
@@ -379,7 +414,7 @@ func (s *Session) finish(arguments []byte) Result {
 		problems = append(problems, fmt.Sprintf("your last %s was refused and not retried: fix it and call report again, or call finish again to abandon it", s.rejected))
 		s.rejected = ""
 	}
-	if outcome == report.Completed {
+	if outcome == report.Completed && s.shell == nil {
 		var unread []string
 		for _, name := range s.changed {
 			if !s.reads[name] {
@@ -394,6 +429,7 @@ func (s *Session) finish(arguments []byte) Result {
 		return refuse("%s", strings.Join(problems, "; "))
 	}
 	reason := args.Reason
+	s.assessedAll = outcome == report.Completed
 	if outcome == report.Completed {
 		reason = ""
 		if len(s.request.ExcludedFiles) > 0 {

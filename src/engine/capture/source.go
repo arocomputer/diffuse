@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,6 +21,7 @@ const clippedLineBytes = 1 << 10
 // Concurrent reads are safe; no filesystem, command or network tool is exposed.
 type Source struct {
 	base, head map[string]File
+	diffs      map[string]string
 }
 
 // Entry describes captured context without disclosing its full content.
@@ -54,7 +56,29 @@ func NewSource(snapshot Snapshot) *Source {
 		}
 		return out
 	}
-	return &Source{base: clone(snapshot.BaseFiles), head: clone(snapshot.Files)}
+	return &Source{base: clone(snapshot.BaseFiles), head: clone(snapshot.Files), diffs: maps.Clone(snapshot.Diffs)}
+}
+
+// Diff returns the unified diff of the admitted changed text files in path order. A
+// positive limit bounds it in bytes: each file's diff is included whole when it still
+// fits, and the paths of the diffs that did not are returned instead. Withheld files
+// were never admitted, so they never appear.
+func (s *Source) Diff(limit int) (string, []string) {
+	names := make([]string, 0, len(s.diffs))
+	for name := range s.diffs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var text strings.Builder
+	var omitted []string
+	for _, name := range names {
+		if limit > 0 && text.Len()+len(s.diffs[name]) > limit {
+			omitted = append(omitted, name)
+			continue
+		}
+		text.WriteString(s.diffs[name])
+	}
+	return text.String(), omitted
 }
 
 // Manifest returns deterministic admitted file metadata, not live checkout paths.
@@ -207,10 +231,15 @@ func clipLine(line string) string {
 }
 
 // Materialize writes the admitted base and head files below dir/base and dir/head as
-// read-only regular files, for an external agent that can only browse a directory.
-// Paths are canonical repository-relative names, checked again here so no entry can
-// land outside dir. Excluded files are absent because they were never admitted.
+// read-only regular files, and their unified diff as dir/change.diff, for an external
+// agent that can only browse a directory. Paths are canonical repository-relative
+// names, checked again here so no entry can land outside dir. Excluded files are
+// absent because they were never admitted.
 func (s *Source) Materialize(dir string) error {
+	diff, _ := s.Diff(0)
+	if err := os.WriteFile(filepath.Join(dir, "change.diff"), []byte(diff), 0o400); err != nil {
+		return err
+	}
 	for side, files := range map[string]map[string]File{"base": s.base, "head": s.head} {
 		root := filepath.Join(dir, side)
 		if err := os.MkdirAll(root, 0o700); err != nil {

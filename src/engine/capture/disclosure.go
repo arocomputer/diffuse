@@ -24,8 +24,8 @@ type Exclusion struct {
 	Reason string `json:"reason"`
 }
 
-// Disclose clones admitted source from both sides and strips withheld diff quotes.
-// Rules are conservative heuristics, not a comprehensive secret detector. A changed
+// Disclose clones admitted source from both sides and strips withheld diff quotes and
+// diffs. Rules are conservative heuristics, not a comprehensive secret detector. A changed
 // file that is binary on the side a review would read (head, or base when the change
 // deleted it) is withheld too, with the reason "binary file": no reviewer can read it
 // as text, so it is never required for, or counted as, coverage.
@@ -62,10 +62,14 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 		ordered = append(ordered, name)
 	}
 	sort.Strings(ordered)
-	out := Snapshot{Request: input.Request, Files: map[string]File{}, BaseFiles: map[string]File{}}
+	out := Snapshot{Request: input.Request, Files: map[string]File{}, BaseFiles: map[string]File{}, Diffs: map[string]string{}, GuidanceIgnored: input.GuidanceIgnored}
 	out.Request.ChangedFiles = append([]string(nil), input.Request.ChangedFiles...)
 	out.Request.Lines = nil
 	out.Request.ExcludedFiles = nil
+	if deny[GuidancePath] && out.Request.Guidance != "" {
+		// --exclude-path withholds the guidance file like any other file.
+		out.Request.Guidance, out.GuidanceIgnored = "", "withheld by --exclude-path"
+	}
 	changed := map[string]bool{}
 	for _, name := range input.Request.ChangedFiles {
 		changed[name] = true
@@ -89,6 +93,9 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 			excluded = append(excluded, Exclusion{name, reason})
 			withheld[name] = true
 			continue
+		}
+		if diff, ok := input.Diffs[name]; ok {
+			out.Diffs[name] = diff
 		}
 		for i, source := range []map[string]File{input.BaseFiles, input.Files} {
 			if file, ok := source[name]; ok {

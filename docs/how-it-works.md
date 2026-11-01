@@ -60,10 +60,31 @@ These rules are conservative heuristics. They produce false positives, miss secr
 are not a prompt-injection defense. Admitted source lives in memory only; swap, core
 dumps and the provider request are the remaining disclosure surfaces.
 
+## Repository guidance
+
+A repository may commit `.diffuse/review.md`: a short brief for whoever reviews it, such
+as its conventions and what matters most ([usage](usage.md#repository-guidance)). Capture
+reads it from the **base revision** (the merge-base in committed mode, the base of
+`--working`, by default `HEAD`), never from the working tree, so the change under review
+cannot rewrite the brief its own review follows. It must be at most 8 KiB of valid
+UTF-8; otherwise it is ignored and `review` says why on stderr. It is trusted like
+`--instructions`, follows them in the request, is hashed into the review ID, and like
+them cannot change what is withheld, the output rules or the exclusions. The withheld-file
+rules do not apply to it; the working-tree version of the file, when it changed, is an
+ordinary changed file. A symlink or any other non-regular entry at that path fails
+capture, as every symlink does.
+
 ## Investigation
 
-The **`diffuse` reviewer** gives the model the admitted anchors, file list and exclusions,
-then the four review tools over private in-memory copies:
+The **`diffuse` reviewer** opens with one message holding the change: the unified diff
+of the admitted changed text files (three lines of context, at most 256 KiB in total;
+when it is larger, the diffs that fit are included whole in path order and
+`diff_truncated` names the files whose diff was left out), the commentable added lines
+as ranges per path (`{"path": "a.go", "added": ["10-14", "30"]}`), the file list, the
+exclusions, and the operator's `--instructions` followed by the repository guidance.
+Withheld files have no diff. The session still validates every `report` against the
+full list of added lines. Then the model investigates with the review tools over
+private in-memory copies:
 
 - `read(side, path, start, count)` (at most 200 lines and 64 KiB) and
   `search(side, query, path_prefix)` (literal, case-sensitive, at most 50 matches).
@@ -90,18 +111,48 @@ then the four review tools over private in-memory copies:
   report and finishes again.
 
 The instructions the model works under are the product's review judgment
-(`src/agents/share/instructions.md`); the output contract lives in the tool
-descriptions. The report is what the session accepted: coverage is measured from
-reads, never claimed, and a run that ends without `finish` (budget, provider error, a
-model that answers in prose after one reminder) is `partial` with what it had, or
-`failed` if it read no changed file. There is no shell, filesystem, network, browser,
-plugin or build tool, so resistance to injected instructions does not depend on the
-model obeying a warning. Hard protocol limits: 2 MiB per request, 1 MiB per response,
-8 MiB received, eight tool calls per completion, 8 KiB tool arguments, JSON depth 64.
-A request that does not fit fails; it is not silently reviewed in part.
+(`src/agents/share/instructions.md`, shared with the agents); the output contract lives
+in the tool descriptions. The report is what the session accepted: coverage is measured
+from reads, never claimed, and a run that ends without `finish` (budget, provider
+error, a model that answers in prose after one reminder) is `partial` with what it had,
+or `failed` if it read no changed file. There is no network, browser, plugin or build
+tool, so resistance to injected instructions does not depend on the model obeying a
+warning. Hard protocol limits: 2 MiB per request, 1 MiB per response, 8 MiB received,
+eight tool calls per completion, 8 KiB tool arguments, JSON depth 64, 256 KiB of diff
+in the first message. A request that does not fit fails; it is not silently reviewed
+in part.
 
-An **agent reviewer** instead gets a read-only directory copy and a sandbox
-([agents](agents.md)); its answer passes through exactly the same validation below.
+### The sandboxed `bash` tool
+
+Where the host can sandbox a process (bubblewrap on Linux; `review` proves it with a
+trivial command first, the way `doctor` starts an agent), `bash` replaces `read` and
+`search`, so the model explores with `cat`, `grep`, `sed`, `rg`, `find`, `ls` and
+`diff` instead of learning custom tools. Each call runs one `/bin/sh -c` command in its
+own bubblewrap sandbox over a private copy of the admitted source, written for the run
+and deleted with it: `base/`, `head/`, `change.diff` and `change.json`. A command can
+touch exactly this: the system tools read-only (the same mounts an agent gets,
+[agents](agents.md#sandbox)), that copy read-only at its own path, a fresh empty `/tmp`
+that is also its `HOME`, a `PATH` of `/usr/local/bin:/usr/bin:/bin`, `LC_ALL=C` and
+nothing else. It cannot touch the repository, the operator's home, environment or
+provider key, any other host path, or the network: the sandbox has its own empty
+network namespace. Output (stdout and stderr together) is cut at 64 KiB with a note;
+the wall-clock limit is 30 seconds unless the model asks for up to 120, and a command
+over it is killed with its process group. Every command counts against the review's
+tool-call budget and is recorded in the session's event stream. The result's profile
+says which mode ran (`tools`), and the terminal header shows `bash` after the model.
+
+The guarantee is weaker in this mode, and stated as such: the session cannot see which
+files a command read, so coverage is **declared by `finish`**, as an agent declares it.
+`report` no longer requires a prior read, `finish` no longer refuses for unread files,
+and once the reviewer finished, every changed file that was not withheld counts as
+reviewed (while a run is unfinished, only the files it reported on do). A withheld
+changed file still makes the outcome `partial`. Without the sandbox (no bubblewrap,
+macOS, a host without unprivileged namespaces) nothing changes: the reviewer keeps
+`read` and `search` and measured coverage; `doctor` says which mode a host gets.
+
+An **agent reviewer** instead gets a read-only directory copy, with the same
+`change.diff`, and a sandbox ([agents](agents.md)); its answer passes through exactly
+the same validation below.
 
 ## The report contract
 
@@ -131,8 +182,9 @@ Exact duplicates are rejected; semantic duplicates are not reconciled.
 | `partial` | A reason is required; findings in covered locations are allowed |
 | `failed`, `cancelled` | A reason is required; no publishable findings |
 
-For the `diffuse` reviewer, coverage is what the tools measured; for an agent it is
-still declared, and not evidence that the model read or understood a file. Passing
+For the `diffuse` reviewer with `read` and `search`, coverage is what the tools
+measured; with `bash`, and for an agent, it is declared, and not evidence that the
+model read or understood a file. Passing
 validation does not show a defect is real. The validator assumes a trusted capture path;
 untrusted network input would need bounded decoding and authentication first.
 
@@ -165,7 +217,10 @@ automatic repairs or retries, so a failed request is never silently resent.
 
 Diffuse trusts the operator's config and the capture path; it distrusts repository
 content, model output and agent output. Repository content cannot configure execution,
-cannot be executed, and reaches the model only after the withholding rules. Model and
+is never executed by Diffuse, and reaches the model only after the withholding rules; the one
+repository file read as trusted advice, `.diffuse/review.md`, comes from the base
+revision and cannot change those rules either. A command the model runs through `bash`
+runs in a sandbox that holds only a copy of the admitted source; it can run what that copy contains (a script in the change can be started with `sh`), but only with no network, no secrets and nothing writable beyond a scratch directory. Model and
 agent output reach a human or GitHub only after validation, with terminal control
 characters escaped and GitHub mentions, images and HTML comments neutralized. Reporting
 vulnerabilities: [SECURITY.md](../SECURITY.md).

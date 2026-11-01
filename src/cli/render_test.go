@@ -248,7 +248,7 @@ func TestRenderWidthClampsToTheLayoutRange(t *testing.T) {
 }
 
 func TestHeaderReviewerNamesAgentsByKindAndAPIsByModel(t *testing.T) {
-	for profile, want := range map[engine.Profile]string{{Adapter: "codex-agent-v1"}: "codex", {Adapter: "claude-agent-v1", Model: "opus"}: "claude opus", {Adapter: "chat-v1", Endpoint: "https://x/v1", Model: "gpt-5"}: "gpt-5"} {
+	for profile, want := range map[engine.Profile]string{{Adapter: "codex-agent-v1"}: "codex", {Adapter: "claude-agent-v1", Model: "opus"}: "claude opus", {Adapter: "chat-v1", Endpoint: "https://x/v1", Model: "gpt-5"}: "gpt-5", {Adapter: "chat-v1", Endpoint: "https://x/v1", Model: "gpt-5", Tools: "bash, report, finish"}: "gpt-5 · bash"} {
 		if got := headerReviewer(profile); got != want {
 			t.Errorf("%+v: %q, want %q", profile, got, want)
 		}

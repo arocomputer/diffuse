@@ -39,11 +39,25 @@ type File struct {
 
 // Snapshot owns in-memory source copies. Treat them as read-only; later edits to
 // the original working directory cannot change these values. Nothing is uploaded.
+// Diffs holds the unified diff of each changed text file by path, with three lines of
+// context; mode-only and binary changes have none. GuidanceIgnored says why the base
+// revision's GuidancePath was present but not used, or is empty.
 type Snapshot struct {
-	Request   report.Request  `json:"request"`
-	Files     map[string]File `json:"-"`
-	BaseFiles map[string]File `json:"-"`
+	Request         report.Request    `json:"request"`
+	Files           map[string]File   `json:"-"`
+	BaseFiles       map[string]File   `json:"-"`
+	Diffs           map[string]string `json:"-"`
+	GuidanceIgnored string            `json:"-"`
 }
+
+// GuidancePath is the optional file a repository commits to brief its reviewers:
+// conventions, what to look at, what to leave alone. It is read from the base revision
+// only, so the change under review cannot alter it, and it is at most MaxGuidanceBytes
+// of valid UTF-8. It is advice to the reviewer, never configuration.
+const GuidancePath = ".diffuse/review.md"
+
+// MaxGuidanceBytes bounds the guidance file so it cannot crowd out the change.
+const MaxGuidanceBytes = 8 << 10
 
 // Options selects working-tree or committed-branch input. Working-tree capture
 // defaults to HEAD as an exact base. Committed mode uses a unique merge-base,
@@ -118,6 +132,12 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		return Snapshot{}, err
 	}
 	request := report.Request{ChangedFiles: []string{}, Lines: []report.ChangedLine{}}
+	snapshot := Snapshot{Files: files, BaseFiles: before, Diffs: map[string]string{}}
+	if file, ok := before[GuidancePath]; ok {
+		if snapshot.GuidanceIgnored = guidanceProblem(file.Content); snapshot.GuidanceIgnored == "" {
+			request.Guidance = string(file.Content)
+		}
+	}
 	names := make(map[string]bool)
 	for name := range before {
 		names[name] = true
@@ -161,6 +181,7 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 			return Snapshot{}, err
 		}
 		request.Lines = append(request.Lines, lines...)
+		snapshot.Diffs[name] = unifiedDiff(name, aExists, bExists, patch)
 	}
 	if !options.Committed {
 		indexAfter, err := g.run(maxFileBytes, "ls-files", "--stage", "-v", "-z")
@@ -189,7 +210,20 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	}
 	changeHash := sha256.Sum256(change)
 	request.Identity = report.ChangeIdentity{BaseSHA: base, HeadSHA: head, WorkspaceDigest: workspaceDigest, DiffDigest: hex.EncodeToString(changeHash[:]), ContextDigest: contextDigest(before, files, nil, nil)}
-	return Snapshot{Request: request, Files: files, BaseFiles: before}, nil
+	snapshot.Request = request
+	return snapshot, nil
+}
+
+// guidanceProblem says why a guidance file cannot be used, or "" when it can: it must
+// be at most MaxGuidanceBytes of valid UTF-8 without NUL.
+func guidanceProblem(content []byte) string {
+	switch {
+	case len(content) > MaxGuidanceBytes:
+		return fmt.Sprintf("it is over %d KiB", MaxGuidanceBytes>>10)
+	case !utf8.Valid(content) || bytes.ContainsRune(content, 0):
+		return "it is not valid UTF-8 text"
+	}
+	return ""
 }
 
 // working copies index-selected source from the confined worktree. It is never

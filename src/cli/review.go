@@ -114,6 +114,14 @@ func review(args []string, stdout, stderr io.Writer) int {
 		digest += "+instructions:" + hex.EncodeToString(sum[:8])
 		fmt.Fprintf(stderr, "Instructions: %s\n", terminalText(firstLine(*instructions, 200)))
 	}
+	if guidance := prepared.Request().Guidance; guidance != "" {
+		sum := sha256.Sum256([]byte(guidance))
+		digest += "+guidance:" + hex.EncodeToString(sum[:8])
+		fmt.Fprintf(stderr, "Guidance: %s\n", capture.GuidancePath)
+	}
+	if why := prepared.GuidanceIgnored(); why != "" {
+		fmt.Fprintf(stderr, "Guidance ignored: %s in the base revision is not used because %s\n", capture.GuidancePath, why)
+	}
 	id := store.ID(prepared.Request().Identity, digest)
 	history := openHistory(ctx, stderr)
 	if history.begin(id, prepared.Request().Identity.HeadSHA) {
@@ -181,7 +189,8 @@ func destination() string {
 }
 
 // printDryRun shows exactly what a review would send: the change identity, the files
-// and commentable lines, what is withheld, and the destination. Nothing is called.
+// and commentable lines, what is withheld, the repository guidance, and the
+// destination. Nothing is called.
 func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string) int {
 	request := prepared.Request()
 	if format == "json" {
@@ -204,6 +213,12 @@ func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string)
 	}
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(&text, "Withheld: %s (%s)\n", terminalText(excluded.Path), terminalText(excluded.Reason))
+	}
+	if request.Guidance != "" {
+		fmt.Fprintf(&text, "Guidance: %s (from the base revision)\n", capture.GuidancePath)
+	}
+	if why := prepared.GuidanceIgnored(); why != "" {
+		fmt.Fprintf(&text, "Guidance ignored: %s in the base revision is not used because %s\n", capture.GuidancePath, why)
 	}
 	if _, err := io.WriteString(out, text.String()); err != nil {
 		return 3

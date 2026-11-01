@@ -21,11 +21,12 @@ type change struct {
 	ExcludedFiles []string             `json:"excluded_files"`
 	Exclusions    []Exclusion          `json:"exclusions"`
 	Instructions  string               `json:"instructions,omitempty"`
+	Guidance      string               `json:"guidance,omitempty"`
 }
 
 // WriteChange writes change.json below dir, read-only, describing request and exclusions.
 func WriteChange(dir string, request report.Request, exclusions []Exclusion) error {
-	data, err := json.Marshal(change{request.ChangedFiles, request.Lines, request.ExcludedFiles, exclusions, request.Instructions})
+	data, err := json.Marshal(change{request.ChangedFiles, request.Lines, request.ExcludedFiles, exclusions, request.Instructions, request.Guidance})
 	if err != nil {
 		return err
 	}
@@ -51,11 +52,12 @@ func LoadChange(dir string) (report.Request, []Exclusion, error) {
 	if err := decoder.Decode(&c); err != nil {
 		return report.Request{}, nil, fmt.Errorf("change.json is malformed")
 	}
-	return report.Request{ChangedFiles: c.ChangedFiles, Lines: c.Lines, ExcludedFiles: c.ExcludedFiles, Instructions: c.Instructions}, c.Exclusions, nil
+	return report.Request{ChangedFiles: c.ChangedFiles, Lines: c.Lines, ExcludedFiles: c.ExcludedFiles, Instructions: c.Instructions, Guidance: c.Guidance}, c.Exclusions, nil
 }
 
-// LoadSource is the inverse of Materialize: it reads base/ and head/ below dir into a
-// Source. Only regular files reached without a symlink count; anything else, a path
+// LoadSource reads the base/ and head/ Materialize wrote below dir back into a Source
+// (change.diff is not read back; the loaded Source has no diff). Only regular files
+// reached without a symlink count; anything else, a path
 // outside the directory, and files or totals over the capture limits are errors. The
 // executable bit is not preserved, since Materialize writes every file read-only. Like
 // LoadChange it waits for the planned tool server; no command calls it yet.

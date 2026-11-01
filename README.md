@@ -24,7 +24,9 @@ before `setup` starts `setup` for you.
 
 Claude Code and Codex run as **Diffuse's own pinned copies**, downloaded and
 checksum-verified, with their own sign-in. Your own installed agents are never read or
-changed ([agents](docs/agents.md)). `diffuse update` explicitly checks GitHub for a newer
+changed, and Diffuse never touches a subscription token
+([subscriptions and credentials](docs/agents.md#subscriptions-and-credentials)).
+`diffuse update` explicitly checks GitHub for a newer
 Diffuse release and moves installed agent copies to this build's pinned versions.
 `diffuse update --check` only reports Diffuse versions. For the `diffuse` reviewer, export
 your provider's key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) first.
@@ -75,7 +77,11 @@ installs use manual updates; a writable archive installation can update itself.
   configuration) are withheld by default, `--dry-run` shows the result, and nothing is
   sent until you run `review`.
 - **Agents run contained.** Claude Code and Codex get a read-only copy, a scrubbed
-  environment and a bubblewrap sandbox on Linux.
+  environment and a bubblewrap sandbox on Linux; the `diffuse` reviewer's shell runs in
+  one with no network.
+- **The repository can brief the reviewer.** A committed `.diffuse/review.md`, read
+  from the base branch, tells every reviewer the conventions that matter
+  ([usage](docs/usage.md#repository-guidance)).
 
 ## Documentation
 

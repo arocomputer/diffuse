@@ -1,10 +1,11 @@
 // Package agents turns the reviewer configured in ~/.diffuse/config.toml into a running
 // engine.Investigator, so the command line and the evaluation tooling mean the same
 // thing by the same settings. It is the only code that knows all three reviewers: the
-// diffuse reviewer (package diffuse) and the Claude Code and Codex agents (claude.Spec
-// and codex.Spec, run by package share), whose managed copies under ~/.diffuse/agents
-// it names and installs by kind. It must not decide what is true (report.Validate
-// does) or touch Git or the operator's repository.
+// diffuse reviewer (package diffuse, with the sandboxed shell where the host provides
+// one) and the Claude Code and Codex agents (claude.Spec and codex.Spec, run by package
+// share), whose managed copies under ~/.diffuse/agents it names and installs by kind.
+// It must not decide what is true (report.Validate does) or touch Git or the
+// operator's repository.
 package agents
 
 import (
@@ -58,7 +59,11 @@ func Open() (engine.Investigator, store.Settings, error) {
 		if key == "" && NeedsKey(settings) {
 			return nil, settings, fmt.Errorf("%s is not set; export your %s key", settings.APIKeyEnv, settings.Provider)
 		}
-		client, err := diffuse.New(diffuse.Config{Protocol: settings.Protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key, MaxRequests: settings.MaxRequests, MaxToolCalls: settings.MaxToolCalls, MaxCompletionTokens: settings.MaxCompletionTokens, Timeout: timeout})
+		config := diffuse.Config{Protocol: settings.Protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key, MaxRequests: settings.MaxRequests, MaxToolCalls: settings.MaxToolCalls, MaxCompletionTokens: settings.MaxCompletionTokens, Timeout: timeout}
+		// The sandboxed shell is offered only where it is proven to work; elsewhere the
+		// reviewer keeps read and search over the frozen source.
+		config.Shell, _ = Shell()
+		client, err := diffuse.New(config)
 		if err != nil {
 			return nil, settings, err
 		}
@@ -81,6 +86,15 @@ func Open() (engine.Investigator, store.Settings, error) {
 		return nil, settings, err
 	}
 	return client, settings, nil
+}
+
+// Shell probes the sandbox the diffuse reviewer's bash tool runs in (bubblewrap on
+// Linux), the way doctor does for an agent. The error says why it is unavailable, in
+// which case the reviewer uses read and search instead.
+func Shell() (*share.Shell, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return share.NewShell(ctx)
 }
 
 // NeedsKey reports whether the diffuse reviewer must have its key variable set: a

@@ -8,8 +8,10 @@ code. Include the revision, OS/architecture, command/deployment, affected bounda
 minimal reproduction and expected impact. Sanitize capture manifests and logs.
 
 V2 is pre-release development software, not ready for production. The `diffuse`
-reviewer has four tools over the captured source (read, search, report, finish) and
-no shell, filesystem or network tool. External agents (Claude Code
+reviewer has the review tools over the captured source (read, search, report, finish)
+and no network tool; where bubblewrap works, a `bash` tool replaces read and search and
+runs each command in a sandbox holding only a copy of the admitted source, with no
+network ([how it works](docs/how-it-works.md#the-sandboxed-bash-tool)). External agents (Claude Code
 and Codex) run in a read-only copy with a scrubbed environment and, by
 default, a bubblewrap sandbox with unrestricted outbound network; see
 [agents](docs/agents.md) for what is and is not isolated. The only hosted piece is the GitHub App's endpoints at `api.aro.computer/diffuse`, which the CLI never contacts and which never receive source code, findings, model keys or agent sign-ins. There is no published v2
@@ -30,10 +32,16 @@ Do not infer a response-time SLA from these reporting instructions.
 - Shared preparation (`engine`) filters both source revisions with exact operator
   overrides, strips withheld quotes, and prevents excluded-file coverage claims.
   Admitted source is held as captured in-memory copies; no workspace is written.
-- The `diffuse` reviewer exposes no shell, host-file or network tool; `report` accepts
-  a finding only on a real added line it quotes exactly. HTTP endpoints
-  are explicitly selected; redirects/proxies/retries/fallbacks are disabled.
-  Provider keys are header-only; requests, responses, tools and time are bounded.
+- The `diffuse` reviewer exposes no host-file or network tool; its `bash` tool, where
+  offered, runs inside bubblewrap with every namespace unshared, the system mounts and
+  a private copy of the admitted source read-only, a fresh `/tmp`, a fixed `PATH` and
+  no operator environment or provider key, bounded to 64 KiB of output and 120
+  seconds, killed with its process group. `report` accepts a finding only on a real
+  added line it quotes exactly. HTTP endpoints are explicitly selected;
+  redirects/proxies/retries/fallbacks are disabled. Provider keys are header-only;
+  requests, responses, tools and time are bounded.
+- Repository guidance (`.diffuse/review.md`) is read from the base revision only,
+  bounded to 8 KiB of text, and cannot change disclosure, validation or exclusions.
 - Agent reviewers run on a read-only copy of the admitted files with a scrubbed
   environment and a private `HOME`, bounded output and time, and the whole process
   group killed on timeout or cancellation. On Linux they run inside bubblewrap on an
