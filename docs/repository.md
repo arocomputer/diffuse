@@ -68,7 +68,8 @@ are not restored by a Git push. Never export credentials into repository docs.
 
 There is no publishing workflow. Before the first product release:
 
-1. Select the license, resolve v1 reuse rights and include required notices.
+1. Licensing is settled (Apache-2.0); keep `LICENSE`, `NOTICE` and `TRADEMARKS.md`
+   in every distribution. See [releasing](releasing.md).
 2. Agree version/tag, registry and support/platform policy.
 3. Build/test native architectures from reviewed commits and inventory runtime
    packages; base digests alone do not freeze apt package resolution.

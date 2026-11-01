@@ -45,3 +45,27 @@ func TestToolchainPinDriftFails(t *testing.T) {
 		t.Fatal("accepted toolchain drift")
 	}
 }
+
+func TestClassifyLicenseRecognizesPermissiveTextsAndRejectsOthers(t *testing.T) {
+	for want, text := range map[string]string{
+		"MIT":          "Permission is hereby granted, free of charge, to any person obtaining a copy",
+		"Apache-2.0":   "Apache License\n Version 2.0, January 2004",
+		"BSD-3-Clause": "Redistribution and use in source and binary forms, with or without\n... Neither the name of the copyright holder",
+		"BSD-2-Clause": "Redistribution and use in source and binary forms, with or without",
+		"ISC":          "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted",
+		"":             "GNU GENERAL PUBLIC LICENSE Version 3",
+	} {
+		if got := classifyLicense(text); got != want {
+			t.Errorf("classifyLicense(%q) = %q, want %q", text, got, want)
+		}
+	}
+	if allowedLicenses[""] {
+		t.Fatal("an unrecognized license must not be allowed")
+	}
+}
+
+func TestEveryBuiltDependencyHasAnAllowedLicense(t *testing.T) {
+	if err := checkLicenses(".."); err != nil {
+		t.Fatal(err)
+	}
+}

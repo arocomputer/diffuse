@@ -5,7 +5,7 @@ contact_links:
     about: Report vulnerabilities privately; never post credentials in an issue.
   - name: Licensing questions
     url: mailto:legal@aro.computer
-    about: Contact Aro about licensing and reuse rights.
+    about: Contact Aro about licensing, trademarks and reuse rights.
   - name: General inquiries
     url: mailto:contact@aro.computer
     about: Contact Aro about the project and other non-security questions.

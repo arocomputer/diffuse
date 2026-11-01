@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -84,9 +85,65 @@ func checkPins(root string) error {
 	return nil
 }
 
+// allowedLicenses are the permissive licenses a dependency may use. A dependency
+// under anything else, or with no recognizable license file, fails the check.
+var allowedLicenses = map[string]bool{"MIT": true, "BSD-2-Clause": true, "BSD-3-Clause": true, "ISC": true, "Apache-2.0": true}
+
+// classifyLicense names a license from its text, or returns "" when unrecognized.
+func classifyLicense(text string) string {
+	switch {
+	case strings.Contains(text, "Apache License") && strings.Contains(text, "Version 2.0"):
+		return "Apache-2.0"
+	case strings.Contains(text, "Permission is hereby granted, free of charge"):
+		return "MIT"
+	case strings.Contains(text, "Redistribution and use in source and binary forms") && strings.Contains(text, "Neither the name"):
+		return "BSD-3-Clause"
+	case strings.Contains(text, "Redistribution and use in source and binary forms"):
+		return "BSD-2-Clause"
+	case strings.Contains(text, "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee"):
+		return "ISC"
+	}
+	return ""
+}
+
+// moduleLicense reads a module directory's license file and classifies it.
+func moduleLicense(dir string) string {
+	for _, name := range []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "LICENCE"} {
+		if data, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+			return classifyLicense(string(data))
+		}
+	}
+	return ""
+}
+
+// checkLicenses requires every third-party module that provides a built package to
+// carry an allowed license, so a dependency update cannot silently change what
+// Diffuse's Apache-2.0 distribution includes.
+func checkLicenses(root string) error {
+	cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{.Module.Path}}|{{.Module.Dir}}|{{.Module.Main}}{{end}}", "./...")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("cannot list dependencies: %w", err)
+	}
+	seen := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\n") {
+		path, rest, _ := strings.Cut(line, "|")
+		dir, main, _ := strings.Cut(rest, "|")
+		if path == "" || main == "true" || seen[path] {
+			continue
+		}
+		seen[path] = true
+		if license := moduleLicense(dir); !allowedLicenses[license] {
+			return fmt.Errorf("dependency %s has license %q, which is not in the allowed set", path, license)
+		}
+	}
+	return nil
+}
+
 // main runs the check from the repository root supplied by ./x.
 func main() {
-	for _, check := range []func(string) error{checkLinks, checkPins} {
+	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses} {
 		if err := check("."); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
