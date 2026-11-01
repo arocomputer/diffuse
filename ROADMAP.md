@@ -30,8 +30,10 @@ the real bugs in it.
   afterward, so the saved review always keeps every finding. Findings carry a priority
   badge: **P0** critical, must fix; **P1** high, should fix; **P2** medium, consider
   fixing.
-- **Lowercase `diffuse`** is the name the CLI prints and the name on the GitHub bot, as
-  `claude` and `codex` are. Prose and documentation keep "Diffuse".
+- **Output does not repeat the tool's name.** The GitHub bot and the command are already
+  named `diffuse`, so comments, summaries and the terminal header say nothing about it.
+  Where the CLI must name itself, such as a command to run, it prints lowercase `diffuse`,
+  as `claude` and `codex` do. Prose and documentation keep "Diffuse".
 
 ## Built
 
@@ -51,10 +53,11 @@ Add optional `severity` (P0, P1, P2), `summary`, a per-finding fingerprint and
 verified coverage to the report. Build:
 
 - the terminal renderer: verdict first, findings sorted by severity, wrapped text, a
-  line-number gutter, `[P1]` labels without color, and a live progress line;
-- the GitHub renderers: one summary comment edited in place, inline comments with a
-  severity label and a hidden fingerprint so a re-run never repeats an open finding,
-  and a check with a one-line title.
+  line-number gutter, `[P1]` labels without color, no header that repeats the command,
+  and a live progress line;
+- the GitHub renderers: one summary comment edited in place, with no product name in its
+  text; inline comments with a severity label and a hidden fingerprint, so a re-run never
+  repeats an open finding; and a check with a one-line title.
 
 *Done when:* golden-file tests pass for all three renderers on saved reviews, a re-run
 posts no duplicate comments, and a review with no severity still renders cleanly.
