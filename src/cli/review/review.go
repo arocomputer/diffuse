@@ -224,7 +224,11 @@ func review(args []string, stdout, stderr io.Writer) int {
 			return 3
 		}
 		if result.Report.Outcome == report.Cancelled {
-			fmt.Fprintf(stderr, "Published the cancelled check to %s#%d.\n", target.Repo, target.Number)
+			if published.CheckRun {
+				fmt.Fprintf(stderr, "Published the cancelled check to %s#%d.\n", target.Repo, target.Number)
+			} else {
+				fmt.Fprintf(stderr, "diffuse review: --publish: the cancelled check was not posted (the token may lack checks: write)\n")
+			}
 		} else {
 			fmt.Fprintf(stderr, "Published to %s#%d: %d new inline comment(s), %d in the review body, %d already posted; summary updated.\n", target.Repo, target.Number, published.Inline, published.InBody, published.Repeated)
 		}

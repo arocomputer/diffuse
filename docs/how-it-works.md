@@ -167,9 +167,9 @@ With `--verify` or `verify = true` ([usage](usage.md#verification-pass)) the eng
 runs the same reviewer, tools and budgets a second time over the same admitted change
 once the first pass has a completed or partial report with findings. The request is
 the first pass's, its instructions extended by the brief in
-`src/agents/share/verify.md` and the candidates numbered from 1 (path, line, severity,
-title and explanation, most severe first, within 4 KiB, each explanation cut at 500
-bytes). The second report passes the same validation; then candidate N is confirmed
+`src/agents/share/verify.md`, and the candidates travel as the data field `candidates`,
+never as instructions: numbered from 1, one line each (path, line, severity, title and
+explanation, most severe first, within 4 KiB, each explanation cut at 500 bytes). The second report passes the same validation; then candidate N is confirmed
 when the verifier reports a finding whose title opens with `[N]` at the candidate's
 path and line, and otherwise moves to the result's `verification.unconfirmed` with the
 verifier's summary. A finding without a number, with one no candidate has or that

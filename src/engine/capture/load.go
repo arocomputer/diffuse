@@ -25,11 +25,12 @@ type change struct {
 	Instructions  string               `json:"instructions,omitempty"`
 	Guidance      string               `json:"guidance,omitempty"`
 	Reported      []string             `json:"already_reported,omitempty"`
+	Candidates    []string             `json:"candidates,omitempty"`
 }
 
 // WriteChange writes change.json below dir, read-only, describing request and exclusions.
 func WriteChange(dir string, request report.Request, exclusions []Exclusion) error {
-	data, err := json.Marshal(change{request.ChangedFiles, request.Lines, request.ExcludedFiles, exclusions, request.Instructions, request.Guidance, request.Reported})
+	data, err := json.Marshal(change{request.ChangedFiles, request.Lines, request.ExcludedFiles, exclusions, request.Instructions, request.Guidance, request.Reported, request.Candidates})
 	if err != nil {
 		return err
 	}
@@ -55,7 +56,7 @@ func LoadChange(dir string) (report.Request, []Exclusion, error) {
 	if err := decoder.Decode(&c); err != nil {
 		return report.Request{}, nil, fmt.Errorf("change.json is malformed")
 	}
-	return report.Request{ChangedFiles: c.ChangedFiles, Lines: c.Lines, ExcludedFiles: c.ExcludedFiles, Instructions: c.Instructions, Guidance: c.Guidance, Reported: c.Reported}, c.Exclusions, nil
+	return report.Request{ChangedFiles: c.ChangedFiles, Lines: c.Lines, ExcludedFiles: c.ExcludedFiles, Instructions: c.Instructions, Guidance: c.Guidance, Reported: c.Reported, Candidates: c.Candidates}, c.Exclusions, nil
 }
 
 // LoadSource reads the base/ and head/ Materialize wrote below dir back into a Source

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -69,8 +70,9 @@ func TestVerifyKeepsConfirmedFindingsAndSavesTheRestAsUnconfirmed(t *testing.T) 
 	if len(reviewer.requests) != 2 {
 		t.Fatalf("the verifier ran %d times", len(reviewer.requests)-1)
 	}
-	if told := reviewer.requests[1].Instructions; told != "focus\n\nRefute these.\n\nFindings of the previous pass:\n1. code.go:2 [P0] Strong claim\n   Definitely wrong\n2. code.go:1 Weak claim\n   Probably wrong" {
-		t.Fatalf("the verifier must get the instructions, the brief and the numbered candidates by severity:\n%s", told)
+	asked := reviewer.requests[1]
+	if asked.Instructions != "focus\n\nRefute these." || !reflect.DeepEqual(asked.Candidates, []string{"1. code.go:2 [P0] Strong claim — Definitely wrong", "2. code.go:1 Weak claim — Probably wrong"}) {
+		t.Fatalf("the verifier must get the instructions and brief, and the numbered candidates by severity as data: %q %q", asked.Instructions, asked.Candidates)
 	}
 	if len(result.Report.Findings) != 1 || result.Report.Findings[0].Title != "Strong claim" || len(result.Verification.Unconfirmed) != 1 || result.Verification.Unconfirmed[0].Title != "Weak claim" || result.Verification.Summary != "The first claim has a guard." || result.Verification.Failed != "" {
 		t.Fatalf("result = %+v, verification = %+v", result.Report.Findings, result.Verification)
@@ -209,8 +211,8 @@ func TestVerifyKeepsCandidatesThatDidNotFitTheList(t *testing.T) {
 	}
 	reviewer := &sequence{reports: []func(report.Request) report.Report{many, confirming("")}}
 	result := prepared.Verify(context.Background(), reviewer, "Refute these.", prepared.Review(context.Background(), reviewer))
-	told := reviewer.requests[1].Instructions
-	listed := strings.Count(told, ". code.go:1 ")
+	told := strings.Join(reviewer.requests[1].Candidates, "\n")
+	listed := len(reviewer.requests[1].Candidates)
 	if len(told) > maxCandidateBytes+100 || listed == 0 || listed == 12 || strings.Contains(told, strings.Repeat("b", 501)) {
 		t.Fatalf("listed %d candidates in %d bytes", listed, len(told))
 	}

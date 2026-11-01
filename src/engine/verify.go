@@ -66,8 +66,9 @@ func (p *Prepared) Verify(ctx context.Context, client Investigator, brief string
 		return result
 	}
 	request := p.Request()
-	text, numbered := candidates(first.Findings)
-	request.Instructions = strings.TrimSpace(request.Instructions + "\n\n" + strings.TrimSpace(brief) + "\n\n" + text)
+	lines, numbered := candidates(first.Findings)
+	request.Instructions = strings.TrimSpace(request.Instructions + "\n\n" + strings.TrimSpace(brief))
+	request.Candidates = lines
 	second := client.Run(ctx, request, capture.NewSource(p.snapshot), p.Exclusions())
 	result.Stats = AddStats(result.Stats, second.Stats)
 	if ctx.Err() != nil {
@@ -161,18 +162,19 @@ func number(title string) int {
 	return n
 }
 
-// candidates lists the findings for the verifier, numbered from 1 and most severe
-// first, within maxCandidateBytes, and reports which indexes of findings made the
-// list, in list order: candidate N is findings[numbered[N-1]].
-func candidates(findings []report.Finding) (string, []int) {
+// candidates lists the findings for the verifier as data lines, numbered from 1 and
+// most severe first, within maxCandidateBytes, and reports which indexes of findings
+// made the list, in list order: candidate N is findings[numbered[N-1]]. Model text is
+// folded to one line each, so it cannot open a new paragraph of anything.
+func candidates(findings []report.Finding) ([]string, []int) {
 	order := make([]int, len(findings))
 	for i := range order {
 		order[i] = i
 	}
 	sort.SliceStable(order, func(a, b int) bool { return findings[order[a]].Severity.Rank() < findings[order[b]].Severity.Rank() })
-	var text strings.Builder
-	text.WriteString("Findings of the previous pass:\n")
+	var lines []string
 	var numbered []int
+	size := 0
 	for _, i := range order {
 		f := findings[i]
 		body := strings.Join(strings.Fields(f.Body), " ")
@@ -183,12 +185,13 @@ func candidates(findings []report.Finding) (string, []int) {
 		if f.Severity != "" {
 			severity = " [" + string(f.Severity) + "]"
 		}
-		entry := fmt.Sprintf("%d. %s:%d%s %s\n   %s\n", len(numbered)+1, f.Path, f.Line, severity, strings.TrimSpace(f.Title), body)
-		if text.Len()+len(entry) > maxCandidateBytes {
+		entry := fmt.Sprintf("%d. %s:%d%s %s — %s", len(numbered)+1, f.Path, f.Line, severity, strings.Join(strings.Fields(f.Title), " "), body)
+		if size+len(entry) > maxCandidateBytes {
 			break
 		}
-		text.WriteString(entry)
+		size += len(entry)
+		lines = append(lines, entry)
 		numbered = append(numbered, i)
 	}
-	return text.String(), numbered
+	return lines, numbered
 }

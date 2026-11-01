@@ -35,6 +35,7 @@ type briefRequest struct {
 	Instructions  string   `json:"instructions,omitempty"`
 	Guidance      string   `json:"guidance,omitempty"`
 	Reported      []string `json:"already_reported,omitempty"`
+	Candidates    []string `json:"candidates,omitempty"`
 }
 
 // commentable names the added lines of one path a report may anchor on, as ranges
@@ -48,7 +49,7 @@ type commentable struct {
 func newBrief(request report.Request, source *capture.Source, exclusions []capture.Exclusion) brief {
 	diff, truncated := source.Diff(maxDiffBytes)
 	return brief{
-		Request:       briefRequest{ChangedFiles: request.ChangedFiles, ExcludedFiles: request.ExcludedFiles, Instructions: request.Instructions, Guidance: request.Guidance, Reported: request.Reported},
+		Request:       briefRequest{ChangedFiles: request.ChangedFiles, ExcludedFiles: request.ExcludedFiles, Instructions: request.Instructions, Guidance: request.Guidance, Reported: request.Reported, Candidates: request.Candidates},
 		Commentable:   ranges(request.Lines),
 		Diff:          diff,
 		DiffTruncated: truncated,
