@@ -5,7 +5,7 @@
 Build the independently operable reviewer first. Solo developers and
 enterprises get the same capabilities. No hosted account, plan, license check,
 or Aro endpoint is required. Future hosting must not become a hidden dependency
-of the self-hosted path. Licensing is not decided yet.
+of the self-hosted path. The code is Apache-2.0.
 
 ## Language and layout
 

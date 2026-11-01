@@ -5,7 +5,7 @@ Implemented today: capture, disclosure-filtered private preparation, bounded
 Chat Completions investigation, report validation, user profiles, local review
 history and a PostgreSQL fenced job store for the future server. Agent CLI adapters (Claude Code, Codex, command) run sandboxed. Model quality
 is not evaluated; no HTTP service, GitHub integration or SDK exists yet.
-Licensing is pending.
+Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 
 ## Start here
 
@@ -30,8 +30,9 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
   changes directly to `v1` or `v2`. Every published change goes through a PR.
 - Do not commit or publish unless the user asks. Stage explicit changed paths;
   never use `git add .` or `git add -A`. Never bypass hooks or branch protection.
-- V2 has no selected license. Do not add one or copy/translate licensed v1
-  implementation without the maintainer's decision about rights and licensing.
+- V2 is Apache-2.0. Do not copy or translate v1 implementation (a different
+  license), and do not add dependencies whose license is not permissive;
+  `./x check` enforces the allowed set. Sign off commits (`git commit -s`).
 - Keep solutions small. Do not add dependencies, services, configuration layers,
   an SDK, or public extension contracts without a concrete need.
 - Comment APIs and non-obvious contracts concisely. Update docs alongside code;
@@ -95,4 +96,5 @@ checks pending, or a merge queue without `merge_group` support.
 The store has checksummed, append-only migrations and disposable PostgreSQL tests.
 Never change an applied migration; append a new one. Do not copy v1's frozen
 schema or add no-op migrations as scaffolding. Do not
-publish releases before licensing, artifact identity and release policy are set.
+publish a release until artifact identity and the policy in
+[releasing](docs/releasing.md) are agreed.
