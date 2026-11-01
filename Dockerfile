@@ -21,7 +21,7 @@ RUN apt-get update \
 RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     go test -c -race -tags=integration -o /out/store.test ./src/store
 COPY scripts/integration.sh ./scripts/integration.sh
-ENV DIFFUSE_TEST_BINARY=/out/store.test DIFFUSE_TEST_CLI=/out/diffuse HOME=/tmp
+ENV DIFFUSE_TEST_BINARY=/out/store.test HOME=/tmp
 USER 10001:10001
 CMD ["/bin/sh", "scripts/integration.sh"]
 

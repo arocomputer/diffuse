@@ -5,10 +5,11 @@ The goal is useful codebase-aware review for solo developers and enterprises,
 with their choice of agents, supported subscriptions, API keys, or local models.
 
 **Status: early local review implementation; quality not yet evaluated.** The
-binary supports `help`, `version`, `init`, `settings`, `review`, `database` and the `debug capture` diagnostic. The shared backend
+binary supports `help`, `version`, `init`, `settings`, `review` (with local history) and the `debug capture` diagnostic. The shared backend
 prepares disclosure-filtered input, runs a bounded Chat Completions investigation
-and validates reports. Optional PostgreSQL persistence adds fenced jobs, history,
-status and cancellation. No HTTP service, GitHub integration or external-agent
+and validates reports. Reviews are saved locally and can be reopened with
+`review show`, `status` and `list`. A PostgreSQL job store for the future server
+exists but is not used by the CLI. No HTTP service, GitHub integration or external-agent
 process adapter exists yet. Offline tests are not evidence of useful model findings.
 No license has been selected for v2; do not treat this tree as
 already licensed open source. V1's license is unchanged.
@@ -61,10 +62,10 @@ executes repository code; read/search tools see captured copies only. See
 review quality require explicit operator validation; no live model run has been
 performed as part of the offline checks.
 
-To record reviews, explicitly migrate an operator-owned PostgreSQL database and
-use `review --database-env NAME --scope SCOPE --job-key KEY`. `review show`,
-`review status` and `review cancel` then operate on stored IDs without a model.
-See [durable jobs and history](docs/storage.md); database-free review remains supported.
+Reviews are saved under `~/.diffuse/reviews`. `diffuse review show` reopens the newest
+one for `HEAD`, `review status` reports its state for scripts, and reviewing identical
+input again reuses the saved result unless you pass `--rerun`. See
+[saved reviews](docs/review.md#saved-reviews).
 
 ## Layout
 
@@ -77,7 +78,8 @@ src/
   workspace/     bounded capture and disclosure
   engine/        shared preparation, investigation and report acceptance
   worker/        durable review execution under leases; HTTP/GitHub still planned
-  store/         PostgreSQL jobs, leases, history and migrations
+  records/       local review history under ~/.diffuse/reviews
+  store/         PostgreSQL job store for the future server
   runner/        bounded model API loop; external-agent processes still planned
 ```
 

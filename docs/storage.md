@@ -1,13 +1,16 @@
-# Durable jobs and history
+# Server job store
 
-Optional PostgreSQL 17 persistence adds jobs and saved input/results to the shared
-engine. Database-free reviews remain supported. No HTTP API, background daemon,
-SCM acquisition, GitHub publication or multi-user authorization exists yet.
+PostgreSQL 17 backs the future review **server**: durable jobs, generations,
+fenced leases and validated results for webhook-driven work. The `diffuse` CLI
+does not use it: local review history is files under `~/.diffuse/reviews` (see
+[review](review.md#saved-reviews)). No HTTP API, background daemon, SCM
+acquisition, GitHub publication or multi-user authorization exists yet, and no
+command applies these migrations today; the store is exercised by `./x integration`.
 
-## Operator setup
+## Operator setup (future server)
 
 Use a dedicated v2 database/role, never v1 or an unrelated application database.
-Provide `DIFFUSE_DATABASE_URL` through your secret manager/environment, not
+Provide the connection URL through your secret manager/environment, not
 arguments, tracked files or tests. Its format is a PostgreSQL URL with explicit
 user, host, database and optional password. TLS defaults to system-root hostname
 verification. Only Unix sockets and literal loopback IPs may use
@@ -15,25 +18,8 @@ verification. Only Unix sockets and literal loopback IPs may use
 with no URL host. Other query options, client-key files and ambient `PGSERVICE`
 are unsupported; passfiles and environment-derived credentials are not used.
 
-```sh
-# First set DIFFUSE_DATABASE_URL through your secret manager/environment.
-./bin/diffuse database migrate
-./bin/diffuse review --base origin/v2 \
-  --endpoint http://127.0.0.1:8000/v1/chat/completions --model YOUR_MODEL \
-  --database-env DIFFUSE_DATABASE_URL --scope project:branch --job-key change-001
-./bin/diffuse review status REVIEW_ID
-./bin/diffuse review show REVIEW_ID --format json
-./bin/diffuse review cancel REVIEW_ID
-```
-
-`--database-env NAME` selects another variable. Persistence is opt-in: plain
-`review` never reads a database URL. Schema changes require `database migrate`,
-not just connection or review. The CLI does not load Compose's development `.env`.
-Durable review needs a stable operator-defined scope and explicit idempotency key.
-A scope names a review stream, not an authorization boundary. The job ID appears
-on stderr and in JSON review output. Status omits source/results/lease tokens;
-show includes pinned anchors in JSON. Inspection commands return zero when the
-inspection succeeds, independent of the saved outcome, and invoke no model.
+Durable work needs a stable operator-defined scope and an idempotency key. A scope
+names a review stream, not an authorization boundary.
 
 ## Transaction and execution contracts
 

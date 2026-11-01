@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-const usage = `Usage: diffuse [version|help|init|settings|review|debug|database]
+const usage = `Usage: diffuse [version|help|init|settings|review|debug]
 
   init [--name NAME] [--endpoint URL] [--model ID] [--api-key-env VAR]
     Write an execution profile to ~/.diffuse/config.toml (DIFFUSE_HOME overrides).
@@ -18,10 +18,8 @@ const usage = `Usage: diffuse [version|help|init|settings|review|debug|database]
     Review committed branch changes using your default profile.
     Run 'diffuse review --help' for disclosure, credentials and execution limits.
 
-  review show|status|cancel ID [--database-env NAME] [--format text|json]
-    Inspect or cancel a durable job without invoking a model.
-  database migrate [--database-env NAME]
-    Explicitly apply checksummed review-store migrations.
+  review show [ID] | status [ID | --commit SHA] | list | prune [--keep N]
+    Reopen, check, list and prune saved reviews for this repository; no model call.
 
   debug capture [--base REV] [--committed | --include-untracked]
     Print a captured local change manifest as JSON; calls no provider.
@@ -46,13 +44,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(args) > 0 && args[0] == "review" {
-		if len(args) > 1 && (args[1] == "show" || args[1] == "status" || args[1] == "cancel") {
+		if len(args) > 1 && (args[1] == "show" || args[1] == "status" || args[1] == "list" || args[1] == "prune") {
 			return recordCommand(args[1:], stdout, stderr)
 		}
 		return review(args[1:], stdout, stderr)
-	}
-	if len(args) > 0 && args[0] == "database" {
-		return databaseCommand(args[1:], stdout, stderr)
 	}
 	if len(args) == 0 {
 		fmt.Fprint(stdout, usage)

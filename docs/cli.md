@@ -16,14 +16,16 @@ may appear before or after its flags.
 | `review [--profile NAME] [--base REV]` | Review committed branch changes with the default profile; `--endpoint`, `--model`, `--api-key-env` and budget flags override it |
 | `review --working [--include-untracked]` | Review working-tree changes instead of committed ones |
 | `review --database-env NAME --scope SCOPE --job-key KEY ...` | Opt in to durable execution and history |
-| `review show\|status\|cancel ID [--database-env NAME] [--format text\|json]` | Read or cancel a persisted review; no model call |
-| `database migrate [--database-env NAME]` | Apply checksummed review-store migrations |
+| `review show [ID]` | Reopen a saved review; the newest for `HEAD` by default |
+| `review status [ID \| --commit SHA]` | One-line state; the exit code reports it |
+| `review list [--limit N]` | Newest saved reviews for this repository |
+| `review prune [--keep N]` | Delete all but the newest N saved reviews |
+| `review --rerun` | Ignore a saved result for identical input |
 | `debug capture [--base REV] [--committed \| --include-untracked]` | Print a local change manifest; calls no provider |
 
 `review --help` and `review show --help` print the flags, budgets and
 disclosure rules for that command. See [review](review.md) for the full flag
-list, [capture](capture.md) for input semantics and [storage](storage.md) for
-durable mode. Environment variables and credentials are in
+list and saved reviews, and [capture](capture.md) for input semantics. Environment variables and credentials are in
 [configuration](configuration.md).
 
 ## Exit codes
@@ -38,26 +40,34 @@ The exit code reports the execution, never whether the code is correct.
 | `1` | Completed with findings |
 | `2` | Invalid arguments or execution configuration; no model request |
 | `3` | Preparation, provider, budget, output, validation or output failure |
-| `4` | Partial review, whether or not it has findings; also a superseded durable result |
+| `4` | Partial review, whether or not it has findings |
 | `130` | Cancelled by interrupt or termination |
 
-A superseded job without a stored result is a conflict (`3`).
+### `review status`
 
-### `review show`, `status`, `cancel`
+| Code | Meaning |
+| --- | --- |
+| `0` | A completed review exists; findings do not change this |
+| `1` | No matching review |
+| `2` | Invalid arguments, not a Git repository, or an ambiguous ID prefix |
+| `3` | The review is still running |
+| `4` | The review failed or is partial |
+| `5` | The review was cancelled or interrupted |
 
-`0` when the inspection or cancellation succeeded, regardless of the saved
-outcome. `2` for invalid arguments or a missing database URL. `3` for a
-database or lookup failure. `show` returns `4` when the job has no terminal
-report yet.
+Whether a completed review reported findings is read from `review show --format json`.
+
+### `review show`, `list`, `prune`
+
+`0` success, `1` no matching review (`show`), `2` invalid arguments, `3` unreadable
+history. `show` of a review with no result yet returns the matching `status` code.
 
 ### `init`, `settings`
 
 `0` success, `1` `settings get` of an unset key, `2` invalid arguments or an
 unusable value, `3` unreadable or invalid configuration.
 
-### `debug capture`, `database migrate`
+### `debug capture`
 
-`0` success, `1` capture, read, resolve or output failure (`debug capture`
-only), `2` invalid arguments, `3` database failure (`database migrate`).
+`0` success, `1` capture, read, resolve or output failure, `2` invalid arguments.
 Interrupt or termination cancels capture; its handled failure returns `1`.
 No review was completed merely because capture returned zero.

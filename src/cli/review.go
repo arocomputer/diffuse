@@ -18,8 +18,7 @@ import (
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/store"
-	"github.com/arocomputer/diffuse/src/worker"
+	"github.com/arocomputer/diffuse/src/records"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
@@ -51,9 +50,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	requests := flags.Int("max-requests", 0, "maximum provider requests (1 to 64; default 12)")
 	tools := flags.Int("max-tool-calls", 0, "maximum read/search calls (1 to 512; default 64)")
 	tokens := flags.Int("max-completion-tokens", 0, "per-request completion token ceiling (1 to 16384; default 4096)")
-	databaseEnv := flags.String("database-env", "", "optionally persist work in PostgreSQL via this environment variable")
-	scope := flags.String("scope", "", "stable operator-defined review scope; required with --database-env")
-	jobKey := flags.String("job-key", "", "explicit idempotency key; required with --database-env")
+	rerun := flags.Bool("rerun", false, "run the review again even if this input was already reviewed with this profile")
 	var allow, deny pathFlags
 	flags.Var(&allow, "allow-path", "explicitly admit an exact captured sensitive/configuration path; repeatable")
 	flags.Var(&deny, "exclude-path", "withhold an exact captured path from both revisions; repeatable")
@@ -67,10 +64,6 @@ func review(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse review: invalid arguments; use 'diffuse review --help'")
 		return 2
 	}
-	if (*databaseEnv != "" && (*scope == "" || *jobKey == "" || os.Getenv(*databaseEnv) == "")) || (*databaseEnv == "" && (*scope != "" || *jobKey != "")) {
-		fmt.Fprintln(stderr, "diffuse review: durable mode requires --database-env, --scope and --job-key together")
-		return 2
-	}
 	client, err := newClient(config.Overrides{Profile: *profileName, Endpoint: *endpoint, Model: *model, APIKeyEnv: *keyEnv, Timeout: durationText(*timeout), MaxRequests: *requests, MaxToolCalls: *tools, MaxCompletionTokens: *tokens})
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review:", err)
@@ -79,23 +72,6 @@ func review(args []string, stdout, stderr io.Writer) int {
 	defer client.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	var database *store.Store
-	var generation int64
-	if *databaseEnv != "" {
-		connection, finish := context.WithTimeout(ctx, 15*time.Second)
-		database, err = store.Open(connection, os.Getenv(*databaseEnv))
-		if err == nil {
-			generation, err = database.Generation(connection, *scope)
-		}
-		finish()
-		if database != nil {
-			defer database.Close()
-		}
-		if err != nil {
-			fmt.Fprintln(stderr, "diffuse review:", err)
-			return 3
-		}
-	}
 	// Bound capture separately; the runner's timeout bounds model investigation.
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	prepared, err := engine.Prepare(captureCtx, ".", engine.Preparation{Capture: workspace.Options{Base: *base, Committed: !*working, IncludeUntracked: *untracked}, Disclosure: workspace.Policy{Allow: allow, Deny: deny}})
@@ -107,54 +83,36 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 		return 3
 	}
-	fmt.Fprintf(stderr, "Review endpoint: %s; model: %s\n", terminalText(*endpoint), terminalText(*model))
+	used := client.Profile()
+	fmt.Fprintf(stderr, "Review endpoint: %s; model: %s\n", terminalText(used.Endpoint), terminalText(used.Model))
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", terminalText(excluded.Path), terminalText(excluded.Reason))
 	}
+	id := records.ID(prepared.Request().Identity, used.Digest)
+	history := openHistory(ctx, stderr)
 	var result engine.ReviewResult
-	var jobID string
-	superseded := false
-	if database == nil {
-		result = prepared.Review(ctx, client)
+	if saved, err := history.Get(id); err == nil && saved.State == records.Completed && saved.Result != nil && !*rerun {
+		fmt.Fprintf(stderr, "Review ID: %s (saved result for this exact input; use --rerun to run again)\n", id)
+		result = *saved.Result
 	} else {
-		job, persistErr := worker.RecordReview(ctx, database, prepared, client, *scope, *jobKey, generation)
-		jobID = job.ID
-		if job.ID != "" {
-			fmt.Fprintln(stderr, "Review ID:", job.ID)
+		if history.begin(id, prepared.Request().Identity.HeadSHA) {
+			fmt.Fprintln(stderr, "Review ID:", id)
 		}
-		if persistErr != nil {
-			fmt.Fprintln(stderr, "diffuse review:", persistErr)
-			if ctx.Err() != nil {
-				return 130
-			}
-			return 3
-		}
-		if job.Result == nil {
-			fmt.Fprintln(stderr, "diffuse review: no terminal result was recorded")
-			return 3
-		}
-		result = *job.Result
-		superseded = job.Superseded
-		if superseded {
-			fmt.Fprintln(stderr, "Review was superseded by newer work; this result is historical.")
-		}
+		result = prepared.Review(ctx, client)
+		history.finish(id, result)
 	}
 	var outputErr error
-	if *format == "json" && jobID != "" {
+	if *format == "json" && history.recording(id) {
 		outputErr = json.NewEncoder(stdout).Encode(struct {
 			engine.ReviewResult
-			JobID      string `json:"job_id"`
-			Superseded bool   `json:"superseded"`
-		}{result, jobID, superseded})
+			ReviewID string `json:"review_id"`
+		}{result, id})
 	} else {
 		outputErr = renderReview(stdout, result, *format)
 	}
 	if outputErr != nil {
 		fmt.Fprintln(stderr, "diffuse review: output failed")
 		return 3
-	}
-	if superseded {
-		return 4
 	}
 	return reviewExit(result.Report)
 }

@@ -13,7 +13,7 @@ or published. Proposed interfaces are labelled explicitly.
 | Findings | Identity/location/evidence/coverage checks and exact-duplicate rejection | Proof of defect validity, publication, continuity, semantic deduplication/verification |
 | Agents | Bounded API loop, header credentials, captured read/search, cancellation and limits | External-agent/subscription adapters, process isolation, measured model choice |
 | Quality measurement | Deterministic behavior tests and local binary smoke test | Operator-run agent comparison and labelled review corpus |
-| Server/data | PostgreSQL jobs/history, CAS generations, fenced leases, validated completion, checksummed migrations | HTTP API, daemon, GitHub ingestion/publication, multi-user authorization |
+| Server/data | PostgreSQL job store, CAS generations, fenced leases, validated completion, checksummed migrations | HTTP API, daemon, GitHub ingestion/publication, multi-user authorization |
 | Infrastructure | Go checks, local docs/pin checks, security tools, native container CI | Product releases, signing/provenance/SBOM distribution, production operations |
 
 ## Reference map
@@ -26,7 +26,7 @@ or published. Proposed interfaces are labelled explicitly.
 | [Report contract](contracts.md) | Data model, validation, coverage and outcome semantics |
 | [Preparation](preparation.md) | Shared backend, disclosure rules and limitations |
 | [Local review](review.md) | Supported API protocol, operator setup, tool boundaries and execution budgets |
-| [Durable jobs](storage.md) | PostgreSQL setup, migrations, history, lease/retry semantics and limits |
+| [Server job store](storage.md) | PostgreSQL schema, migrations, lease/retry semantics and limits (not used by the CLI) |
 | [Architecture](architecture.md) | Package responsibilities, dependencies and trust boundaries |
 | [CLI reference](cli.md) | Implemented commands, flags and the single exit-code table |
 | [Delivery plan](plan.md) | CLI direction, state placement, milestones, acceptance criteria and deferred work |

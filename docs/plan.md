@@ -77,7 +77,7 @@ provider's terms, not assumptions about where the runner happens to execute.
 | Review result | Actionable findings, deterministic validation, deduplication and honest completion state | Bounded agent-output validation and exact dedup rejection implemented; semantic quality/dedup pending |
 | CLI | Real review, human/text/JSON output, captured diff excerpts, diagnostics and script exit contracts | API-backed review, text/JSON, captured evidence and exit codes implemented; richer diff layout pending |
 | Configuration | Zero-flag `diffuse review` from user-level profiles; effective repository/path guidance with visible precedence | Profiles, `init`, `settings` and zero-flag `review` implemented; repository guidance and `config [PATH]` pending |
-| History | Local review records addressable by ID or commit, `show`/`status`/`list`, and genuinely safe resume | PostgreSQL-backed show/status/cancel implemented but to be replaced for CLI use by local files (see [Where state lives](#where-state-lives)); listing and safe resume pending |
+| History | Local review records addressable by ID or commit, `show`/`status`/`list`, and genuinely safe resume | Local records with `show`, `status`, `list`, `prune` and saved-result reuse implemented (see [Where state lives](#where-state-lives)); safe resume pending |
 | GitHub | Independent App connection, signed events, durable work, supersession, reruns, retry-safe review/Checks and finding continuity | Durable jobs, generation CAS and lease fencing implemented; GitHub-specific ingestion/auth/publication/continuity pending |
 | Operations | Straightforward install, credentials, access controls, readiness/diagnosis, upgrades, backup/recovery | Development infrastructure only |
 
@@ -102,9 +102,9 @@ Consequences:
 
 - `diffuse review`, `show`, `status`, `list` and `config` work with no database,
   server, account or network beyond the chosen model endpoint.
-- The current `--database-env`, `--scope` and `--job-key` flags and
-  `review cancel ID` against PostgreSQL leave the CLI. The jobs schema keeps
-  its tests but is reached only by the future server worker.
+- The CLI no longer has `--database-env`, `--scope`, `--job-key`,
+  `review cancel` or `database migrate`. The jobs schema keeps its tests but is
+  reached only by the future server worker.
 - A configured server URL (later) makes the same commands read and submit over
   HTTP. Server authentication is separate from provider authentication.
 - Repository guidance is read from the **base** revision, not the reviewed
@@ -150,8 +150,9 @@ never write to or override it.
 
 ## Command surface
 
-Target after the local-first work. Names that already exist keep their
-behavior.
+Target command surface. Implemented today: `review` (profile-based), `--working`,
+`--profile`, `--rerun`, `show`, `status`, `list`, `prune`, `init`, `settings`
+and `debug capture`; the rest is planned.
 
 | Command | Behavior |
 | --- | --- |
@@ -168,11 +169,10 @@ behavior.
 | `config [PATH]` | Effective guidance and its origin for the repository or one path. |
 | `settings ...`, `init` | See [User configuration](#user-configuration). |
 | `debug capture` | The current `capture` diagnostic, moved off the main surface. |
-| `database migrate` | Server operators only; moves out of the user command listing. |
 
 ### Exit codes
 
-`review` keeps its current table. `review status` reports the record's state:
+`review` keeps its table in the [CLI reference](cli.md#exit-codes). `review status` reports the record's state:
 
 | Code | Meaning |
 | --- | --- |
@@ -182,7 +182,6 @@ behavior.
 | `3` | A review is still running. |
 | `4` | The latest review failed or is partial. |
 | `5` | The latest review was cancelled or interrupted. |
-| `130` | The inspection itself was interrupted. |
 
 Completion and findings stay separate: whether a completed review reported
 bugs is read from `show --format json`, not from `status`.

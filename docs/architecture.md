@@ -31,6 +31,7 @@ alone do not establish isolation.
 | `engine` | Shared preparation, investigation lifecycle and report acceptance | Uses workspace/core/runner; no CLI/worker dependency |
 | `runner` | Bounded API investigation and captured-source tool dispatch | Uses workspace/core; no control-plane or publication authority |
 | `worker` | Durable execution orchestration, heartbeat and fenced completion | Calls store/engine/runner; no HTTP or GitHub implementation yet |
+| `records` | Local review history as private JSON files | Uses core/engine/home; no database |
 | `store` | PostgreSQL jobs/history, transactions, leases and migrations | Calls core/engine contracts; no SCM or provider credentials |
 | `scripts` | Repository docs/pins and runtime artifact checks | Development tooling, not application imports |
 
@@ -78,11 +79,12 @@ pretending that cross-compilation validates a CGO runtime.
 
 ## Persistence
 
-PostgreSQL 17 with pinned `pgx` is the implemented optional durable store.
+PostgreSQL 17 with pinned `pgx` is the server's durable job store; the CLI keeps
+local history as files in `records`.
 Scopes use compare-and-swap generations; jobs have idempotency keys and fenced
 execution leases. Migrations are embedded, checksummed and applied explicitly.
 No pgvector, broker, Redis or dual SQLite/Postgres adapter is needed. See
-[storage](storage.md). Database-free review still uses engine/runner directly.
+[storage](storage.md). Local review uses engine/runner and `records`, never the store.
 Do not add organization billing/tenancy machinery for an unrelated SaaS design.
 Enterprise access control still needs an explicit design before multi-user
 network exposure.
