@@ -8,12 +8,14 @@ import (
 	"runtime/debug"
 )
 
-const usage = `Usage: diffuse [version|help|init|login|settings|review|eval|debug]
+const usage = `Usage: diffuse [version|help|init|login|doctor|settings|review|eval|debug]
 
   init [--name NAME] [--kind api|claude|codex|command] [--endpoint URL] [--model ID]
     Write an execution profile to ~/.diffuse/config.toml (DIFFUSE_HOME overrides).
   login [PROFILE] [-- vendor args]
     Sign a claude or codex profile in with the vendor's own flow, into a private directory.
+  doctor [PROFILE] [--format text|json]
+    Check a profile (sandbox, sign-in, key) without calling a model.
   settings list | get KEY | set KEY VALUE | unset KEY | path
     Inspect and edit the configuration.
 
@@ -56,6 +58,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "eval" {
 		return evalCommand(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "doctor" {
+		return doctorCommand(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "login" {
 		return loginCommand(args[1:], stdout, stderr)
