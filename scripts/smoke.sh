@@ -36,23 +36,23 @@ git add example.txt
 printf 'after\n' > example.txt
 printf 'untracked\n' > extra.txt
 index=$(git hash-object --no-filters .git/index)
-"$binary" capture --committed --base "$base" > "$directory/committed.json"
+"$binary" debug capture --committed --base "$base" > "$directory/committed.json"
 grep -q '"text": "committed"' "$directory/committed.json"
 if grep -q '"text": "after"' "$directory/committed.json"; then
     echo 'Committed capture included dirty source.' >&2
     exit 1
 fi
-"$binary" capture > "$directory/default.json"
+"$binary" debug capture > "$directory/default.json"
 grep -q '"text": "after"' "$directory/default.json"
 if grep -q '"path": "extra.txt"' "$directory/default.json"; then
     echo 'Default capture included an untracked file.' >&2
     exit 1
 fi
-"$binary" capture --include-untracked > "$directory/explicit.json"
+"$binary" debug capture --include-untracked > "$directory/explicit.json"
 grep -q '"path": "extra.txt"' "$directory/explicit.json"
 test "$index" = "$(git hash-object --no-filters .git/index)"
 code=0
-"$binary" capture --base diffuse-missing-base > "$directory/error.json" 2> "$directory/error.txt" || code=$?
+"$binary" debug capture --base diffuse-missing-base > "$directory/error.json" 2> "$directory/error.txt" || code=$?
 test "$code" -eq 1
 test ! -s "$directory/error.json"
 printf 'CLI smoke test passed.\n'

@@ -12,6 +12,6 @@ the admitted base/head source in memory. `Request` and `Exclusions` return
 defensive copies; `Validate` checks core report semantics. `Prepared.Review`
 invokes the API runner over cloned admitted source; the package-level `Review`
 also performs preparation. Optional durable
-orchestration lives in `server`/`store`, without making database-free review depend
+orchestration lives in `worker`/`store`, without making database-free review depend
 on either. No GitHub workflow or external-agent process adapter is implemented yet.
 See [preparation contracts](../../docs/preparation.md).

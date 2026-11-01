@@ -54,7 +54,7 @@ inspection succeeds, independent of the saved outcome, and invoke no model.
 - Cancellation writes a terminal cancelled report and revokes authority. Late
   results cannot overwrite it, even before the next worker heartbeat.
 
-`server.RecordReview` consumes preparation, renews its 30-second lease every ten
+`worker.RecordReview` consumes preparation, renews its 30-second lease every ten
 seconds, executes the shared engine and persists output.
 Renewal failure cancels investigation. The CLI allows one attempt by default,
 avoiding automatic repeat calls after uncertain process failure. The store can

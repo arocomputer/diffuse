@@ -16,7 +16,7 @@ does not establish review quality; do not make performance or delivery-time
 claims without measurements.
 
 Use one module with packages under `src/`: `cli`, `core`, `workspace`,
-`engine`, `server`, `store` and `runner`. Do not create a `cloud` package, separate SDK, public
+`engine`, `worker`, `store` and `runner`. Do not create a `cloud` package, separate SDK, public
 wire protocol, or fleet of microservices before a concrete use needs them.
 Separate execution processes when credentials require it; directory names
 alone do not establish isolation.
@@ -26,9 +26,9 @@ alone do not establish isolation.
 | `cli` | Arguments, cancellation, capture JSON and review text/JSON | Calls engine/workspace/runner; no Git parsing or review domain logic |
 | `workspace` | Capture, disclosure, anchors and identity | Uses core; no CLI/server/provider dependency |
 | `core` | Report/input types and pure validation | Standard library only; no filesystem, network, storage or subprocesses |
-| `engine` | Shared preparation, investigation lifecycle and report acceptance | Uses workspace/core/runner; no CLI/server dependency |
+| `engine` | Shared preparation, investigation lifecycle and report acceptance | Uses workspace/core/runner; no CLI/worker dependency |
 | `runner` | Bounded API investigation and captured-source tool dispatch | Uses workspace/core; no control-plane or publication authority |
-| `server` | Durable execution orchestration, heartbeat and fenced completion | Calls store/engine/runner; no HTTP or GitHub implementation yet |
+| `worker` | Durable execution orchestration, heartbeat and fenced completion | Calls store/engine/runner; no HTTP or GitHub implementation yet |
 | `store` | PostgreSQL jobs/history, transactions, leases and migrations | Calls core/engine contracts; no SCM or provider credentials |
 | `scripts` | Repository docs/pins and runtime artifact checks | Development tooling, not application imports |
 

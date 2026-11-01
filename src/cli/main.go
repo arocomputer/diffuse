@@ -7,11 +7,7 @@ import (
 	"os"
 )
 
-const usage = `Usage: diffuse [version|help|capture|review|database]
-
-  capture [--base REV] [--committed | --include-untracked]
-    Print a captured local change manifest as JSON. Default: working tree vs HEAD.
-    --committed selects branch history and locally discovered or explicit base.
+const usage = `Usage: diffuse [version|help|review|debug|database]
 
   review --endpoint URL --model ID [--base REV] [--working] [--format text|json]
     Review committed branch changes with an explicitly selected Chat Completions API.
@@ -22,14 +18,21 @@ const usage = `Usage: diffuse [version|help|capture|review|database]
   database migrate [--database-env NAME]
     Explicitly apply checksummed review-store migrations.
 
-capture never calls a provider. review can disclose admitted source to your endpoint.
+  debug capture [--base REV] [--committed | --include-untracked]
+    Print a captured local change manifest as JSON; calls no provider.
+
+review can disclose admitted source to your endpoint.
 No server or external-agent process adapter is implemented.
 `
 
 // run handles the CLI without exiting, so callers can test its status.
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "capture" {
-		return capture(args[1:], stdout, stderr)
+	if len(args) > 0 && args[0] == "debug" {
+		if len(args) > 1 && args[1] == "capture" {
+			return capture(args[2:], stdout, stderr)
+		}
+		fmt.Fprintln(stderr, "diffuse debug: use 'diffuse debug capture --help'")
+		return 2
 	}
 	if len(args) > 0 && args[0] == "review" {
 		if len(args) > 1 && (args[1] == "show" || args[1] == "status" || args[1] == "cancel") {

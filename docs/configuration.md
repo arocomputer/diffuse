@@ -2,50 +2,24 @@
 
 There is no v2 configuration file, settings database, subscription login, server URL,
 repository policy resolver or organization policy yet. Proposed CLI settings in
-[the roadmap](cli.md) are not currently parsed. Files in a reviewed repository
+[the plan](plan.md#user-configuration) are not currently parsed. Files in a reviewed repository
 such as `.diffuse/` or instruction documents do not configure execution. Known
 agent instruction/configuration paths are withheld by preparation unless the
 operator explicitly allows them. They never gain privileged instruction status.
 
 ## CLI
 
-| Invocation | Behavior |
-| --- | --- |
-| `diffuse`, `help`, `-h`, `--help` | Print top-level help |
-| `version`, `--version` | Print the development version; not a release identity |
-| `capture [--base REV] [--committed \| --include-untracked]` | Print a local change manifest |
-| `capture --help` | Print diagnostic flag help |
-| `review --endpoint URL --model ID [--base REV]` | API-backed committed-branch review |
-| `review --help` | Print review disclosure, credentials, output and budget flags |
-| `review --database-env NAME --scope SCOPE --job-key KEY ...` | Opt in to durable execution/history |
-| `review show\|status\|cancel ID [--database-env NAME]` | Read/cancel a persisted review, without a model |
-| `database migrate [--database-env NAME]` | Explicit checksummed schema migration |
-
-Capture defaults to `--base HEAD` and excludes non-ignored untracked files unless
-requested. It accepts no positional repository argument; run from the checkout
-or a subdirectory. Bases must resolve locally to commits; unborn HEAD, absent
+Commands, flags and exit codes are in the [CLI reference](cli.md). Flags use the
+standard Go parser, not a persisted settings layer. `debug capture` defaults to
+`--base HEAD` and excludes non-ignored untracked files unless requested. It
+accepts no positional repository argument; run from the checkout or a
+subdirectory. Bases must resolve locally to commits; unborn HEAD, absent
 revisions and unsupported repositories fail rather than fetch or infer a base.
-Flags are defined with the standard Go flag parser, not a persisted settings layer.
 `--committed` switches to committed-object source and a unique merge-base; when
 no base is supplied, a single local remote HEAD must identify the default.
 It rejects untracked inclusion as an invalid combination. Discovery ambiguity,
 unrelated histories and multiple merge bases are errors, not guessed fallbacks.
 See [capture](capture.md) for input semantics, limits and source disclosure.
-
-### Current process exit codes
-
-| Code | Meaning |
-| --- | --- |
-| `0` | Help/version printed or capture manifest written successfully |
-| `1` | Capture/read/resolve/output failure |
-| `2` | Unsupported command or invalid arguments |
-
-Interrupt/termination signals cancel capture; its handled failure returns `1`.
-These are current diagnostic semantics, not the future `review status` contract.
-No review was completed merely because capture returned zero. Review has a
-separate exit contract: `0` completed/no findings, `1` completed/findings,
-`2` invalid configuration/arguments, `3` failed, `4` partial, `130` cancelled.
-See [review](review.md) for all flags and failure behavior.
 
 ## Environment and secrets
 

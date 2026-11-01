@@ -1,5 +1,5 @@
-// Package server coordinates durable review work; no network service is exposed yet.
-package server
+// Package worker executes durable review work under a fenced lease; no network service is exposed yet.
+package worker
 
 import (
 	"context"
