@@ -60,8 +60,9 @@ one flat config written by `diffuse setup` with an arrow-key list; `doctor`, `up
 check to a pull request from CI; a release workflow and self-update (no release
 published yet); an evaluation tool and a small corpus; an import-rule check that keeps
 [src/README.md](src/README.md) true. The packages are `engine` (with `engine/report`
-and `engine/capture`), `agents` (with `agents/share`, `agents/claude`, `agents/codex`
-and `agents/diffuse`), `store`, `publish` and `cli`.
+and `engine/capture`), `agents` (with `agents/share`, its `sandbox` and `tools`,
+`agents/claude`, `agents/codex` and `agents/diffuse`), `store` (`home`, `config`,
+`reviews`), `publish/github` and `cli` (`term`, `review`, `manage`, `complete`).
 
 ## Next, in order
 
@@ -92,7 +93,7 @@ per pinned agent because vendors change their hostnames, is a separate later ste
 
 ### 4. The review tools — tools and the `diffuse` reviewer built, agents next
 
-Built: the four tools `read`, `search`, `report` and `finish` in `agents/share` (`tools.go`),
+Built: the four tools `read`, `search`, `report` and `finish` in `agents/share/tools`,
 transport-agnostic; a short `instructions.md` about judgment only, with the
 output contract in the tool descriptions and schemas; `report` validates the anchor and
 the quote at once and answers with the true line text on a mismatch; `finish` refuses

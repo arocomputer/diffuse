@@ -1,0 +1,9 @@
+{
+  "language": "go",
+  "expected": [
+    {
+      "path": "counter/counter.go",
+      "line": 26
+    }
+  ]
+}

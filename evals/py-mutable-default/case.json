@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "notify/messages.py",
-      "line": 19
-    }
-  ]
-}

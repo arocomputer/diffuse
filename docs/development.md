@@ -17,7 +17,7 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 | Command | Behavior |
 | --- | --- |
 | `./x` / `./x check` | Formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests |
-| `./x test [args]` | Race-enabled tests; args go to `go test` and default to `./...` (`./x test ./src/cli -run Setup`) |
+| `./x test [args]` | Race-enabled tests; args go to `go test` and default to `./...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` / `./x fmt [--check]` | Formatting, tidy diff, vet, actionlint and shellcheck / rewrite or check formatting |
 | `./x build` | Build `bin/diffuse` |
@@ -43,7 +43,7 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   exclusions and overrides.
 - `engine/capture` (`load`): the loader that reads a materialized directory back
   (round trip, symlinks and special files refused).
-- `agents/share` (`tools`, `bash`, `instructions`): each rule of the review tools (a wrong quote refused with the true line and the
+- `agents/share/tools`, `agents/share/sandbox`, `agents/share` (`instructions`): each rule of the review tools (a wrong quote refused with the true line and the
   retry stored with it, non-commentable and blank lines, duplicates, `completed` refused while a file
   is unread, an empty file read at end-of-file but not a file whose line is too long to
   return, withheld files forcing `partial`, a refusal withdrawing a finish accepted in the
@@ -60,14 +60,14 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   prose answered by one reminder, credentials, redirects, truncation, budgets,
   cancellation, fail-closed cases; bash offered only with a sandbox, and a real
   sandboxed run where the host allows it).
-- `agents/share` (`run`, `sandbox`, `login`, `install`): the environment is scrubbed, output is bounded and killed with its process
+- `agents/share` (`run`, `login`, `install`): the environment is scrubbed, output is bounded and killed with its process
   group, and a real bubblewrap run hides sentinels in a fake home PATH directory and
   another host directory outside the allowlist while keeping the change copy read-only,
   and cannot replace its executable through a symlinked agent home or by swapping out
   the launcher symlink in its read-only home.
   Doctor also runs a stand-in inside the sandbox (skipped where namespaces are
   unavailable; the host sentinels need a checkout outside `/tmp`).
-- `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
+- `cli/review`, `cli/manage`, `cli/complete`, `cli/term`, `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
   `--publish` against a fake GitHub, agent reviewers and the `diffuse` reviewer with hosted
   and local providers, the guidance file reaching the model from the base revision,
   `doctor`; the stub model reads through `bash` on a host with a sandbox and through
@@ -76,13 +76,13 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   without severity, clean, failed), and release updates against a loopback fake
   (checksums, atomic replacement, read-only checks, manual fallbacks and rejected HTTP
   redirects).
-- `store`, `publish`: strict parsing, record lifecycle, the summary comment
+- `store/config`, `store/reviews`, `publish/github`: strict parsing, record lifecycle, the summary comment
   created then edited in place (or replaced when it cannot be edited), findings never
   posted twice (only a marker by the publisher's own bot login counts), stale-head
   refusal, text neutralization, golden files for each body.
 
 Golden files live in a `testdata` directory beside the renderer; after an intended
-output change run `go test ./src/cli ./src/publish -update` and review the diff.
+output change run `go test ./src/cli/review ./src/publish/github -update` and review the diff.
 - `scripts/evals`: scoring, the verification experiment, and that every shipped corpus
   label points at a real added line.
 
@@ -148,7 +148,7 @@ Release assets are:
   stem, with `diffuse`, `LICENSE`, `NOTICE` and `TRADEMARKS.md`. Binaries are built with
   `CGO_ENABLED=0`: the Linux binaries are static and the macOS binaries link only the
   system libraries. They are built with `-trimpath` and stamped using
-  `-ldflags "-s -w -X main.version=${VERSION}"`.
+  `-ldflags "-s -w -X github.com/arocomputer/diffuse/src/cli/manage.version=${VERSION}"`.
 - `diffuse.cdx.json`, the existing CycloneDX SBOM from `go run ./scripts/sbom VERSION`.
 - `SHA256SUMS`, covering all four archives **and the SBOM**.
 - `SHA256SUMS.bundle.json`, a cosign keyless signature bundle for `SHA256SUMS`,

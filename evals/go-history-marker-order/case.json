@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "install/install.go",
-      "line": 29
-    }
-  ]
-}

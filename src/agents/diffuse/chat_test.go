@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/arocomputer/diffuse/src/agents/share"
+	"github.com/arocomputer/diffuse/src/agents/share/sandbox"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
@@ -445,7 +446,7 @@ func TestBashReplacesReadAndSearchOnlyWhenASandboxIsGiven(t *testing.T) {
 	if without.profile.Tools != "read, search, report, finish" || !strings.HasSuffix(system(false), environment) {
 		t.Fatalf("profile without a shell = %+v", without.profile)
 	}
-	with, err := New(Config{Endpoint: "https://model.example/chat", Model: "model", Shell: &share.Shell{}})
+	with, err := New(Config{Endpoint: "https://model.example/chat", Model: "model", Shell: &sandbox.Shell{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +460,7 @@ func TestBashReplacesReadAndSearchOnlyWhenASandboxIsGiven(t *testing.T) {
 // report is accepted on what it finished with; the whole loop runs for real, inside
 // bubblewrap, where the host allows it.
 func TestBashModeReviewsTheMaterializedCopyInsideTheSandbox(t *testing.T) {
-	shell, err := share.NewShell(context.Background())
+	shell, err := sandbox.NewShell(context.Background())
 	if err != nil {
 		t.Skip(err)
 	}

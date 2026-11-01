@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/arocomputer/diffuse/src/agents/share"
+	"github.com/arocomputer/diffuse/src/agents/share/tools"
 )
 
 // Protocol names. Each selects one provider wire format for the same bounded loop.
@@ -49,7 +49,7 @@ type toolResult struct {
 // a reply (a failure's text is the user-visible reason), results appends the tool
 // outputs and remind appends the model's last text reply plus a user message.
 type protocol interface {
-	begin(system, user string, definitions []share.Definition)
+	begin(system, user string, definitions []tools.Definition)
 	build(ctx context.Context, config Config) (*http.Request, error)
 	parse(data []byte) (turn, error)
 	results(results []toolResult)

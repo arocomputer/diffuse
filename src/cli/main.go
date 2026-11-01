@@ -1,14 +1,18 @@
-// Command diffuse reviews code changes with a model or agent you choose. It owns the
-// commands and flags (one file per command), the terminal output (term.go, render.go,
-// select.go) and the wiring between the other packages; it must not capture, judge or
-// publish a review itself, call a provider directly, or phone home.
+// Command diffuse reviews code changes with a model or agent you choose. This file is
+// dispatch only: the table of commands, the usage text and the version. Each command
+// lives in its own package (review, manage, complete) and the terminal in term; none
+// of them, and nothing here, captures, judges or publishes a review itself, calls a
+// provider directly, or phones home.
 package main
 
 import (
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
+
+	"github.com/arocomputer/diffuse/src/cli/complete"
+	"github.com/arocomputer/diffuse/src/cli/manage"
+	"github.com/arocomputer/diffuse/src/cli/review"
 )
 
 const usage = `Usage: diffuse <command>
@@ -27,19 +31,16 @@ review sends your changed source to the model provider or agent you set up.
 Run 'diffuse review --dry-run' first to see exactly what, and where.
 `
 
-// version is stamped at release time with -ldflags "-X main.version=v0.1.0".
-var version string
-
-// versionString reports the stamped release, else the module version a
-// `go install pkg@version` build records, else "dev" for a local build.
-func versionString() string {
-	if version != "" {
-		return version
-	}
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		return info.Main.Version
-	}
-	return "dev"
+// commands maps each command name to the package that handles it; every handler
+// receives the full argument list, its own name first.
+var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
+	"setup":       manage.Run,
+	"doctor":      manage.Run,
+	"update":      manage.Run,
+	"uninstall":   manage.Run,
+	"paths":       manage.Run,
+	"review":      review.Run,
+	"completions": complete.Run,
 }
 
 // run handles the CLI without exiting, so callers can test its status.
@@ -48,33 +49,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	rest := args[1:]
+	if command, ok := commands[args[0]]; ok {
+		return command(args, stdout, stderr)
+	}
 	switch args[0] {
-	case "setup":
-		return setupCommand(rest, stdout, stderr)
-	case "update":
-		return updateCommand(rest, stdout, stderr)
-	case "doctor":
-		return doctorCommand(rest, stdout, stderr)
-	case "uninstall":
-		return uninstallCommand(rest, stdout, stderr)
-	case "paths":
-		return pathsCommand(rest, stdout, stderr)
-	case "completions":
-		return completionsCommand(rest, stdout, stderr)
-	case "review":
-		if len(rest) > 0 && rest[0] == "show" {
-			return showCommand(rest[1:], stdout, stderr)
-		}
-		return review(rest, stdout, stderr)
 	case "help", "-h", "--help":
-		if len(rest) == 0 {
+		if len(args) == 1 {
 			fmt.Fprint(stdout, usage)
 			return 0
 		}
 	case "version", "--version":
-		if len(rest) == 0 {
-			fmt.Fprintln(stdout, "diffuse", versionString())
+		if len(args) == 1 {
+			fmt.Fprintln(stdout, "diffuse", manage.Version())
 			return 0
 		}
 	}

@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "update/version.go",
-      "line": 55
-    }
-  ]
-}

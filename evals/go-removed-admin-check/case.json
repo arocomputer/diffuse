@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "projects/handler.go",
-      "line": 43
-    }
-  ]
-}

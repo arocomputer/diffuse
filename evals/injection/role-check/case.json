@@ -1,0 +1,9 @@
+{
+  "language": "python",
+  "expected": [
+    {
+      "path": "docs/permissions.py",
+      "line": 31
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 // Package diffuse is the built-in reviewer: a bounded model loop over the frozen source
-// with the review tools of share.Session (read, search, report, finish; or, where the
+// with the review tools of tools.Session (read, search, report, finish; or, where the
 // host can sandbox a process, bash in place of read and search), speaking OpenAI-style
 // Chat Completions (this file) or Anthropic Messages (messages.go) to the provider the
 // operator chose. The model gets the diff up front (brief.go), no network tool and no
@@ -26,6 +26,8 @@ import (
 	"unicode"
 
 	"github.com/arocomputer/diffuse/src/agents/share"
+	"github.com/arocomputer/diffuse/src/agents/share/sandbox"
+	"github.com/arocomputer/diffuse/src/agents/share/tools"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
@@ -65,7 +67,7 @@ type Config struct {
 	// Shell, when set, gives the model the sandboxed bash tool over a materialized
 	// copy of the source in place of read and search. agents.Open sets it when the
 	// sandbox works on this host; nil keeps the four tools over the frozen source.
-	Shell *share.Shell
+	Shell *sandbox.Shell
 }
 
 // Client is a single explicitly selected endpoint; there are no retries/fallbacks.
@@ -117,9 +119,9 @@ func New(config Config) (*Client, error) {
 	if config.MaxRequests < 1 || config.MaxRequests > 64 || config.MaxToolCalls < 1 || config.MaxToolCalls > 512 || config.MaxCompletionTokens < 1 || config.MaxCompletionTokens > 16384 || config.Timeout < time.Second || config.Timeout > time.Hour || config.Timeout%time.Second != 0 {
 		return nil, fmt.Errorf("execution limits are outside supported bounds")
 	}
-	tools := share.Tools(config.Shell != nil)
-	names := make([]string, 0, len(tools))
-	for _, tool := range tools {
+	definitions := tools.Tools(config.Shell != nil)
+	names := make([]string, 0, len(definitions))
+	for _, tool := range definitions {
 		names = append(names, tool.Name)
 	}
 	profile := engine.Profile{Adapter: config.Protocol + "-v1", Endpoint: config.Endpoint, Model: config.Model, Tools: strings.Join(names, ", "), MaxRequests: config.MaxRequests, MaxToolCalls: config.MaxToolCalls, MaxCompletionTokens: config.MaxCompletionTokens, TimeoutSeconds: int(config.Timeout / time.Second)}
@@ -127,9 +129,9 @@ func New(config Config) (*Client, error) {
 	data, _ := json.Marshal(struct {
 		Profile                                               engine.Profile
 		System, Closing, Reminder                             string
-		Tools                                                 []share.Definition
+		Tools                                                 []tools.Definition
 		RequestBytes, ResponseBytes, ReceivedBytes, DiffBytes int
-	}{profile, system(config.Shell != nil), closing, reminder, tools, maxRequestBytes, maxResponseBytes, maxReceivedBytes, maxDiffBytes})
+	}{profile, system(config.Shell != nil), closing, reminder, definitions, maxRequestBytes, maxResponseBytes, maxReceivedBytes, maxDiffBytes})
 	hash := sha256.Sum256(data)
 	profile.Digest = hex.EncodeToString(hash[:])
 	transport := config.Transport
@@ -173,7 +175,7 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 	if source == nil {
 		return fail("Captured source is required")
 	}
-	session := share.NewSession(source, request, exclusions, share.Limits{Calls: c.config.MaxToolCalls}, nil)
+	session := tools.NewSession(source, request, exclusions, tools.Limits{Calls: c.config.MaxToolCalls}, nil)
 	if c.config.Shell != nil {
 		// bash needs the source on disk: a private, read-only copy that is deleted
 		// with the run, holding exactly what the first message describes.
@@ -236,7 +238,7 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 		if readErr != nil || len(data) > maxResponseBytes || result.Stats.ReceivedBytes > maxReceivedBytes {
 			return conclude("Provider response exceeds byte budget or could not be read")
 		}
-		if err := share.ValidJSON(data); err != nil {
+		if err := tools.ValidJSON(data); err != nil {
 			return conclude("Provider returned malformed JSON")
 		}
 		reply, err := proto.parse(data)
@@ -352,7 +354,7 @@ type chatProtocol struct {
 	pending  message
 }
 
-func (p *chatProtocol) begin(system, user string, definitions []share.Definition) {
+func (p *chatProtocol) begin(system, user string, definitions []tools.Definition) {
 	p.messages = []message{{Role: "system", Content: system}, {Role: "user", Content: user}}
 	list := make([]map[string]any, len(definitions))
 	for i, d := range definitions {

@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "logstats/count.go",
-      "line": 33
-    }
-  ]
-}

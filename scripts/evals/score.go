@@ -27,9 +27,11 @@ type Expected struct {
 
 // Case is a labelled change. Its Git repository is the "repo" directory beside
 // case.json. A case with no Expected defects is a clean change: any finding on it
-// is noise.
+// is noise. Language names the language of the change, for people reading the
+// results; nothing is scored by it.
 type Case struct {
 	Name      string     `json:"name"`
+	Language  string     `json:"language,omitempty"`
 	Base      string     `json:"base,omitempty"`
 	Working   bool       `json:"working,omitempty"`
 	Tolerance int        `json:"tolerance,omitempty"`
@@ -114,7 +116,9 @@ func copyTree(src, dst string) error {
 	})
 }
 
-// Load reads every <root>/<case>/case.json, sorted by name.
+// Load reads every case under root, sorted by name. A directory holding case.json is
+// a case; one without is a group of cases, named <group>/<case>, which is how the
+// shared corpus is laid out (by kind: defects, clean, traps, ...).
 func Load(root string) ([]Case, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -126,39 +130,29 @@ func Load(root string) ([]Case, error) {
 			continue
 		}
 		dir := filepath.Join(root, entry.Name())
-		data, err := os.ReadFile(filepath.Join(dir, "case.json"))
-		if os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(dir, "case.json")); os.IsNotExist(err) {
+			members, err := os.ReadDir(dir)
+			if err != nil {
+				return nil, err
+			}
+			for _, member := range members {
+				if !member.IsDir() {
+					continue
+				}
+				c, err := load(filepath.Join(dir, member.Name()), entry.Name()+"/"+member.Name())
+				if os.IsNotExist(err) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				cases = append(cases, c)
+			}
 			continue
 		}
+		c, err := load(dir, entry.Name())
 		if err != nil {
 			return nil, err
-		}
-		c := Case{Dir: dir}
-		decoder := json.NewDecoder(strings.NewReader(string(data)))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&c); err != nil {
-			return nil, fmt.Errorf("%s: %v", dir, err)
-		}
-		if c.Name == "" {
-			c.Name = entry.Name()
-		}
-		if c.Tolerance == 0 {
-			c.Tolerance = defaultTolerance
-		}
-		if c.Tolerance < 0 || c.Tolerance > 20 {
-			return nil, fmt.Errorf("%s: tolerance must be 0-20", c.Name)
-		}
-		for _, e := range c.Expected {
-			if e.Line < 1 || e.Path == "" || path.Clean(e.Path) != e.Path || path.IsAbs(e.Path) || strings.HasPrefix(e.Path, "../") {
-				return nil, fmt.Errorf("%s: invalid expected defect %+v", c.Name, e)
-			}
-		}
-		isDir := func(sub string) bool {
-			info, err := os.Stat(filepath.Join(dir, sub))
-			return err == nil && info.IsDir()
-		}
-		if !isDir("repo") && !(isDir("base") && isDir("head")) {
-			return nil, fmt.Errorf("%s: needs a repo directory, or base and head directories", c.Name)
 		}
 		cases = append(cases, c)
 	}
@@ -167,6 +161,43 @@ func Load(root string) ([]Case, error) {
 	}
 	sort.Slice(cases, func(i, j int) bool { return cases[i].Name < cases[j].Name })
 	return cases, nil
+}
+
+// load reads one case from dir/case.json, named name unless the file names it; a
+// missing case.json is reported as os.ErrNotExist.
+func load(dir, name string) (Case, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "case.json"))
+	if err != nil {
+		return Case{}, err
+	}
+	c := Case{Dir: dir}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&c); err != nil {
+		return Case{}, fmt.Errorf("%s: %v", dir, err)
+	}
+	if c.Name == "" {
+		c.Name = name
+	}
+	if c.Tolerance == 0 {
+		c.Tolerance = defaultTolerance
+	}
+	if c.Tolerance < 0 || c.Tolerance > 20 {
+		return Case{}, fmt.Errorf("%s: tolerance must be 0-20", c.Name)
+	}
+	for _, e := range c.Expected {
+		if e.Line < 1 || e.Path == "" || path.Clean(e.Path) != e.Path || path.IsAbs(e.Path) || strings.HasPrefix(e.Path, "../") {
+			return Case{}, fmt.Errorf("%s: invalid expected defect %+v", c.Name, e)
+		}
+	}
+	isDir := func(sub string) bool {
+		info, err := os.Stat(filepath.Join(dir, sub))
+		return err == nil && info.IsDir()
+	}
+	if !isDir("repo") && !(isDir("base") && isDir("head")) {
+		return Case{}, fmt.Errorf("%s: needs a repo directory, or base and head directories", c.Name)
+	}
+	return c, nil
 }
 
 // Score counts how a set of findings relates to a case's labels.

@@ -29,7 +29,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("evals", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: ./x evals [flags] [DIR]\nDIR holds <case>/case.json with repo/ or base/ and head/ (default ./evals).")
+		fmt.Fprintln(stderr, "Usage: ./x evals [flags] [DIR]\nDIR holds <case>/case.json, or <group>/<case>/case.json, with repo/ or base/ and head/ (default ./evals).")
 		flags.PrintDefaults()
 	}
 	repeat := flags.Int("repeat", 1, "attempts per case, to expose run-to-run variance (1-20)")
