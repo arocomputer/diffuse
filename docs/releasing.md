@@ -1,7 +1,7 @@
 # Releasing
 
 How a Diffuse release is cut and verified. Nothing here has been released yet: no
-tag exists, and the workflow is added separately and has never run.
+tag exists, and `.github/workflows/release.yml` has never run.
 
 ## Versions and tags
 
@@ -31,3 +31,19 @@ architectures.
 - Support policy and how long old minors receive fixes.
 - Package managers (Homebrew tap, distro packages).
 - A public documentation site.
+
+## Cutting a release (when you decide to)
+
+1. Merge everything for the release to `v2` and let CI pass on both architectures.
+2. Update `docs/plan.md` and any "not released" statements, and confirm `LICENSE`,
+   `NOTICE` and `TRADEMARKS.md` are current.
+3. Tag the commit: `git tag -s v0.1.0 && git push origin v0.1.0`.
+4. The `Release` workflow runs `./x check`, builds the four binaries with the version
+   stamped in (`diffuse version`), writes `SHA256SUMS` and a CycloneDX SBOM
+   (`go run ./scripts/sbom`), attests provenance and the SBOM, and stages a **draft**
+   GitHub release. It never publishes.
+5. Download the draft's files, run the verification steps above, run one smoke review,
+   then publish the draft by hand.
+
+Dependabot keeps the pinned action SHAs in the workflow current. The workflow's pinned
+action versions were looked up at the time of writing and have not been exercised.
