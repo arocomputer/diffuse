@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 )
 
-const usage = `Usage: diffuse [version|help|init|login|settings|review|eval|debug]
+const usage = `Usage: diffuse [version|help|init|login|doctor|settings|review|eval|debug]
 
   init [--name NAME] [--kind api|claude|codex|command] [--endpoint URL] [--model ID]
     Write an execution profile to ~/.diffuse/config.toml (DIFFUSE_HOME overrides).
   login [PROFILE] [-- vendor args]
     Sign a claude or codex profile in with the vendor's own flow, into a private directory.
+  doctor [PROFILE] [--format text|json]
+    Check a profile (sandbox, sign-in, key) without calling a model.
   settings list | get KEY | set KEY VALUE | unset KEY | path
     Inspect and edit the configuration.
 
@@ -33,6 +36,21 @@ review can disclose admitted source to your endpoint.
 No server is implemented; external agents run sandboxed (see docs/agents.md).
 `
 
+// version is stamped at release time with -ldflags "-X main.version=v0.1.0".
+var version string
+
+// versionString reports the stamped release, else the module version a
+// `go install pkg@version` build records, else "dev" for a local build.
+func versionString() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return "dev"
+}
+
 // run handles the CLI without exiting, so callers can test its status.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "init" {
@@ -40,6 +58,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "eval" {
 		return evalCommand(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "doctor" {
+		return doctorCommand(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "login" {
 		return loginCommand(args[1:], stdout, stderr)
@@ -70,7 +91,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprint(stdout, usage)
 			return 0
 		case "version", "--version":
-			fmt.Fprintln(stdout, "diffuse v2-dev")
+			fmt.Fprintln(stdout, "diffuse", versionString())
 			return 0
 		}
 	}

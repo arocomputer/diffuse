@@ -13,6 +13,7 @@ may appear before or after its flags.
 | `version`, `--version` | Print the development version; not a release identity |
 | `init [--name NAME] [--kind api\|anthropic\|openai\|claude\|codex\|command] [--endpoint URL] [--model ID]` | Write an execution profile to `~/.diffuse/config.toml`; api profiles prompt for missing answers |
 | `login [PROFILE] [-- vendor args]` | Sign a `claude` or `codex` profile in with the vendor's own flow ([agents](agents.md)) |
+| `doctor [PROFILE] [--format text\|json]` | Check a profile without calling a model: sandbox, the agent starting inside it, sign-in or API key |
 | `settings list\|get KEY\|set KEY VALUE\|unset KEY\|path` | Inspect and edit the configuration |
 | `review [--profile NAME] [--base REV]` | Review committed branch changes with the default profile; `--endpoint`, `--model`, `--api-key-env` and budget flags override it |
 | `review --working [--include-untracked]` | Review working-tree changes instead of committed ones |
@@ -64,6 +65,10 @@ Whether a completed review reported findings is read from `review show --format 
 
 `0` success, `1` no matching review (`show`), `2` invalid arguments, `3` unreadable
 history. `show` of a review with no result yet returns the matching `status` code.
+
+### `doctor`
+
+`0` every check passed, `1` a check failed, `2` invalid arguments or no usable profile.
 
 ### `init`, `settings`, `login`
 

@@ -1,11 +1,14 @@
 package eval
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/arocomputer/diffuse/src/core"
+	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/workspace"
 )
 
 func finding(path string, line int) core.Finding { return core.Finding{Path: path, Line: line} }
@@ -81,5 +84,43 @@ func TestLoadValidatesCases(t *testing.T) {
 	}
 	if _, err := Load(t.TempDir()); err == nil {
 		t.Error("an empty root was accepted")
+	}
+}
+
+// TestSharedCorpusLabelsPointAtRealAddedLines builds every shipped case into a Git
+// repository, captures it as `review` would, and checks each expected defect is a
+// commentable added line, so a label can never silently drift off its code.
+func TestSharedCorpusLabelsPointAtRealAddedLines(t *testing.T) {
+	cases, err := Load("../../evals")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) < 6 {
+		t.Fatalf("expected the shared corpus, found %d cases", len(cases))
+	}
+	for _, c := range cases {
+		dir, base, working, cleanup, err := c.Open(context.Background())
+		if err != nil {
+			t.Fatal(c.Name, err)
+		}
+		prepared, err := engine.Prepare(context.Background(), dir, engine.Preparation{Capture: workspace.Options{Base: base, Committed: !working}})
+		if err != nil {
+			cleanup()
+			t.Fatal(c.Name, err)
+		}
+		cleanup()
+		request := prepared.Request()
+		if len(request.ChangedFiles) == 0 {
+			t.Errorf("%s: the change is empty", c.Name)
+		}
+		for _, e := range c.Expected {
+			found := false
+			for _, line := range request.Lines {
+				found = found || (line.Path == e.Path && line.Line == e.Line)
+			}
+			if !found {
+				t.Errorf("%s: expected defect %+v is not an added line", c.Name, e)
+			}
+		}
 	}
 }
