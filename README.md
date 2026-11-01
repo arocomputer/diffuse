@@ -11,8 +11,8 @@ and validates reports. Reviews are saved locally and can be reopened with
 `review show`, `status` and `list`. A PostgreSQL job store for the future server
 exists but is not used by the CLI. Agent CLIs (Claude Code, Codex, any command) run in a sandbox as
 [agent profiles](docs/agents.md). No HTTP service or GitHub integration exists yet. Offline tests are not evidence of useful model findings.
-No license has been selected for v2; do not treat this tree as
-already licensed open source. V1's license is unchanged.
+Licensed under the [Apache License 2.0](LICENSE). The preserved `v1` branch keeps
+its original license; v2 contains no v1 code.
 
 ## Build and check
 
@@ -45,7 +45,7 @@ including surrounding context. This still produces input, not an agent review.
 
 ## Local review
 
-An execution profile is required once; there is no chosen default or fallback.
+An execution profile is required once (a model API: `--kind anthropic`, `openai` or an OpenAI-compatible `api` endpoint; or an agent); there is no chosen default or fallback.
 To use an agent you already have (Claude Code or Codex, with your own login):
 
 ```sh
@@ -122,6 +122,12 @@ configuration, contracts, deployment, security and current implementation status
 
 Commands and exit codes are in the [CLI reference](docs/cli.md); the direction is in the
 [delivery plan](docs/plan.md). `debug capture` is a diagnostic, not the review interface.
+
+## License
+
+Apache-2.0, Copyright 2026 Fischer Hunt (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).
+The names and logos are not licensed ([trademarks](TRADEMARKS.md)). Third-party
+dependencies carry permissive licenses, which `./x check` verifies.
 
 ## Contact
 

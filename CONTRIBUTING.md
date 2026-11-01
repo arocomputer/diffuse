@@ -1,14 +1,17 @@
 # Contributing to Diffuse v2
 
-V2 is under active development. It captures local changes; it does not yet run
-reviews. The intended product and delivery sequence are in [the plan](docs/plan.md).
-The [documentation index](docs/README.md) distinguishes implemented and proposed work.
+V2 is under active development. The intended product and delivery sequence are in
+[the plan](docs/plan.md). The [documentation index](docs/README.md) distinguishes
+implemented and proposed work.
 
-**Licensing is pending.** Defer external code contributions and v1 code ports
-until the maintainer selects a license and confirms reuse rights. Bug reports
-and design discussion are welcome. Required notices on existing code remain.
-Direct licensing/reuse questions to **legal@aro.computer** and general inquiries
-to **contact@aro.computer**. Report vulnerabilities only through the private
+**License.** Diffuse is licensed under the [Apache License 2.0](LICENSE). By submitting
+a contribution you agree it is licensed under those terms (Apache-2.0 section 5), and
+you certify the [Developer Certificate of Origin](https://developercertificate.org/):
+sign off every commit with `git commit -s`, which adds a `Signed-off-by:` line with
+your real name and email. Do not contribute code you did not write or are not allowed
+to license this way, and do not copy or translate code from the `v1` branch, which has
+a different license. Direct licensing questions to **legal@aro.computer** and general
+inquiries to **contact@aro.computer**. Report vulnerabilities only through the private
 security channel described below.
 
 ## Set up a development checkout

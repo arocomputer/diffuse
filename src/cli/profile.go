@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -45,8 +46,12 @@ func newInvestigator(overrides config.Overrides) (engine.Investigator, config.Pr
 			return nil, profile, fmt.Errorf("timeout %q is not a duration like 5m", profile.Timeout)
 		}
 	}
-	if profile.Kind == "api" {
-		client, err := runner.New(runner.Config{Endpoint: profile.Endpoint, Model: profile.Model, APIKey: os.Getenv(profile.APIKeyEnv), MaxRequests: profile.MaxRequests, MaxToolCalls: profile.MaxToolCalls, MaxCompletionTokens: profile.MaxCompletionTokens, Timeout: timeout})
+	if protocol, isAPI := map[string]string{"api": runner.Chat, "anthropic": runner.Messages, "openai": runner.Responses}[profile.Kind]; isAPI {
+		key := os.Getenv(profile.APIKeyEnv)
+		if key == "" && (profile.Kind == "anthropic" || profile.Kind == "openai") {
+			return nil, profile, fmt.Errorf("%s is not set; export your %s API key", profile.APIKeyEnv, profile.Kind)
+		}
+		client, err := runner.New(runner.Config{Protocol: protocol, Endpoint: profile.Endpoint, Model: profile.Model, APIKey: key, MaxRequests: profile.MaxRequests, MaxToolCalls: profile.MaxToolCalls, MaxCompletionTokens: profile.MaxCompletionTokens, Timeout: timeout})
 		if err != nil {
 			return nil, profile, err
 		}
@@ -131,7 +136,7 @@ func initCommand(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("init", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	name := flags.String("name", "", "profile name (default: the kind, or \"default\" for api)")
-	kind := flags.String("kind", "api", "api (Chat Completions endpoint), claude, codex or command")
+	kind := flags.String("kind", "api", "api (Chat Completions endpoint), anthropic, openai, claude, codex or command")
 	endpoint := flags.String("endpoint", "", "api: exact Chat Completions URL")
 	model := flags.String("model", "", "model identifier (required for api, optional for agents)")
 	keyEnv := flags.String("api-key-env", "", "api: environment variable holding the provider key (default "+config.DefaultAPIKeyEnv+")")
@@ -154,16 +159,16 @@ func initCommand(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	reader := bufio.NewReader(input)
-	ask := func(value *string, prompt string) {
-		if *value != "" || *kind != "api" {
+	ask := func(value *string, prompt string, kinds ...string) {
+		if *value != "" || !slices.Contains(kinds, *kind) {
 			return
 		}
 		fmt.Fprintf(stderr, "%s: ", prompt)
 		line, _ := reader.ReadString('\n')
 		*value = strings.TrimSpace(line)
 	}
-	ask(endpoint, "Chat Completions URL (e.g. http://127.0.0.1:8000/v1/chat/completions)")
-	ask(model, "Model identifier")
+	ask(endpoint, "Chat Completions URL (e.g. http://127.0.0.1:8000/v1/chat/completions)", "api")
+	ask(model, "Model identifier", "api", "anthropic", "openai")
 	path, err := config.Path()
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse init:", err)
@@ -206,6 +211,9 @@ func initCommand(args []string, stdout, stderr io.Writer) int {
 	switch *kind {
 	case "api":
 		fmt.Fprintf(stdout, "Set the provider key in %s, then run 'diffuse review'.\n", firstNonEmpty(*keyEnv, config.DefaultAPIKeyEnv))
+	case "anthropic", "openai":
+		_, profile, _ := file.Resolve(os.Getenv, config.Overrides{Profile: *name})
+		fmt.Fprintf(stdout, "Export your API key as %s, then run 'diffuse review'.\n", profile.APIKeyEnv)
 	case "claude", "codex":
 		fmt.Fprintf(stdout, "Run 'diffuse login %s' to sign the agent in, then 'diffuse review'.\n", *name)
 		if _, profile, err := file.Resolve(os.Getenv, config.Overrides{Profile: *name}); err == nil {

@@ -4,8 +4,8 @@
 
 An independently operable, self-hosted reviewer for solo developers and teams.
 The operator chooses the agent and credentials. No mandatory Aro endpoint,
-entitlement check, paid tier, telemetry, or second provider is required. V2's
-open-source license remains a maintainer decision; v1 reuse rights still apply.
+entitlement check, paid tier, telemetry, or second provider is required. V2 is
+Apache-2.0 and written fresh, with no v1 code.
 
 Prioritize concrete correctness/security defects, evidence, low noise, and
 honest execution status. A completed review with no findings is not proof that
@@ -287,10 +287,15 @@ change in precision or recall for each feature above, or the feature is removed.
 The execution boundary becomes an interface with one contract: given pinned
 input and budgets, return a report that passes the shared validator.
 
-- **Adapter kinds** in a profile: `api` (the existing Chat Completions loop)
-  and new ones, selected by `kind` in `config.toml`.
-- **Anthropic Messages adapter** with native tool use, then a Responses
-  adapter, both under the same budgets, cancellation and no-retry rules.
+- **Adapter kinds** in a profile, selected by `kind` in `config.toml`. Implemented:
+  `api` (Chat Completions), `anthropic` (Messages), `openai` (Responses),
+  `claude`, `codex` and `command`, behind `engine.Investigator`, with `diffuse login`,
+  a scrubbed environment and a bubblewrap sandbox. Still pending: an egress
+  allowlist, isolation on macOS and Windows, and live validation against the
+  providers and the vendors' current CLIs.
+- **Anthropic Messages and Responses adapters** with native tool use, under the
+  same budgets, cancellation and no-retry rules (implemented from the providers'
+  documentation; not yet exercised live).
 - **External agent adapter** (Claude Code, Codex) using the operator's own
   login or key. Requirements before it ships: the captured workspace is
   delivered as a read-only directory; the process runs with an empty
