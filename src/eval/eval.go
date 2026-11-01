@@ -4,9 +4,12 @@
 package eval
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -36,8 +39,82 @@ type Case struct {
 	Dir       string     `json:"-"`
 }
 
-// Repo is the directory holding the case's Git repository.
+// Repo is the directory holding the case's Git repository, if it ships one.
 func (c Case) Repo() string { return filepath.Join(c.Dir, "repo") }
+
+// Open returns the repository to review, the base revision and whether the change is
+// the working tree. A case with a repo directory is used as is. A case with base and
+// head trees (how the shared corpus ships, since a repository cannot be nested in a
+// repository) is built into a temporary one: the base tree committed, then the head
+// tree committed on top, reviewed as HEAD~1 against HEAD. Call cleanup when done.
+func (c Case) Open(ctx context.Context) (dir, base string, working bool, cleanup func(), err error) {
+	if info, statErr := os.Stat(c.Repo()); statErr == nil && info.IsDir() {
+		return c.Repo(), c.Base, c.Working, func() {}, nil
+	}
+	temp, err := os.MkdirTemp("", "diffuse-eval-")
+	if err != nil {
+		return "", "", false, nil, err
+	}
+	cleanup = func() { os.RemoveAll(temp) }
+	git := func(args ...string) error {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "init.templateDir=", "-c", "core.hooksPath=" + os.DevNull, "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = temp
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + temp, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_AUTHOR_NAME=Diffuse", "GIT_AUTHOR_EMAIL=eval@example.invalid", "GIT_COMMITTER_NAME=Diffuse", "GIT_COMMITTER_EMAIL=eval@example.invalid"}
+		if out, runErr := cmd.CombinedOutput(); runErr != nil {
+			return fmt.Errorf("git %s: %v: %s", args[0], runErr, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	fail := func(e error) (string, string, bool, func(), error) { cleanup(); return "", "", false, nil, e }
+	if err := git("init", "-q"); err != nil {
+		return fail(err)
+	}
+	for i, tree := range []string{"base", "head"} {
+		if i == 1 {
+			entries, _ := os.ReadDir(temp)
+			for _, entry := range entries {
+				if entry.Name() != ".git" {
+					os.RemoveAll(filepath.Join(temp, entry.Name()))
+				}
+			}
+		}
+		if err := copyTree(filepath.Join(c.Dir, tree), temp); err != nil {
+			return fail(err)
+		}
+		if err := git("add", "-A"); err != nil {
+			return fail(err)
+		}
+		if err := git("commit", "-q", "--allow-empty", "-m", tree); err != nil {
+			return fail(err)
+		}
+	}
+	return temp, "HEAD~1", false, cleanup, nil
+}
+
+// copyTree copies regular files from src into dst, refusing symlinks and special files.
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(src, name)
+		if err != nil || relative == "." {
+			return err
+		}
+		target := filepath.Join(dst, relative)
+		switch {
+		case entry.IsDir():
+			return os.MkdirAll(target, 0o700)
+		case entry.Type().IsRegular():
+			data, err := os.ReadFile(name)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(target, data, 0o600)
+		}
+		return fmt.Errorf("%s: only regular files and directories are allowed in a case", relative)
+	})
+}
 
 // Load reads every <root>/<case>/case.json, sorted by name.
 func Load(root string) ([]Case, error) {
@@ -78,8 +155,12 @@ func Load(root string) ([]Case, error) {
 				return nil, fmt.Errorf("%s: invalid expected defect %+v", c.Name, e)
 			}
 		}
-		if info, err := os.Stat(c.Repo()); err != nil || !info.IsDir() {
-			return nil, fmt.Errorf("%s: missing repo directory", c.Name)
+		isDir := func(sub string) bool {
+			info, err := os.Stat(filepath.Join(dir, sub))
+			return err == nil && info.IsDir()
+		}
+		if !isDir("repo") && !(isDir("base") && isDir("head")) {
+			return nil, fmt.Errorf("%s: needs a repo directory, or base and head directories", c.Name)
 		}
 		cases = append(cases, c)
 	}

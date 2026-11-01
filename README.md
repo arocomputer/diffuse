@@ -74,7 +74,8 @@ In CI, `diffuse review --publish` posts the review and a check to the pull reque
 the job's own token, no server needed ([github](docs/github.md)).
 
 `diffuse review --verify` drops findings a second independent run cannot reproduce, and
-`diffuse eval` scores a profile against labelled cases ([evals](docs/evals.md)).
+`diffuse eval` scores a profile against labelled cases ([evals](docs/evals.md); a small
+shared corpus is in [`evals/`](evals/README.md)).
 
 Reviews are saved under `~/.diffuse/reviews`. `diffuse review show` reopens the newest
 one for `HEAD`, `review status` reports its state for scripts, and reviewing identical

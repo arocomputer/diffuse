@@ -4,5 +4,7 @@
 !go.sum
 !src/
 !src/**
+!evals/
+!evals/**
 !scripts/
 !scripts/integration.sh
