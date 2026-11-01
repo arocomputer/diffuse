@@ -54,7 +54,7 @@ To use an agent you already have (Claude Code or Codex, with your own login):
 ./bin/diffuse review
 ```
 
-See [agents](docs/agents.md) for the sandbox and its limits. For a local server
+Run `diffuse doctor` to check a profile before reviewing. See [agents](docs/agents.md) for the sandbox and its limits. For a local server
 implementing the supported Chat Completions protocol:
 
 ```sh

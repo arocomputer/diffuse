@@ -23,6 +23,19 @@ The agent's HOME is `~/.diffuse/agents/<profile>`, so its login stays separate f
 your real one. Whether a subscription may be used this way is governed by the
 provider's terms, which Diffuse does not check.
 
+Check a profile before relying on it:
+
+```sh
+diffuse doctor claude
+ok   configuration: claude at /usr/local/bin/claude, sandbox bwrap
+ok   starts in the sandbox: 2.1.314 (Claude Code)
+FAIL signed in: not signed in; run 'diffuse login' for this profile
+```
+
+`doctor` runs the agent's `--version` and sign-in status inside the same sandbox and
+environment a review uses, sends no source and calls no model. For API profiles it
+checks the endpoint, the model and that the key variable is set.
+
 ## What the agent can see
 
 Each run writes a temporary directory containing `base/` and `head/` copies of the
