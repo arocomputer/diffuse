@@ -1,10 +1,15 @@
 // The review that carries new findings: one inline comment per finding, or every
-// finding folded into the review body when GitHub rejects a line.
+// finding folded into the review body when GitHub rejects a line; and the reading of
+// those back, so a later run can tell the reviewer what was already reported.
 
 package github
 
 import (
+	"context"
 	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/arocomputer/diffuse/src/engine/report"
@@ -73,4 +78,94 @@ func renderFinding(finding report.Finding, bodyLimit int) string {
 // severityLabel is the Markdown badge for a severity: text and an emoji, never an image.
 func severityLabel(severity report.Severity) string {
 	return map[report.Severity]string{report.P0: "🔴 **P0**", report.P1: "🟠 **P1**", report.P2: "🟡 **P2**"}[severity]
+}
+
+// Posted is a finding already on the pull request, as the publisher's own bot wrote it:
+// where it was anchored and its title as posted.
+type Posted struct {
+	Path  string
+	Line  int
+	Title string
+}
+
+// foldedLocation opens one finding in a folded review body: its `path:line` line.
+var foldedLocation = regexp.MustCompile("^`(.+):([0-9]+)`$")
+
+// Reported lists the findings the publisher's own bot already posted on the pull
+// request, newest first by the time the comment or review was posted, inline and
+// folded merged together (the findings of one folded body keep its order): the inline
+// comments carrying a finding marker and the findings folded into its review bodies.
+// It reads only; `review --publish` gives the list to the reviewer so it does not
+// report them again, with the fingerprint check at publish time as the safety net.
+// The listing limits of list apply.
+func Reported(ctx context.Context, t Target) ([]Posted, error) {
+	if t.BotLogin == "" {
+		t.BotLogin = DefaultBotLogin
+	}
+	c := &client{target: t, http: newHTTP()}
+	type dated struct {
+		at string
+		Posted
+	}
+	var all []dated
+	comments, err := c.list(ctx, fmt.Sprintf("/repos/%s/pulls/%d/comments", t.Repo, t.Number))
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range comments {
+		if c.own(it) && findingMarker.MatchString(it.Body) && it.Path != "" {
+			line := it.Line
+			if line == 0 {
+				line = it.OriginalLine
+			}
+			all = append(all, dated{it.CreatedAt, Posted{Path: it.Path, Line: line, Title: postedTitle(it.Body)}})
+		}
+	}
+	reviews, err := c.list(ctx, fmt.Sprintf("/repos/%s/pulls/%d/reviews", t.Repo, t.Number))
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range reviews {
+		if c.own(it) {
+			for _, p := range folded(it.Body) {
+				all = append(all, dated{it.SubmittedAt, p})
+			}
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].at > all[j].at })
+	posted := make([]Posted, len(all))
+	for i, d := range all {
+		posted[i] = d.Posted
+	}
+	return posted, nil
+}
+
+// postedTitle reads a finding's title back from the first line renderFinding wrote:
+// the badge and separator before it, and the bold marks around it, are dropped.
+func postedTitle(body string) string {
+	title := firstLine(body)
+	if _, rest, found := strings.Cut(title, "** · "); found {
+		title = rest
+	}
+	return strings.TrimSpace(strings.Trim(title, "*"))
+}
+
+// folded reads the findings back from a review body foldFindings wrote: each opens
+// with its `path:line` line after a rule, then its rendered finding. A body without a
+// finding marker, such as the one-line body of an inline review, yields nothing.
+func folded(body string) []Posted {
+	if !findingMarker.MatchString(body) {
+		return nil
+	}
+	var out []Posted
+	for _, segment := range strings.Split(body, "\n\n---\n")[1:] {
+		location, rest, found := strings.Cut(segment, "\n\n")
+		match := foldedLocation.FindStringSubmatch(location)
+		if !found || match == nil || !findingMarker.MatchString(rest) {
+			continue
+		}
+		line, _ := strconv.Atoi(match[2])
+		out = append(out, Posted{Path: match[1], Line: line, Title: postedTitle(rest)})
+	}
+	return out
 }

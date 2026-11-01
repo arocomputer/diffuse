@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/arocomputer/diffuse/src/engine/capture"
@@ -22,10 +23,20 @@ type Preparation struct {
 	Disclosure capture.Policy
 	// Instructions is optional operator guidance, at most MaxInstructions bytes.
 	Instructions string
+	// Reported is what earlier runs already posted on the pull request, one
+	// "path:line title" entry each without control characters, at most MaxReported
+	// bytes in all. It becomes the request's data field of the same name, apart from
+	// the instructions, so the reviewer avoids repeating a finding without ever
+	// taking comment text as guidance.
+	Reported []string
 }
 
-// MaxInstructions bounds operator guidance so it cannot crowd out the change.
-const MaxInstructions = 4000
+// MaxInstructions bounds operator guidance so it cannot crowd out the change;
+// MaxReported bounds the list of findings already on the pull request the same way.
+const (
+	MaxInstructions = 4000
+	MaxReported     = 4 << 10
+)
 
 // Prepared owns frozen admitted context held in memory; it holds no files.
 type Prepared struct {
@@ -39,6 +50,13 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if len(options.Instructions) > MaxInstructions || strings.ContainsRune(options.Instructions, 0) || !utf8.ValidString(options.Instructions) {
 		return nil, fmt.Errorf("instructions must be valid text of at most %d bytes", MaxInstructions)
 	}
+	size := 0
+	for _, entry := range options.Reported {
+		size += len(entry)
+		if size > MaxReported || !utf8.ValidString(entry) || strings.ContainsFunc(entry, unicode.IsControl) {
+			return nil, fmt.Errorf("the already-reported list must be valid text without control characters, at most %d bytes", MaxReported)
+		}
+	}
 	captured, err := capture.Capture(ctx, directory, options.Capture)
 	if err != nil {
 		return nil, err
@@ -50,7 +68,8 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	admitted.Request.Instructions = options.Instructions
+	admitted.Request.Instructions = strings.TrimSpace(options.Instructions)
+	admitted.Request.Reported = append([]string(nil), options.Reported...)
 	return &Prepared{snapshot: admitted, exclusions: exclusions}, nil
 }
 
@@ -60,6 +79,7 @@ func (p *Prepared) Request() report.Request {
 	r.ChangedFiles = append([]string(nil), r.ChangedFiles...)
 	r.ExcludedFiles = append([]string(nil), r.ExcludedFiles...)
 	r.Lines = append([]report.ChangedLine(nil), r.Lines...)
+	r.Reported = append([]string(nil), r.Reported...)
 	return r
 }
 
@@ -74,6 +94,11 @@ func (p *Prepared) Exclusions() []capture.Exclusion {
 // GuidanceIgnored says why the base revision's capture.GuidancePath was present but
 // not used, or is empty when it was used or absent.
 func (p *Prepared) GuidanceIgnored() string { return p.snapshot.GuidanceIgnored }
+
+// Author is the family hint capture.Author read from the reviewed commits: which model
+// family, if any, their messages and branch say wrote them; capture.Unknown for
+// working-tree input.
+func (p *Prepared) Author() string { return p.snapshot.Author }
 
 // Validate checks a report against the pinned identity, evidence and coverage.
 func (p *Prepared) Validate(rep report.Report) error {

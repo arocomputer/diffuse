@@ -34,8 +34,19 @@ workflow is the way to publish today.
   never fail the check by themselves. A cancelled run (Ctrl-C or a job stop while the
   model works) posts only the check, on a fresh 15-second budget.
 
+Before the review, `--publish` reads the findings its own bot already posted on the
+pull request (inline comments and folded review bodies merged newest first by posting
+time, at most 4 KiB) and gives the reviewer the list as data in its request
+(`already_reported`, one `path:line title` entry each, control characters stripped and
+titles cut at 160 bytes), never as instructions: the shared brief says to use it only
+to avoid reporting the same finding again and to say in the summary when the code now
+fixes one, so a comment's text cannot steer the review. The list is part of the review
+ID. If GitHub cannot be read at that point, the review runs without the list and one
+line on stderr says so.
+
 Before posting, Diffuse lists every page of the pull request's existing review comments
-and reviews and skips every finding whose fingerprint marker is already there. Only a
+and reviews and skips every finding whose fingerprint marker is already there, so a
+finding reported again despite the list is still never posted twice. Only a
 marker on a comment written by the publisher's own bot login counts (`github-actions[bot]`
 for the Actions token; set `DIFFUSE_BOT_LOGIN` to an App's `<slug>[bot]` when publishing
 with its token), so neither a person nor another bot can suppress a finding by pasting
@@ -121,6 +132,8 @@ request reviews and, optionally, checks. Without checks permission the review st
 
 Fork pull requests get a read-only `GITHUB_TOKEN` and no secrets, so publication fails
 or the model key is missing there; this is GitHub's design. Each push gets a fresh
-review; a finding that persists is not posted again because its fingerprint is already
-on the pull request, and one that was fixed is not resolved or deleted. The summary
+review; a finding that persists is told to the reviewer as already reported and, if it
+reports it anyway, is not posted again because its fingerprint is already on the pull
+request; one that was fixed is not resolved or deleted, though the reviewer is asked to
+say so in its summary. The summary
 comment always describes the latest run.

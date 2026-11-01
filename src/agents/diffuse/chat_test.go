@@ -100,8 +100,8 @@ func TestChatToolLoopReadsReportsAndFinishesWithMeasuredCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep := result.Report
-	if rep.Outcome != report.Completed || strings.Join(rep.ReviewedFiles, ",") != "code.go" || len(rep.Findings) != 1 || rep.Findings[0].Evidence != "after" || rep.Findings[0].Severity != report.P1 || rep.Summary != "The change edits code.go." {
-		t.Fatalf("report = %+v", rep)
+	if !result.Concluded || rep.Outcome != report.Completed || strings.Join(rep.ReviewedFiles, ",") != "code.go" || len(rep.Findings) != 1 || rep.Findings[0].Evidence != "after" || rep.Findings[0].Severity != report.P1 || rep.Summary != "The change edits code.go." {
+		t.Fatalf("report = %+v (concluded %v)", rep, result.Concluded)
 	}
 	if result.Stats.Requests != 3 || result.Stats.ToolCalls != 5 || result.Stats.PromptTokens != 30 || !result.Stats.UsageKnown || result.Stats.ReportedModel != "reported-model" {
 		t.Fatalf("stats = %+v", result.Stats)
@@ -192,8 +192,8 @@ func TestProseWithoutFinishGetsOneReminderThenEndsPartialOrFailed(t *testing.T) 
 	}
 	defer client.Close()
 	result := client.Run(context.Background(), request, source, nil)
-	if result.Report.Outcome != report.Partial || result.Report.Reason != "the reviewer did not finish" || len(result.Report.Findings) != 1 || result.Stats.Requests != 3 || report.Validate(request, result.Report) != nil {
-		t.Fatalf("result = %+v", result.Report)
+	if result.Concluded || result.Report.Outcome != report.Partial || result.Report.Reason != "the reviewer did not finish" || len(result.Report.Findings) != 1 || result.Stats.Requests != 3 || report.Validate(request, result.Report) != nil {
+		t.Fatalf("result = %+v (concluded %v)", result.Report, result.Concluded)
 	}
 	if last := transport.bodies[2].Messages; last[len(last)-2].Content != "Looks fine to me." || last[len(last)-1].Role != "user" || last[len(last)-1].Content != reminder {
 		t.Fatalf("reminder turn = %+v", last[len(last)-2:])

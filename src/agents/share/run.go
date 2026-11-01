@@ -241,7 +241,8 @@ type output struct {
 }
 
 // Run materializes the admitted source, runs the agent once and returns its
-// validated-shape report. Failures are terminal reports, never panics or errors.
+// validated-shape report, Concluded once its final message decoded as one. Failures
+// are terminal reports, never panics or errors.
 func (c *Runner) Run(parent context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) engine.Result {
 	started := time.Now()
 	result := engine.Result{Profile: c.profile}
@@ -318,6 +319,7 @@ func (c *Runner) Run(parent context.Context, request report.Request, source *cap
 	if err != nil {
 		return finish(report.Failed, "The agent did not return a valid report", nil, nil)
 	}
+	result.Concluded = true
 	return finish(rep.Outcome, rep.Reason, rep.Findings, rep.ReviewedFiles)
 }
 

@@ -40,12 +40,12 @@ func TestEveryConfigShapeLoadsAndResolvesFromTheProviderTable(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
-	for _, file := range []string{"kind = \"claude\"\n", "kind = \"codex\"\nsandbox = \"none\"\nexecutable = \"/opt/codex\"\npass_env = [\"HTTPS_PROXY\"]\n"} {
+	for _, file := range []string{"kind = \"claude\"\n", "kind = \"codex\"\nsandbox = \"none\"\nexecutable = \"/opt/codex\"\npass_env = [\"HTTPS_PROXY\"]\nverify = true\n"} {
 		loaded, err := Load(write(t, file))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := loaded.Resolve(); err != nil || got.Protocol != "" || got.Endpoint != "" {
+		if got, err := loaded.Resolve(); err != nil || got.Protocol != "" || got.Endpoint != "" || got.Verify != strings.Contains(file, "verify") {
 			t.Fatalf("an agent needs nothing else: %+v %v", got, err)
 		}
 	}

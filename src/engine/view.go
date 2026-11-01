@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/arocomputer/diffuse/src/engine/capture"
@@ -20,6 +21,10 @@ type View struct {
 	// saved before changed_files existed (nil, not empty) it lists every exclusion,
 	// since the two cannot be told apart.
 	Withheld []capture.Exclusion
+	// Verification is the verification pass as a phrase for the coverage line: "" when
+	// verify was off, "N findings, M unconfirmed" when it concluded, or "not verified:"
+	// and the reason when it did not and the findings stand as first reported.
+	Verification string
 }
 
 // NewView derives the shared view from a result.
@@ -44,7 +49,21 @@ func NewView(result ReviewResult) View {
 			view.Withheld = append(view.Withheld, exclusion)
 		}
 	}
+	if v := result.Verification; v != nil {
+		view.Verification = fmt.Sprintf("%s, %d unconfirmed", count(len(view.Findings), "finding"), len(v.Unconfirmed))
+		if v.Failed != "" {
+			view.Verification = "not verified: " + v.Failed
+		}
+	}
 	return view
+}
+
+// count is "1 finding", "2 findings".
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // Count reports how many findings carry severity s; the empty severity counts unrated ones.

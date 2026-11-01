@@ -59,8 +59,8 @@ func TestRunReadsMaterializedSourceAndAttachesThePinnedIdentity(t *testing.T) {
 	client := script(t, `brief=$(cat); case "$brief" in *'<what-to-report>'*'Return exactly one JSON object'*) ;; *) exit 9;; esac
 test "$(cat head/a.go)" = after && test "$(cat base/a.go)" = before && grep -q '"a.go"' change.json && grep -q '^+after$' change.diff && `+completed)
 	result := client.Run(context.Background(), request, source, nil)
-	if result.Report.Outcome != report.Completed || len(result.Report.Findings) != 1 {
-		t.Fatalf("report = %+v", result.Report)
+	if !result.Concluded || result.Report.Outcome != report.Completed || len(result.Report.Findings) != 1 {
+		t.Fatalf("report = %+v (concluded %v)", result.Report, result.Concluded)
 	}
 	if err := report.Validate(request, result.Report); err != nil {
 		t.Fatal(err)
@@ -76,8 +76,8 @@ func TestInvalidAgentOutputBecomesAFailedReportNeverAFinding(t *testing.T) {
 		"identity":  `echo '{"identity":{},"outcome":"completed","reviewed_files":[],"reason":"","findings":[]}'`,
 		"exit code": completed + `; exit 3`,
 	} {
-		if rep := script(t, body).Run(context.Background(), request, source, nil).Report; rep.Outcome != report.Failed || len(rep.Findings) != 0 {
-			t.Errorf("%s: %+v", name, rep)
+		if result := script(t, body).Run(context.Background(), request, source, nil); result.Concluded || result.Report.Outcome != report.Failed || len(result.Report.Findings) != 0 {
+			t.Errorf("%s: %+v", name, result.Report)
 		}
 	}
 }

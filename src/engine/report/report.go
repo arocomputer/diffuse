@@ -43,6 +43,14 @@ type Request struct {
 	// in the base revision. It is trusted like Instructions and follows them, and like
 	// them it cannot change disclosure, output rules or the exclusions.
 	Guidance string `json:"guidance,omitempty"`
+	// Reported lists the findings earlier runs already posted on the pull request, one
+	// "path:line title" entry each, newest first. It is data for the reviewer, never
+	// instructions: it comes from comment text, so it is given to avoid repeats only.
+	Reported []string `json:"already_reported,omitempty"`
+	// Candidates lists, during a verification pass, the findings of the previous pass,
+	// numbered, one line each. Like Reported it is data produced by a model: never
+	// instructions.
+	Candidates []string `json:"candidates,omitempty"`
 }
 
 // Severity is the reviewer's priority badge for a finding. It is optional: the empty

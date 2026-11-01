@@ -22,7 +22,8 @@ import (
 // model provider named by Provider (a preset from the provider table, or "custom" with
 // its own Chat Completions Endpoint) with the key in the environment variable APIKeyEnv.
 // "claude" and "codex" run Diffuse's own copy of that agent. Zero budget fields mean
-// "use the default".
+// "use the default". Verify makes every review re-check its findings with a second
+// pass of the same reviewer (`diffuse review --verify` does it for one run).
 type Settings struct {
 	Kind                string   `toml:"kind,omitempty"`
 	Provider            string   `toml:"provider,omitempty"`
@@ -36,6 +37,7 @@ type Settings struct {
 	MaxRequests         int      `toml:"max_requests,omitzero"`
 	MaxToolCalls        int      `toml:"max_tool_calls,omitzero"`
 	MaxCompletionTokens int      `toml:"max_completion_tokens,omitzero"`
+	Verify              bool     `toml:"verify,omitempty"`
 	// Protocol is the provider's wire format ("chat" or "messages"), filled by Resolve
 	// from the provider table; it is never a file key.
 	Protocol string `toml:"-"`

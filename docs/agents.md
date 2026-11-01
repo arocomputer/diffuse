@@ -76,7 +76,9 @@ reviewer it checks the provider's endpoint, the model and that the key variable 
 Each run writes a temporary directory containing `base/` and `head/` copies of the
 admitted files (disclosure exclusions are absent), `change.diff` with their unified
 diff, and `change.json` with the changed files, the commentable added lines, the
-exclusions, the operator's instructions and the repository guidance. The prompt is the
+exclusions, the operator's instructions, the repository guidance and, when publishing,
+the findings already on the pull request (`already_reported`, data to avoid repeats).
+The prompt is the
 shared brief (`src/agents/share/instructions.md`) with where things are and the JSON
 object to answer with; the `diffuse` reviewer gets the same brief ending in its
 tools. The agent runs there with a

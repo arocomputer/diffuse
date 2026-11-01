@@ -119,6 +119,11 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// newHTTP is the client every GitHub call uses: a short timeout and no redirects.
+func newHTTP() *http.Client {
+	return &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
 // Published reports what Publish did.
 type Published struct {
 	Inline   int  // findings posted as new inline comments
@@ -144,7 +149,7 @@ func Publish(ctx context.Context, t Target, id string, result engine.ReviewResul
 	if t.BotLogin == "" {
 		t.BotLogin = DefaultBotLogin
 	}
-	c := &client{target: t, http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	c := &client{target: t, http: newHTTP()}
 	current, err := c.currentHead(ctx)
 	if err != nil {
 		return Published{}, err

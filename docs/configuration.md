@@ -10,8 +10,10 @@ says so and asks you to run `diffuse setup`.
 Files in a reviewed repository never configure execution, and known agent-configuration
 paths are withheld from the model. The one repository file Diffuse reads on purpose,
 `.diffuse/review.md`, is guidance for the reviewer, taken from the base revision
-([usage](usage.md#repository-guidance)); it cannot change how a review runs. There are
-no per-run overrides: a review is reproducible from the config alone.
+([usage](usage.md#repository-guidance)); it cannot change how a review runs. The one
+per-run switch is `review --verify`, which turns the [verification
+pass](usage.md#verification-pass) on for that run; everything else is reproducible from
+the config alone.
 
 ## Providers
 
@@ -58,6 +60,7 @@ model = "anthropic/claude-sonnet-5.5" # optional when the provider has a default
 api_key_env = "OPENROUTER_API_KEY"    # optional; the variable's name, never the key
 timeout = "5m"                        # optional budgets, see below
 max_requests = 12
+verify = true                         # optional: re-check every review's findings with a second pass
 ```
 
 ```toml
@@ -121,13 +124,16 @@ been made to any of them.
 | `max_requests` | `12` | `1`–`64` |
 | `max_tool_calls` | `64` | `1`–`512` |
 | `max_completion_tokens` | `4096` | `1`–`16384`, per request |
+| `verify` | `false` | `true` runs the [verification pass](usage.md#verification-pass) on every review, about one more run each; any reviewer |
 
 ## Environment and secrets
 
 The CLI never loads `.env`. Diffuse itself reads these variables, and no others:
 `DIFFUSE_HOME` (where its directory is); the key variable the config names; for
 `--publish`, the GitHub variables in [github](github.md) and `DIFFUSE_BOT_LOGIN`, the
-login the token posts as when it is not `github-actions[bot]`; `DIFFUSE_RELEASE_URL`,
+login the token posts as when it is not `github-actions[bot]`; `GITHUB_HEAD_REF`, the
+branch name for the author hint ([usage](usage.md#review)) when `HEAD` is detached in a
+committed review; `DIFFUSE_RELEASE_URL`,
 the release API base `diffuse update` checks ([update](usage.md#update)); `NO_COLOR`,
 `TERM` and `COLUMNS` for terminal output; and, during `setup`, `SSH_CONNECTION`,
 `SSH_TTY`, `DISPLAY` and `WAYLAND_DISPLAY` to tell whether a browser can open for an

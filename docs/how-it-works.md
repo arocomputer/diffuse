@@ -30,6 +30,11 @@ environment with no hooks, filters, filesystem monitors, lazy fetches or externa
 - Capture is not an atomic filesystem transaction: it fails on per-file changes and
   `HEAD`/index movement it observes, but stop writers during capture when cross-file
   consistency matters. It targets Linux/POSIX.
+- **Author hint.** Committed mode also reads the messages of the commits in the
+  reviewed range (at most 200) and the branch name, `GITHUB_HEAD_REF` when `HEAD` is
+  detached, and matches text for a model family (anthropic, openai, google, other or
+  unknown). Nothing is executed; the hint only feeds the advisory line in
+  [usage](usage.md#review) and never changes the reviewer. Working-tree input has none.
 
 The result is a **change identity**: base and head Git IDs plus SHA-256 digests of the
 captured workspace (paths, modes, bytes), of the canonical change data, and of the
@@ -81,8 +86,10 @@ of the admitted changed text files (three lines of context, at most 256 KiB in t
 when it is larger, the diffs that fit are included whole in path order and
 `diff_truncated` names the files whose diff was left out), the commentable added lines
 as ranges per path (`{"path": "a.go", "added": ["10-14", "30"]}`), the file list, the
-exclusions, and the operator's `--instructions` followed by the repository guidance.
-Withheld files have no diff. The session still validates every `report` against the
+exclusions, the operator's `--instructions` followed by the repository guidance, and
+`already_reported`, the findings earlier runs posted on the pull request
+([github](github.md)), which the shared brief declares data to avoid repeating, never
+instructions. Withheld files have no diff. The session still validates every `report` against the
 full list of added lines. Then the model investigates with the review tools over
 private in-memory copies:
 
@@ -154,6 +161,28 @@ An **agent reviewer** instead gets a read-only directory copy, with the same
 `change.diff`, and a sandbox ([agents](agents.md)); its answer passes through exactly
 the same validation below.
 
+### The verification pass
+
+With `--verify` or `verify = true` ([usage](usage.md#verification-pass)) the engine
+runs the same reviewer, tools and budgets a second time over the same admitted change
+once the first pass has a completed or partial report with findings. The request is
+the first pass's, its instructions extended by the brief in
+`src/agents/share/verify.md`, and the candidates travel as the data field `candidates`,
+never as instructions: numbered from 1, one line each (path, line, severity, title and
+explanation, most severe first, within 4 KiB, each explanation cut at 500 bytes). The second report passes the same validation; then candidate N is confirmed
+when the verifier reports a finding whose title opens with `[N]` at the candidate's
+path and line, and otherwise moves to the result's `verification.unconfirmed` with the
+verifier's summary. A finding without a number, with one no candidate has or that
+another of its findings also carries, or at another path or line, is discarded. Only a
+second pass that **concluded** (the result's `concluded`: the `diffuse` reviewer's
+`finish` was accepted, or an agent's final report decoded) can drop a candidate. One
+that failed, did not conclude (a provider error or budget end leaves a partial report
+of what it had read, which refuted nothing), does not validate, or finished partial
+without a candidate's file among its reviewed files decides nothing: the findings stand
+and `verification.failed` says why. A cancellation during the second pass cancels the
+review as one during the first does: the report is `cancelled` with no findings.
+Candidates the list could not hold are never dropped. Statistics sum both passes.
+
 ## The report contract
 
 A finding has a path, a one-based line, a title, a failure explanation, a verbatim
@@ -207,10 +236,14 @@ unrated.
 ## Records and cost
 
 Each run records the reviewer (adapter, model, limits and a digest of the
-prompt, tool schemas and byte budgets, never a key), the captured changed files and the
-exclusions, and statistics: requests, tool calls, elapsed time, bytes, the
-provider-reported model and token totals when available (`usage_known: false` means
-some usage was missing, and the terminal then shows no token line). These are not a bill. There are no
+prompt, tool schemas and byte budgets, never a key), whether it concluded (`concluded`:
+reached an accepted finish rather than stopping on a budget or error), the captured
+changed files and the exclusions, the verification pass when there was one (the
+unconfirmed findings with the verifier's summary, or why it did not conclude), and
+statistics: requests, tool calls,
+elapsed time, bytes, the provider-reported model and token totals when available
+(`usage_known: false` means some usage was missing, and the terminal then shows no
+token line), both passes added. These are not a bill. There are no
 automatic repairs or retries, so a failed request is never silently resent.
 
 ## Security model in one paragraph

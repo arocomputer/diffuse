@@ -40,7 +40,10 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   bytes, dirty edits, committed-context isolation, base discovery, hostile paths, limits,
   cancellation; the unified diff per changed file and its removal for withheld files;
   the guidance file read from the base revision within its bounds; both-revision
-  exclusions and overrides.
+  exclusions and overrides; the author hint from the reviewed range's messages and
+  branch; the verification pass (a confirmed candidate kept and an unconfirmed one
+  saved, a verifier that fails, is cancelled or did not read a candidate's file dropping
+  nothing, no run without findings, the candidate list bound).
 - `engine/capture` (`load`): the loader that reads a materialized directory back
   (round trip, symlinks and special files refused).
 - `agents/share/tools`, `agents/share/sandbox`, `agents/share` (`instructions`): each rule of the review tools (a wrong quote refused with the true line and the
@@ -68,6 +71,8 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   Doctor also runs a stand-in inside the sandbox (skipped where namespaces are
   unavailable; the host sentinels need a checkout outside `/tmp`).
 - `cli/review`, `cli/manage`, `cli/complete`, `cli/term`, `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
+  `--verify` and `verify = true` with `show --all`, the already-reported list reaching
+  the model under `--publish`, the author advisory,
   `--publish` against a fake GitHub, agent reviewers and the `diffuse` reviewer with hosted
   and local providers, the guidance file reaching the model from the base revision,
   `doctor`; the stub model reads through `bash` on a host with a sandbox and through
@@ -78,8 +83,9 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   redirects).
 - `store/config`, `store/reviews`, `publish/github`: strict parsing, record lifecycle, the summary comment
   created then edited in place (or replaced when it cannot be edited), findings never
-  posted twice (only a marker by the publisher's own bot login counts), stale-head
-  refusal, text neutralization, golden files for each body.
+  posted twice (only a marker by the publisher's own bot login counts), the bot's own
+  findings read back newest first for the next run, stale-head refusal, text
+  neutralization, golden files for each body.
 
 Golden files live in a `testdata` directory beside the renderer; after an intended
 output change run `go test ./src/cli/review ./src/publish/github -update` and review the diff.

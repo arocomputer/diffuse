@@ -18,8 +18,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/arocomputer/diffuse/src/agents"
+	"github.com/arocomputer/diffuse/src/agents/share"
 	"github.com/arocomputer/diffuse/src/cli/manage"
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
@@ -54,7 +56,8 @@ func (p *pathFlags) Set(value string) error {
 
 // review captures the change, runs the configured reviewer over it, saves the result and
 // optionally posts it to the pull request. Everything about how it runs (provider,
-// model, budgets, sandbox) comes from the config; the flags only say what to review.
+// model, budgets, sandbox) comes from the config; the flags say what to review, and
+// --verify adds the verification pass for one run.
 func review(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("review", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -65,6 +68,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	format := flags.String("format", "text", "output format: text or json")
 	post := flags.Bool("publish", false, "post the review to the GitHub pull request this CI job runs for (see docs/github.md)")
 	dryRun := flags.Bool("dry-run", false, "show what would be sent and to whom, without calling anything")
+	verify := flags.Bool("verify", false, "re-check the findings with a second pass of the same reviewer, about one more run (config: verify = true)")
 	var allow, deny pathFlags
 	flags.Var(&allow, "allow-path", "send this exact withheld file anyway (repeatable; may disclose secrets)")
 	flags.Var(&deny, "exclude-path", "withhold this exact file (repeatable)")
@@ -106,9 +110,21 @@ func review(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// What the pull request already carries is read before the review so the reviewer
+	// can be told; a failure to read it costs one line, never the review.
+	var reported []string
+	if *post {
+		fetching, done := context.WithTimeout(ctx, time.Minute)
+		posted, err := github.Reported(fetching, target)
+		done()
+		if err != nil {
+			fmt.Fprintln(stderr, "diffuse review: could not read the pull request's earlier findings, reviewing without them:", err)
+		}
+		reported = alreadyReported(posted)
+	}
 	// Bound capture separately; the reviewer's own timeout bounds model investigation.
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	prepared, err := engine.Prepare(captureCtx, ".", engine.Preparation{Capture: capture.Options{Base: *base, Committed: !*working, IncludeUntracked: *untracked}, Disclosure: capture.Policy{Allow: allow, Deny: deny}, Instructions: *instructions})
+	prepared, err := engine.Prepare(captureCtx, ".", engine.Preparation{Capture: capture.Options{Base: *base, Committed: !*working, IncludeUntracked: *untracked}, Disclosure: capture.Policy{Allow: allow, Deny: deny}, Instructions: *instructions, Reported: reported})
 	cancel()
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review: preparation failed:", err)
@@ -122,6 +138,13 @@ func review(args []string, stdout, stderr io.Writer) int {
 	}
 	used := client.Profile()
 	fmt.Fprintf(stderr, "Reviewing with %s\n", manage.ReviewerName(settings))
+	if author := prepared.Author(); author != capture.Unknown && author == agents.Family(settings) {
+		name := settings.Kind
+		if name == "diffuse" {
+			name = settings.Model
+		}
+		fmt.Fprintf(stderr, "This change looks %s-authored and is reviewed by %s; a different family often catches more.\n", author, name)
+	}
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", term.Text(excluded.Path), term.Text(excluded.Reason))
 	}
@@ -130,6 +153,16 @@ func review(args []string, stdout, stderr io.Writer) int {
 		sum := sha256.Sum256([]byte(*instructions))
 		digest += "+instructions:" + hex.EncodeToString(sum[:8])
 		fmt.Fprintf(stderr, "Instructions: %s\n", term.Text(firstLine(*instructions, 200)))
+	}
+	if len(reported) > 0 {
+		sum := sha256.Sum256([]byte(strings.Join(reported, "\n")))
+		digest += "+reported:" + hex.EncodeToString(sum[:8])
+		fmt.Fprintf(stderr, "Already reported on the pull request: %d finding(s), told to the reviewer\n", len(reported))
+	}
+	verifying := *verify || settings.Verify
+	if verifying {
+		sum := sha256.Sum256([]byte(share.Verify))
+		digest += "+verify:" + hex.EncodeToString(sum[:8])
 	}
 	if guidance := prepared.Request().Guidance; guidance != "" {
 		sum := sha256.Sum256([]byte(guidance))
@@ -145,6 +178,10 @@ func review(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Review ID:", id)
 	}
 	result := prepared.Review(ctx, client)
+	if verifying {
+		fmt.Fprintln(stderr, "Verifying the findings with a second pass")
+		result = prepared.Verify(ctx, client, share.Verify, result)
+	}
 	history.finish(id, result)
 	var outputErr error
 	switch {
@@ -187,12 +224,49 @@ func review(args []string, stdout, stderr io.Writer) int {
 			return 3
 		}
 		if result.Report.Outcome == report.Cancelled {
-			fmt.Fprintf(stderr, "Published the cancelled check to %s#%d.\n", target.Repo, target.Number)
+			if published.CheckRun {
+				fmt.Fprintf(stderr, "Published the cancelled check to %s#%d.\n", target.Repo, target.Number)
+			} else {
+				fmt.Fprintf(stderr, "diffuse review: --publish: the cancelled check was not posted (the token may lack checks: write)\n")
+			}
 		} else {
 			fmt.Fprintf(stderr, "Published to %s#%d: %d new inline comment(s), %d in the review body, %d already posted; summary updated.\n", target.Repo, target.Number, published.Inline, published.InBody, published.Repeated)
 		}
 	}
 	return reviewExit(result.Report)
+}
+
+// maxReportedTitle cuts each already-reported title, so one comment cannot fill the list.
+const maxReportedTitle = 160
+
+// alreadyReported turns what earlier runs posted on the pull request, newest first,
+// into the request's already_reported entries, "path:line title" each, within
+// engine.MaxReported in all. Comment text is data: control characters are stripped
+// and each title is cut at maxReportedTitle bytes, so an entry can never read as a
+// line of instructions.
+func alreadyReported(posted []github.Posted) []string {
+	clean := func(text string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, text)
+	}
+	var entries []string
+	size := 0
+	for _, p := range posted {
+		title := clean(strings.Join(strings.Fields(p.Title), " "))
+		if len(title) > maxReportedTitle {
+			title = strings.ToValidUTF8(title[:maxReportedTitle], "")
+		}
+		entry := fmt.Sprintf("%s:%d %s", clean(p.Path), p.Line, title)
+		if size += len(entry); size > engine.MaxReported {
+			break
+		}
+		entries = append(entries, entry)
+	}
+	return entries
 }
 
 // destination names the configured reviewer for a dry run without building it, so a
