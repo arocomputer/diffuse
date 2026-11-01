@@ -19,12 +19,21 @@ Saving rewrites the file and drops comments.
 default_profile = "local"
 
 [profile.local]
-kind = "api"                 # api, claude, codex or command
+kind = "api"                 # api, anthropic, openai, claude, codex or command
 endpoint = "http://127.0.0.1:8000/v1/chat/completions"
 model = "my-model"
 api_key_env = "DIFFUSE_API_KEY"   # the variable's name, never the key
 timeout = "5m"               # optional budgets; see review.md
 max_requests = 12
+```
+
+Hosted-provider profiles need only a model; the provider's endpoint and key variable
+are built in (see [review](review.md#supported-api-protocols)):
+
+```toml
+[profile.sonnet]
+kind = "anthropic"           # or "openai"
+model = "your-model-id"      # key from ANTHROPIC_API_KEY (OPENAI_API_KEY for openai)
 ```
 
 Agent profiles run an external agent instead of calling an endpoint

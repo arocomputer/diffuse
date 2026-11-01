@@ -45,7 +45,7 @@ including surrounding context. This still produces input, not an agent review.
 
 ## Local review
 
-An execution profile is required once; there is no chosen default or fallback.
+An execution profile is required once (a model API: `--kind anthropic`, `openai` or an OpenAI-compatible `api` endpoint; or an agent); there is no chosen default or fallback.
 To use an agent you already have (Claude Code or Codex, with your own login):
 
 ```sh
