@@ -153,10 +153,56 @@ func TestPinnedBuildsAreWellFormed(t *testing.T) {
 		if s.Version == "" || s.Label == "" || s.Binary == "" || len(s.Artifacts) < 4 {
 			t.Errorf("%s: incomplete spec", name)
 		}
+		if (s.Helper == "") != (len(s.HelperArtifacts) == 0) || (s.Helper != "" && len(s.HelperArtifacts) != len(s.Artifacts)) {
+			t.Errorf("%s: a helper needs a build for every platform the agent has", name)
+		}
+		all := map[string]artifact{}
 		for platform, a := range s.Artifacts {
+			all[platform] = a
+		}
+		for platform, a := range s.HelperArtifacts {
+			all["helper "+platform] = a
+		}
+		for platform, a := range all {
 			if !strings.HasPrefix(a.URL, "https://") || !hex64.MatchString(a.SHA256) || !strings.Contains(a.URL, s.Version) {
 				t.Errorf("%s %s: URL %q must be https and name version %s; sha %q", name, platform, a.URL, s.Version, a.SHA256)
 			}
 		}
+	}
+}
+
+func TestAnAgentWithAHelperInstallsBothAndIsIncompleteWithoutIt(t *testing.T) {
+	main, helper := []byte("#!/bin/sh\necho main\n"), []byte("#!/bin/sh\necho helper\n")
+	t.Setenv("DIFFUSE_HOME", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/helper" {
+			w.Write(helper)
+			return
+		}
+		w.Write(main)
+	}))
+	t.Cleanup(server.Close)
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	specs["fake"] = spec{Label: "Fake", Version: "1.2.3", Binary: "fake", Helper: "fake-helper",
+		Artifacts:       map[string]artifact{platform: {URL: server.URL + "/main", SHA256: sum(main)}},
+		HelperArtifacts: map[string]artifact{platform: {URL: server.URL + "/helper", SHA256: sum(helper)}}}
+	t.Cleanup(func() { delete(specs, "fake") })
+	if err := Install(context.Background(), "fake", nil); err != nil {
+		t.Fatal(err)
+	}
+	exe, _ := Executable("fake")
+	beside, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "fake-helper"))
+	if err != nil || !bytes.Equal(beside, helper) || !Current("fake") {
+		t.Fatalf("the helper must sit beside the agent: %q %v", beside, err)
+	}
+	// An install from before the helper existed is still seen (so `update` repairs it)
+	// but is not complete, so a review refuses it instead of running an agent that
+	// cannot read files.
+	os.Remove(filepath.Join(filepath.Dir(exe), "fake-helper"))
+	if Installed("fake") == "" || Complete("fake") || Current("fake") {
+		t.Fatal("an agent missing its helper must be installed but neither complete nor current")
+	}
+	if err := Install(context.Background(), "fake", nil); err != nil || !Complete("fake") || !Current("fake") {
+		t.Fatalf("installing again must repair it: %v", err)
 	}
 }

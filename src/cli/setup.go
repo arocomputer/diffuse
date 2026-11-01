@@ -72,7 +72,12 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 		}
 		term.Heading("Diffuse setup")
 		var typed string
-		*reviewer, typed = chooseReviewer(term, ask)
+		var err error
+		*reviewer, typed, err = chooseReviewer(terminalPicker(term), ask)
+		if err != nil {
+			fmt.Fprintln(stderr, "diffuse setup:", err)
+			return 130
+		}
 		if *endpoint == "" {
 			*endpoint = typed
 		}
@@ -80,7 +85,7 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	profile, label := config.Profile{Kind: *reviewer}, ""
+	profile, label := config.Settings{Kind: *reviewer}, ""
 	switch *reviewer {
 	case "claude", "codex":
 		sandbox, err := setupAgent(ctx, term, *reviewer, ask)
@@ -103,21 +108,12 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse setup:", err)
 		return 3
 	}
-	file, err := config.Load(path)
-	if err != nil {
-		fmt.Fprintln(stderr, "diffuse setup:", err)
-		return 3
-	}
-	if file.Profiles == nil {
-		file.Profiles = map[string]config.Profile{}
-	}
-	file.Profiles["default"], file.DefaultProfile = profile, "default"
-	if err := config.Save(path, file); err != nil {
+	if err := config.Save(path, profile); err != nil {
 		fmt.Fprintln(stderr, "diffuse setup:", err)
 		return 2
 	}
 	if profile.Kind == "api" || profile.Kind == "anthropic" {
-		_, resolved, _ := file.Resolve(os.Getenv, "default")
+		resolved, _ := profile.Resolve()
 		switch {
 		case !backend.NeedsKey(resolved):
 		case os.Getenv(resolved.APIKeyEnv) == "":
@@ -145,11 +141,11 @@ func providerIDs() string {
 	return strings.Join(ids, ", ")
 }
 
-// providerProfile turns a provider choice into a profile: a preset (a name from the
+// providerProfile turns a provider choice into settings: a preset (a name from the
 // table), or "api" with the caller's own Chat Completions URL. The model defaults to the
 // preset's; a local server or a custom URL has none, so it is asked for.
-func providerProfile(reviewer, model, endpoint string, ask func(string) string) (config.Profile, string, error) {
-	profile := config.Profile{Kind: "api", Model: model}
+func providerProfile(reviewer, model, endpoint string, ask func(string) string) (config.Settings, string, error) {
+	profile := config.Settings{Kind: "api", Model: model}
 	label := ""
 	if preset, ok := providers.Find(reviewer); ok {
 		label = preset.Name
@@ -186,10 +182,21 @@ func providerProfile(reviewer, model, endpoint string, ask func(string) string) 
 	return profile, label + ", model " + profile.Model, nil
 }
 
-// chooseReviewer shows the menu, marking what the machine already has, and returns the
-// reviewer key (and, if the person typed their own URL, that endpoint). An empty answer
-// picks the first.
-func chooseReviewer(term *ui.Term, ask func(string) string) (reviewer, endpoint string) {
+// picker shows a titled list and returns the index chosen; the real one is the arrow-key
+// ui.Term.Select, tests pass a scripted one.
+type picker func(title string, choices []ui.Choice, selected int) (int, error)
+
+// terminalPicker is the picker for a person at a terminal.
+func terminalPicker(term *ui.Term) picker {
+	return func(title string, choices []ui.Choice, selected int) (int, error) {
+		return term.Select(title, choices, selected, os.Stdin)
+	}
+}
+
+// chooseReviewer shows the list, marking what the machine already has, and returns the
+// reviewer key (and, if the person typed their own URL, that endpoint). Claude Code is
+// preselected, so Enter alone takes the recommended path.
+func chooseReviewer(pick picker, ask func(string) string) (reviewer, endpoint string, err error) {
 	local := func(command string) string {
 		if path, err := lookPath(command); err == nil && path != "" {
 			return "yours is left alone"
@@ -202,35 +209,43 @@ func chooseReviewer(term *ui.Term, ask func(string) string) (reviewer, endpoint 
 		}
 		return ""
 	}
-	term.Say("How should Diffuse review your code?")
-	term.Blank()
-	term.Option(1, "Claude Code", "its own copy, your Claude account", local("claude"), true)
-	term.Option(2, "Codex", "its own copy, your ChatGPT account", local("codex"), false)
-	term.Option(3, "Anthropic API", "needs ANTHROPIC_API_KEY", key("ANTHROPIC_API_KEY"), false)
-	term.Option(4, "OpenAI API", "needs OPENAI_API_KEY", key("OPENAI_API_KEY"), false)
-	term.Option(5, "OpenRouter", "needs OPENROUTER_API_KEY, many models", key("OPENROUTER_API_KEY"), false)
-	term.Option(6, "OpenCode", "needs OPENCODE_API_KEY, OpenCode's model gateway", key("OPENCODE_API_KEY"), false)
-	term.Option(7, "Another provider", "Google, xAI, DeepSeek, Mistral, Ollama, LM Studio or your own URL", "", false)
-	term.Blank()
-	choice := map[string]string{"": "claude", "1": "claude", "2": "codex", "3": "anthropic", "4": "openai", "5": "openrouter", "6": "opencode"}
+	ids := []string{"claude", "codex", "anthropic", "openai", "openrouter", "opencode", "more"}
+	i, err := pick("How should Diffuse review your code?", []ui.Choice{
+		{Label: "Claude Code", Detail: "its own copy, your Claude account", Note: local("claude")},
+		{Label: "Codex", Detail: "its own copy, your ChatGPT account", Note: local("codex")},
+		{Label: "Anthropic API", Detail: "needs ANTHROPIC_API_KEY", Note: key("ANTHROPIC_API_KEY")},
+		{Label: "OpenAI API", Detail: "needs OPENAI_API_KEY", Note: key("OPENAI_API_KEY")},
+		{Label: "OpenRouter", Detail: "needs OPENROUTER_API_KEY, many models", Note: key("OPENROUTER_API_KEY")},
+		{Label: "OpenCode", Detail: "needs OPENCODE_API_KEY, OpenCode's model gateway", Note: key("OPENCODE_API_KEY")},
+		{Label: "Another provider…", Detail: "Google, xAI, DeepSeek, Mistral, Ollama, LM Studio or your own URL"},
+	}, 0)
+	if err != nil || ids[i] != "more" {
+		return ids[i%len(ids)], "", err
+	}
+	var rest []providers.Provider
+	var choices []ui.Choice
+	for _, p := range providers.All() {
+		switch p.ID {
+		case "anthropic", "openai", "openrouter", "opencode":
+			continue
+		}
+		rest = append(rest, p)
+		choices = append(choices, ui.Choice{Label: p.Name, Note: key(p.KeyEnv)})
+	}
+	choices = append(choices, ui.Choice{Label: "Your own URL…", Detail: "any OpenAI-style Chat Completions endpoint"})
+	i, err = pick("Which provider?", choices, 0)
+	if err != nil {
+		return "", "", err
+	}
+	if i < len(rest) {
+		return rest[i].ID, "", nil
+	}
 	for {
-		answer := ask("Choose a number [1]:")
-		if picked, ok := choice[answer]; ok {
-			return picked, ""
+		url := ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
+		if strings.HasPrefix(url, "http") {
+			return "api", url, nil
 		}
-		if answer == "7" {
-			for {
-				other := strings.ToLower(ask("Provider (" + providerIDs() + ") or a Chat Completions URL:"))
-				if _, ok := providers.Find(other); ok {
-					return other, ""
-				}
-				if strings.HasPrefix(other, "http") {
-					return "api", other
-				}
-				term.Say("Please enter one of the names above, or a URL.")
-			}
-		}
-		term.Say("Please enter 1 to 7.")
+		fmt.Fprintln(os.Stderr, "  Please enter a URL that starts with http.")
 	}
 }
 
@@ -255,7 +270,7 @@ func setupAgent(ctx context.Context, term *ui.Term, name string, ask func(string
 		bar.Done("downloaded, " + ui.Size(total) + ", checksum verified")
 	}
 	sandbox := ""
-	settings, err := backend.AgentConfig("default", config.Profile{Kind: name}, 0)
+	settings, err := backend.AgentConfig(config.Settings{Kind: name}, 0)
 	if err != nil {
 		return "", err
 	}
@@ -384,3 +399,13 @@ func updateCommand(args []string, out, stderr io.Writer) int {
 
 // lookPath is exec.LookPath, replaceable in tests.
 var lookPath = exec.LookPath
+
+// firstNonEmpty returns the first argument that is not empty.
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}

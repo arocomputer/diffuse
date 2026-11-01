@@ -14,8 +14,8 @@ import (
 	"testing"
 
 	"github.com/arocomputer/diffuse/src/backend"
+	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
-	"github.com/arocomputer/diffuse/src/records"
 )
 
 // fixture returns a Git repository with one committed file and a dirty edit.
@@ -90,14 +90,20 @@ func invoke(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), diagnostic.String()
 }
 
+// useAPI points the reviewer at a stub provider through `setup`, the way a user would.
+func useAPI(t *testing.T, serverURL string) {
+	t.Helper()
+	if code, _, diagnostic := invoke(t, "setup", "--reviewer", "api", "--endpoint", serverURL+"/v1/chat/completions", "--model", "fake"); code != 0 {
+		t.Fatalf("setup: %d %s", code, diagnostic)
+	}
+}
+
 func TestReviewSavesAndReopensLocalHistory(t *testing.T) {
 	isolatedHome(t)
 	var calls atomic.Int32
 	server := provider(t, &calls)
 	t.Chdir(fixture(t))
-	if code, _, diagnostic := invoke(t, "init", "--endpoint", server.URL+"/v1/chat/completions", "--model", "fake"); code != 0 {
-		t.Fatalf("init: %d %s", code, diagnostic)
-	}
+	useAPI(t, server.URL)
 	review := []string{"review", "--working", "--base", "HEAD", "--format", "json"}
 	code, out, diagnostic := invoke(t, review...)
 	var first struct {
@@ -111,69 +117,50 @@ func TestReviewSavesAndReopensLocalHistory(t *testing.T) {
 	if code, _, _ = invoke(t, review...); code != 0 || calls.Load() != 2 {
 		t.Fatalf("a second review must call the model again: code %d, calls %d", code, calls.Load())
 	}
-	if code, out, _ = invoke(t, "review", "list"); code != 0 || strings.Count(out, first.ReviewID) != 1 {
-		t.Fatalf("one input and profile should keep one record: %d %s", code, out)
-	}
-	if code, out, _ = invoke(t, "review", "status", "--commit", first.Report.Identity.HeadSHA[:8], "--format", "json"); code != 0 || !strings.Contains(out, `"state":"completed"`) || strings.Contains(out, "evidence") {
-		t.Fatalf("status: %d %s", code, out)
-	}
-	if code, out, _ = invoke(t, "review", "status", first.ReviewID[:6]); code != 0 || !strings.Contains(out, first.ReviewID) {
-		t.Fatalf("status by prefix: %d %s", code, out)
+	if n := countRecords(t); n != 1 {
+		t.Fatalf("one input and reviewer should keep one record, found %d", n)
 	}
 	if code, out, _ = invoke(t, "review", "show", "--format", "json"); code != 0 || !strings.Contains(out, `"outcome":"completed"`) {
 		t.Fatalf("show latest for HEAD: %d %s", code, out)
 	}
-	if code, out, _ = invoke(t, "review", "list"); code != 0 || !strings.Contains(out, first.ReviewID) {
-		t.Fatalf("list: %d %s", code, out)
+	if code, out, _ = invoke(t, "review", "show", first.ReviewID[:6]); code != 0 || !strings.Contains(out, first.ReviewID) {
+		t.Fatalf("show by ID prefix: %d %s", code, out)
 	}
-	if code, _, _ = invoke(t, "review", "status", "--commit", "ffffffff"); code != 1 {
-		t.Fatalf("unknown commit exit = %d, want 1", code)
-	}
-	if code, out, _ = invoke(t, "review", "prune", "--keep", "0"); code != 0 || !strings.Contains(out, "Removed 1") {
-		t.Fatalf("prune: %d %s", code, out)
-	}
-	if code, _, _ = invoke(t, "review", "status"); code != 1 {
-		t.Fatalf("status after prune = %d, want 1", code)
+	if code, _, _ = invoke(t, "review", "show", "ffffffff"); code != 1 {
+		t.Fatalf("an unknown review exits %d, want 1", code)
 	}
 }
 
-func TestStatusExitCodesFollowRecordState(t *testing.T) {
-	for state, want := range map[string]int{"completed": 0, "running": 3, "partial": 4, "failed": 4, "cancelled": 5, "interrupted": 5} {
-		if got := statusExit(records.State(state)); got != want {
-			t.Errorf("%s: exit %d, want %d", state, got, want)
-		}
+// countRecords counts saved review files under the Diffuse home.
+func countRecords(t *testing.T) int {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(os.Getenv("DIFFUSE_HOME"), "reviews", "*", "*.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	return len(matches)
 }
 
-func TestReviewWithAnExternalAgentProfileRunsEndToEnd(t *testing.T) {
+func TestReviewWithAnExternalAgentRunsEndToEnd(t *testing.T) {
 	isolatedHome(t)
 	t.Chdir(fixture(t))
-	agent := `test "$(cat head/code.go)" = after && printf '%s' '{"outcome":"completed","reviewed_files":["code.go"],"reason":"","findings":[{"path":"code.go","line":1,"title":"Changed","body":"Why it matters","evidence":"after"}]}'`
-	command, _ := json.Marshal([]string{"sh", "-c", agent})
-	if code, _, diagnostic := invoke(t, "init", "--kind", "command", "--name", "agent", "--command", string(command), "--sandbox", "none"); code != 0 {
-		t.Fatalf("init: %d %s", code, diagnostic)
+	// A stand-in for Claude Code: it only has to honor the adapter's contract (the
+	// prompt on stdin, the final JSON message on stdout) and read the change copy.
+	executable := filepath.Join(t.TempDir(), "claude")
+	body := "#!/bin/sh\ntest \"$(cat head/code.go)\" = after && printf '%s' '{\"outcome\":\"completed\",\"reviewed_files\":[\"code.go\"],\"reason\":\"\",\"findings\":[{\"path\":\"code.go\",\"line\":1,\"title\":\"Changed\",\"body\":\"Why it matters\",\"evidence\":\"after\"}]}'\n"
+	if err := os.WriteFile(executable, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
 	}
+	saveSettings(t, config.Settings{Kind: "claude", Executable: executable, Sandbox: "none"})
 	code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--format", "json")
 	var result struct {
 		Report core.ReviewReport `json:"report"`
 	}
-	if code != 1 || json.Unmarshal([]byte(out), &result) != nil || result.Report.Outcome != core.Completed || len(result.Report.Findings) != 1 || !strings.Contains(diagnostic, "Reviewing with command-agent-v1") {
+	if code != 1 || json.Unmarshal([]byte(out), &result) != nil || result.Report.Outcome != core.Completed || len(result.Report.Findings) != 1 || !strings.Contains(diagnostic, "Reviewing with claude-agent-v1") {
 		t.Fatalf("code %d, report %+v, diagnostic %q", code, result.Report, diagnostic)
 	}
 	if code, out, _ = invoke(t, "review", "show"); code != 0 || !strings.Contains(out, "Changed") {
 		t.Fatalf("show: %d %s", code, out)
-	}
-}
-
-func TestInitRejectsIncompleteAgentProfiles(t *testing.T) {
-	isolatedHome(t)
-	for _, args := range [][]string{{"init", "--kind", "command"}, {"init", "--kind", "command", "--command", "not json"}, {"init", "--kind", "claude", "--endpoint", "https://x.example/chat"}, {"init", "--kind", "quantum"}} {
-		if code, _, _ := invoke(t, args...); code != 2 {
-			t.Errorf("args %v: code %d, want 2", args, code)
-		}
-	}
-	if code, _, _ := invoke(t, "login", "missing"); code != 2 {
-		t.Errorf("login of an unknown profile: %d", code)
 	}
 }
 
@@ -211,9 +198,7 @@ func TestReviewPublishPostsOnceToThePullRequest(t *testing.T) {
 		w.Write([]byte("{}"))
 	}))
 	t.Cleanup(githubAPI.Close)
-	if code, _, diagnostic := invoke(t, "init", "--endpoint", model.URL+"/v1/chat/completions", "--model", "fake"); code != 0 {
-		t.Fatalf("init: %d %s", code, diagnostic)
-	}
+	useAPI(t, model.URL)
 	review := []string{"review", "--working", "--base", "HEAD", "--publish"}
 	for _, key := range []string{"GITHUB_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_PATH", "GITHUB_API_URL", "DIFFUSE_GITHUB_PR", "DIFFUSE_GITHUB_SHA"} {
 		t.Setenv(key, "")
@@ -262,9 +247,7 @@ func TestInstructionsReachTheModel(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	t.Chdir(fixture(t))
-	if code, _, diagnostic := invoke(t, "init", "--endpoint", server.URL+"/v1/chat/completions", "--model", "fake"); code != 0 {
-		t.Fatalf("init: %d %s", code, diagnostic)
-	}
+	useAPI(t, server.URL)
 	base := []string{"review", "--working", "--base", "HEAD"}
 	if code, _, diagnostic := invoke(t, append(base, "--instructions", "focus on error handling")...); code != 0 || seen.Load() != "focus on error handling" || !strings.Contains(diagnostic, "Instructions: focus on error handling") {
 		t.Fatalf("code %d, model saw %v, %s", code, seen.Load(), diagnostic)
@@ -280,48 +263,45 @@ func TestInstructionsReachTheModel(t *testing.T) {
 	}
 }
 
-func TestHostedProfilesNeedTheirKeyAndALocalServerDoesNot(t *testing.T) {
+func TestHostedReviewersNeedTheirKeyAndALocalServerDoesNot(t *testing.T) {
 	isolatedHome(t)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
-	if code, _, diagnostic := invoke(t, "init", "--kind", "anthropic", "--model", "some-model"); code != 0 {
-		t.Fatalf("anthropic init: %d %s", code, diagnostic)
+	if code, _, diagnostic := invoke(t, "setup", "--reviewer", "anthropic", "--model", "some-model"); code != 0 {
+		t.Fatalf("anthropic setup: %d %s", code, diagnostic)
 	}
-	if _, _, err := backend.Open(""); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY is not set") {
+	if _, _, err := backend.Open(); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY is not set") {
 		t.Fatalf("a missing key must fail before capture: %v", err)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
-	if client, profile, err := backend.Open(""); err != nil || profile.Model != "some-model" || client.Profile().Endpoint != "https://api.anthropic.com/v1/messages" {
+	if client, profile, err := backend.Open(); err != nil || profile.Model != "some-model" || client.Profile().Endpoint != "https://api.anthropic.com/v1/messages" {
 		t.Fatalf("anthropic: %+v %v", client, err)
 	}
 	// A hosted OpenAI-style provider chosen through setup needs its key too...
 	if code, _, _ := invoke(t, "setup", "--reviewer", "openai"); code != 0 {
 		t.Fatal("setup --reviewer openai failed")
 	}
-	if _, _, err := backend.Open(""); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY is not set") {
+	if _, _, err := backend.Open(); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY is not set") {
 		t.Fatalf("a hosted provider without a key must fail early: %v", err)
 	}
 	// ...but a local server on a loopback address does not.
 	if code, _, _ := invoke(t, "setup", "--reviewer", "ollama", "--model", "qwen"); code != 0 {
 		t.Fatal("setup --reviewer ollama failed")
 	}
-	if client, _, err := backend.Open(""); err != nil || client.Profile().Endpoint != "http://127.0.0.1:11434/v1/chat/completions" {
+	if client, _, err := backend.Open(); err != nil || client.Profile().Endpoint != "http://127.0.0.1:11434/v1/chat/completions" {
 		t.Fatalf("ollama: %+v %v", client, err)
-	}
-	if code, _, _ := invoke(t, "init", "--kind", "anthropic", "--name", "nomodel"); code != 2 {
-		t.Fatalf("a hosted profile without a model must be rejected, got %d", code)
 	}
 }
 
-func TestDoctorChecksProfilesWithoutCallingAModel(t *testing.T) {
+func TestDoctorChecksTheReviewerWithoutCallingAModel(t *testing.T) {
 	isolatedHome(t)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	if code, _, _ := invoke(t, "doctor"); code != 2 {
 		t.Fatalf("no profile: exit %d, want 2", code)
 	}
-	invoke(t, "init", "--kind", "anthropic", "--model", "m")
+	invoke(t, "setup", "--reviewer", "anthropic", "--model", "m")
 	code, out, _ := invoke(t, "doctor")
-	if code != 1 || !strings.Contains(out, "FAIL api key  ANTHROPIC_API_KEY is not set") || !strings.Contains(out, "ok profile") {
+	if code != 1 || !strings.Contains(out, "FAIL api key  ANTHROPIC_API_KEY is not set") || !strings.Contains(out, "ok reviewer  Anthropic API, model m") {
 		t.Fatalf("missing key: %d %s", code, out)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
@@ -333,21 +313,17 @@ func TestDoctorChecksProfilesWithoutCallingAModel(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &report) != nil || !report.OK || len(report.Checks) != 3 || strings.Contains(out, "sk-test") {
 		t.Fatalf("with key: %d %s", code, out)
 	}
-	invoke(t, "init", "--kind", "command", "--name", "agent", "--command", `["sh","-c","true"]`, "--sandbox", "none")
-	if code, out, _ = invoke(t, "doctor", "agent"); code != 0 || !strings.Contains(out, "ok start") {
-		t.Fatalf("command profile: %d %s", code, out)
-	}
 }
 
-func TestDryRunShowsWhatWouldBeSentWithoutAProfileOrAnyCall(t *testing.T) {
+func TestDryRunShowsWhatWouldBeSentWithoutAReviewerOrAnyCall(t *testing.T) {
 	isolatedHome(t)
 	t.Chdir(fixture(t))
-	if code, out, diagnostic := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD"); code != 0 || !strings.Contains(out, "Would review 1 changed file(s)") || !strings.Contains(out, "code.go") || !strings.Contains(out, "no profile configured") {
+	if code, out, diagnostic := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD"); code != 0 || !strings.Contains(out, "Would review 1 changed file(s)") || !strings.Contains(out, "code.go") || !strings.Contains(out, "no reviewer set up") {
 		t.Fatalf("text dry run: %d %s %s", code, out, diagnostic)
 	}
 	var calls atomic.Int32
 	server := provider(t, &calls)
-	invoke(t, "init", "--endpoint", server.URL+"/v1/chat/completions", "--model", "fake")
+	useAPI(t, server.URL)
 	code, out, _ := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD", "--format", "json")
 	var shown struct {
 		Destination string             `json:"destination"`

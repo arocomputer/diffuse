@@ -1,6 +1,7 @@
 package records
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,11 +107,38 @@ func TestGetPrefixLatestListAndPrune(t *testing.T) {
 	if list, _ := s.List(2); len(list) != 2 || list[0].ID != "bbbb000000000003" {
 		t.Fatalf("list: %+v", list)
 	}
-	if removed, err := s.Prune(1); err != nil || removed != 2 {
-		t.Fatalf("prune: %d %v", removed, err)
+}
+
+func TestFinishKeepsOnlyTheNewestRecordsAutomatically(t *testing.T) {
+	s := store(t)
+	head := strings.Repeat("d", 40)
+	base := time.Unix(5000, 0).UTC()
+	// The oldest review is still running (this process is alive); it must outlive the trim.
+	running := "ffff000000000001"
+	if err := s.Begin(running, head, base.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
 	}
-	if list, _ := s.List(0); len(list) != 1 || list[0].ID != "bbbb000000000003" {
-		t.Fatalf("after prune: %+v", list)
+	for i := 0; i < retain+5; i++ {
+		id := fmt.Sprintf("%016x", i+1)
+		if err := s.Begin(id, head, base.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Finish(id, result(core.Completed, 0), base.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.List(0)
+	if err != nil || len(list) != retain+1 {
+		t.Fatalf("kept %d records, want %d finished plus the running one (%v)", len(list), retain, err)
+	}
+	if _, err := s.Get(running); err != nil {
+		t.Fatalf("a running review must never be trimmed: %v", err)
+	}
+	if list[0].ID != fmt.Sprintf("%016x", retain+5) {
+		t.Fatalf("the newest record must survive: %s", list[0].ID)
+	}
+	if _, err := s.Get(fmt.Sprintf("%016x", 1)); err != ErrNotFound {
+		t.Fatalf("the oldest record must be gone: %v", err)
 	}
 }
 

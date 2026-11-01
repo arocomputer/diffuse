@@ -19,20 +19,19 @@ func TestParseInterspersedAcceptsFlagsBeforeAndAfterTheID(t *testing.T) {
 	}
 }
 
-func TestRecordCommandRejectsBadArgumentsAndHasOwnHelp(t *testing.T) {
+func TestShowRejectsBadArgumentsAndHasOwnHelp(t *testing.T) {
 	isolatedHome(t)
-	for _, args := range [][]string{{"show", "a", "b"}, {"list", "extra"}, {"status", "a", "--commit", "b"}, {"show", "--format", "yaml"}, {"prune", "--keep", "-1"}} {
+	for _, args := range [][]string{{"a", "b"}, {"--format", "yaml"}, {"--bogus"}} {
 		var out, diagnostic bytes.Buffer
-		if code := recordCommand(args, &out, &diagnostic); code != 2 || out.Len() != 0 {
+		if code := showCommand(args, &out, &diagnostic); code != 2 || out.Len() != 0 {
 			t.Fatalf("args %v: code %d, output %q", args, code, out.String())
 		}
 	}
 	var out, diagnostic bytes.Buffer
-	if code := recordCommand([]string{"show", "--help"}, &out, &diagnostic); code != 0 || !strings.Contains(diagnostic.String(), "Usage: diffuse review show [ID]") {
+	if code := showCommand([]string{"--help"}, &out, &diagnostic); code != 0 || !strings.Contains(diagnostic.String(), "Usage: diffuse review show [ID]") {
 		t.Fatalf("help: code %d, %q", code, diagnostic.String())
 	}
 }
-
 func TestDebugCommandRequiresCaptureSubcommand(t *testing.T) {
 	var out, diagnostic bytes.Buffer
 	for _, args := range [][]string{{"debug"}, {"debug", "other"}, {"capture"}} {

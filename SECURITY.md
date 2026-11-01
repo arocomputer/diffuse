@@ -8,8 +8,8 @@ code. Include the revision, OS/architecture, command/deployment, affected bounda
 minimal reproduction and expected impact. Sanitize capture manifests and logs.
 
 V2 is pre-release development software, not ready for production. The API
-protocols expose only captured read/search tools. External agents (Claude Code,
-Codex, any command) run in a read-only copy with a scrubbed environment and, by
+protocols expose only captured read/search tools. External agents (Claude Code
+and Codex) run in a read-only copy with a scrubbed environment and, by
 default, a bubblewrap sandbox with unrestricted outbound network; see
 [agents](docs/agents.md) for what is and is not isolated. There is no hosted service. There is no published v2
 release/support matrix or bug bounty.
@@ -32,7 +32,7 @@ Do not infer a response-time SLA from these reporting instructions.
 - API investigations expose no shell, host-file or network tool. HTTP endpoints
   are explicitly selected; redirects/proxies/retries/fallbacks are disabled.
   Provider keys are header-only; requests, responses, tools and time are bounded.
-- Agent profiles run on a read-only copy of the admitted files with a scrubbed
+- Agent reviewers run on a read-only copy of the admitted files with a scrubbed
   environment and a private `HOME`, bounded output and time, and the whole process
   group killed on timeout or cancellation. On Linux they run inside bubblewrap with the
   filesystem read-only and the home directory, `/root`, `/run` and `/tmp` replaced; the

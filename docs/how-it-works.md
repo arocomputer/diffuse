@@ -57,7 +57,7 @@ dumps and the provider request are the remaining disclosure surfaces.
 
 ## Investigation
 
-An **API profile** gives the model the admitted anchors, file list and exclusions, plus
+An **API reviewer** gives the model the admitted anchors, file list and exclusions, plus
 two tools over private in-memory copies: `read(side, path, start, count)` (at most 200
 lines and 64 KiB) and `search(side, query, path_prefix)` (literal, case-sensitive, at
 most 50 matches). Paths are exact map lookups, never host paths. There is no shell,
@@ -67,7 +67,7 @@ per request, 1 MiB per response, 8 MiB received, eight tool calls per completion
 tool arguments, JSON depth 64. A request that does not fit fails; it is not silently
 reviewed in part.
 
-An **agent profile** instead gets a read-only directory copy and a sandbox
+An **agent reviewer** instead gets a read-only directory copy and a sandbox
 ([agents](agents.md)); its answer passes through exactly the same validation below.
 
 ## The report contract
@@ -95,7 +95,7 @@ untrusted network input would need bounded decoding and authentication first.
 
 ## Records and cost
 
-Each run records the execution profile (adapter, model, limits and a digest of the
+Each run records the reviewer (adapter, model, limits and a digest of the
 prompt, tool schemas and byte budgets, never a key) and statistics: requests, tool calls,
 elapsed time, bytes, the provider-reported model and token totals when available
 (`usage_known: false` means some usage was missing). These are not a bill. There are no
@@ -103,7 +103,7 @@ automatic repairs or retries, so a failed request is never silently resent.
 
 ## Security model in one paragraph
 
-Diffuse trusts the operator's profile and the capture path; it distrusts repository
+Diffuse trusts the operator's config and the capture path; it distrusts repository
 content, model output and agent output. Repository content cannot configure execution,
 cannot be executed, and reaches the model only after the withholding rules. Model and
 agent output reach a human or GitHub only after validation, with terminal control

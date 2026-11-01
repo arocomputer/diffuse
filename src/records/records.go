@@ -126,7 +126,11 @@ func (s *Store) Finish(id string, result engine.ReviewResult, now time.Time) err
 		return err
 	}
 	record.State, record.PID, record.UpdatedAt, record.Result = State(result.Report.Outcome), 0, now, &result
-	return s.write(record)
+	if err := s.write(record); err != nil {
+		return err
+	}
+	s.trim()
+	return nil
 }
 
 func (s *Store) read(id string) (Record, error) {
@@ -218,18 +222,21 @@ func (s *Store) Latest(head string) (Record, error) {
 	return Record{}, ErrNotFound
 }
 
-// Prune deletes all but the newest keep records and returns how many were removed.
-func (s *Store) Prune(keep int) (int, error) {
+// retain is how many reviews are kept per repository; older ones are deleted whenever a
+// review finishes, so history needs no maintenance command.
+const retain = 50
+
+// trim deletes all but the newest retain records, never one whose review is still
+// running (its Finish needs the file). A failure is ignored: leftover old records are
+// harmless and must never fail a review.
+func (s *Store) trim() {
 	all, err := s.List(0)
-	if err != nil || len(all) <= keep {
-		return 0, err
+	if err != nil || len(all) <= retain {
+		return
 	}
-	removed := 0
-	for _, record := range all[keep:] {
-		if err := os.Remove(s.path(record.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return removed, err
+	for _, record := range all[retain:] {
+		if record.Effective() != Running {
+			os.Remove(s.path(record.ID))
 		}
-		removed++
 	}
-	return removed, nil
 }

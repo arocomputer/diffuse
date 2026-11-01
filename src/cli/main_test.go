@@ -25,7 +25,7 @@ func TestUnimplementedCommandsFail(t *testing.T) {
 // overrides, result reuse, verification, debug and eval are not part of the CLI.
 func TestRemovedDurableReviewFlagsAreRejected(t *testing.T) {
 	isolatedHome(t)
-	for _, args := range [][]string{{"review", "cancel", "abc"}, {"review", "--database-env", "X"}, {"review", "--rerun"}, {"review", "--verify"}, {"review", "--endpoint", "https://x.example/chat"}, {"review", "--model", "m"}, {"review", "--timeout", "1m"}, {"review", "--max-requests", "3"}, {"debug", "capture"}, {"eval"}} {
+	for _, args := range [][]string{{"review", "cancel", "abc"}, {"review", "--database-env", "X"}, {"review", "--rerun"}, {"review", "--verify"}, {"review", "--endpoint", "https://x.example/chat"}, {"review", "--model", "m"}, {"review", "--timeout", "1m"}, {"review", "--max-requests", "3"}, {"review", "--profile", "x"}, {"review", "status"}, {"review", "list"}, {"review", "prune"}, {"init"}, {"settings"}, {"login"}, {"debug", "capture"}, {"eval"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 || stdout.Len() != 0 {
 			t.Fatalf("args %v: code %d", args, code)

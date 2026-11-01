@@ -23,7 +23,7 @@ Base work on `v2` (the default branch; `v1` is a preserved snapshot) and see
 | `./x build` | Build `bin/diffuse` |
 | `./x smoke` | Build the binary and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
-| `./x evals [flags] [DIR]` | Score a profile against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
+| `./x evals [flags] [DIR]` | Score the configured reviewer against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
 | `./x audit` | Workflow and shell lint, advisory and secret scans with tools already on `PATH` |
 | `./x help` | The command list |
 
@@ -45,7 +45,7 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   group, and a real bubblewrap run hides a secret in a fake home while keeping the
   change copy read-only (skipped where namespaces are unavailable).
 - `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
-  `--publish` against a fake GitHub, agent and hosted-provider profiles, `doctor`).
+  `--publish` against a fake GitHub, agent and hosted-provider reviewers, `doctor`).
 - `config`, `records`, `github`, `backend`: strict parsing, record lifecycle, idempotent
   publication, stale-head refusal, text neutralization.
 - `scripts/evals`: scoring, the verification experiment, and that every shipped corpus

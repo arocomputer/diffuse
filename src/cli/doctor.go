@@ -12,61 +12,59 @@ import (
 
 	"github.com/arocomputer/diffuse/src/agent"
 	"github.com/arocomputer/diffuse/src/backend"
+	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/managed"
 	"github.com/arocomputer/diffuse/src/runner"
 	"github.com/arocomputer/diffuse/src/ui"
 )
 
-// doctorCommand checks that a profile can run, without calling a model or sending any
+// doctorCommand checks that the reviewer can run, without calling a model or sending any
 // source anywhere. It exits 1 when any check fails, so a script can gate on it.
 func doctorCommand(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: diffuse doctor [PROFILE] [flags]\nChecks a profile without calling a model.")
+		fmt.Fprintln(stderr, "Usage: diffuse doctor [flags]\nChecks the reviewer without calling a model.")
 		flags.PrintDefaults()
 	}
 	format := flags.String("format", "text", "output format: text or json")
-	positional, err := parseInterspersed(flags, args)
-	if err != nil {
+	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
 		}
 		return 2
 	}
-	if len(positional) > 1 || (*format != "text" && *format != "json") {
+	if flags.NArg() != 0 || (*format != "text" && *format != "json") {
 		fmt.Fprintln(stderr, "diffuse doctor: invalid arguments; use 'diffuse doctor --help'")
 		return 2
 	}
-	selected := ""
-	if len(positional) == 1 {
-		selected = positional[0]
-	}
-	name, profile, err := backend.Resolve(selected)
+	profile, err := backend.Resolve()
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse doctor:", err)
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	checks := []agent.Check{{Name: "profile", OK: true, Detail: fmt.Sprintf("%q, kind %s", name, profile.Kind)}}
+	checks := []agent.Check{{Name: "reviewer", OK: true, Detail: reviewerName(profile)}}
 	switch profile.Kind {
-	case "claude", "codex", "command":
+	case "claude", "codex":
 		if managed.Known(profile.Kind) && profile.Executable == "" {
 			label := managed.Label(profile.Kind)
 			switch installed := managed.Installed(profile.Kind); {
 			case installed == "":
 				checks = append(checks, agent.Check{Name: "installed", OK: false, Detail: label + " is not installed; run 'diffuse setup'"})
+			case !managed.Complete(profile.Kind):
+				checks = append(checks, agent.Check{Name: "installed", OK: false, Detail: label + " " + installed + " is missing a file it needs; run 'diffuse update'"})
 			case managed.Current(profile.Kind):
 				checks = append(checks, agent.Check{Name: "installed", OK: true, Detail: label + " " + installed + " (Diffuse's own copy, up to date)"})
 			default:
 				checks = append(checks, agent.Check{Name: "installed", OK: true, Detail: fmt.Sprintf("%s %s; this Diffuse is pinned to %s, run 'diffuse update'", label, installed, managed.Version(profile.Kind))})
 			}
-			if installed := managed.Installed(profile.Kind); installed == "" {
+			if !managed.Complete(profile.Kind) {
 				break
 			}
 		}
-		settings, err := backend.AgentConfig(name, profile, 0)
+		settings, err := backend.AgentConfig(profile, 0)
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse doctor:", err)
 			return 3
@@ -92,7 +90,7 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 		failed = failed || !check.OK
 	}
 	if *format == "json" {
-		if json.NewEncoder(stdout).Encode(map[string]any{"profile": name, "ok": !failed, "checks": checks}) != nil {
+		if json.NewEncoder(stdout).Encode(map[string]any{"reviewer": profile.Kind, "ok": !failed, "checks": checks}) != nil {
 			return 3
 		}
 	} else {
@@ -124,4 +122,15 @@ func errorText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// reviewerName describes the configured reviewer in a sentence fragment.
+func reviewerName(s config.Settings) string {
+	switch s.Kind {
+	case "claude", "codex":
+		return managed.Label(s.Kind) + ", Diffuse's own copy"
+	case "anthropic":
+		return "Anthropic API, model " + s.Model
+	}
+	return terminalText(s.Endpoint) + ", model " + terminalText(s.Model)
 }
