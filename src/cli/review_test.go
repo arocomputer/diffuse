@@ -19,6 +19,10 @@ func isolatedHome(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
 	t.Setenv("DIFFUSE_HOME", directory)
+	// Tests never prompt, even when run from a terminal.
+	previous := interactive
+	interactive = func() bool { return false }
+	t.Cleanup(func() { interactive = previous })
 	for _, name := range []string{"DIFFUSE_PROFILE", "DIFFUSE_API_KEY"} {
 		t.Setenv(name, "")
 	}
@@ -34,8 +38,8 @@ func TestReviewValidatesProfileBeforeCapturingSource(t *testing.T) {
 		}
 	}
 	var out, diagnostic bytes.Buffer
-	if review(nil, &out, &diagnostic); !strings.Contains(diagnostic.String(), "diffuse init") {
-		t.Fatalf("a missing profile should point at init: %q", diagnostic.String())
+	if review(nil, &out, &diagnostic); !strings.Contains(diagnostic.String(), "diffuse setup") {
+		t.Fatalf("a missing profile should point at setup: %q", diagnostic.String())
 	}
 }
 

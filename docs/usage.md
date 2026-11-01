@@ -1,13 +1,21 @@
 # Usage
 
 ```text
-diffuse init       set up a profile (model API, Claude Code or Codex)
-diffuse login      sign an agent profile in
-diffuse doctor     check a profile works, without calling a model
+diffuse setup      choose how Diffuse reviews (Claude Code, Codex or a model API) and get it ready
 diffuse review     review your changes
+diffuse doctor     check the reviewer works, without calling a model
+diffuse update     bring Diffuse's own copies of Claude Code and Codex to the pinned versions
+diffuse init       write a named profile directly (scripting; setup is the guided way)
 diffuse settings   list | get | set | unset | path
 diffuse version
 ```
+
+The first `diffuse review` on a new machine runs `setup` for you when you are at a terminal.
+`setup` offers Claude Code, Codex, the Anthropic or OpenAI API (using your key in the
+environment), or another OpenAI-compatible endpoint, and for Claude Code and Codex it
+installs Diffuse's own pinned copy and signs it in ([agents](agents.md)). In a script,
+`diffuse setup --reviewer claude|codex|anthropic|openai|api [--model M] [--endpoint URL]`
+asks nothing.
 
 Everything about how a review runs (provider, model, key variable, time and request
 budgets, sandbox) lives in the profile ([configuration](configuration.md)); `review`'s
@@ -81,5 +89,6 @@ The exit code reports the execution, never whether the code is correct.
 
 `show`, `list`, `prune`: `0` success, `1` nothing matched (`show`), `2` bad arguments,
 `3` unreadable history. `doctor`: `0` all checks passed, `1` a check failed, `2` no
-usable profile. `init`, `settings`, `login`: `0` success, `1` for `settings get` of an
-unset key or a failed vendor sign-in, `2` bad arguments or value, `3` unreadable config.
+usable profile. `setup`: `0` ready, `1` install or sign-in failed, `2` bad arguments, `3` unreadable
+config. `update`: `0` done, `1` a download failed. `init`, `settings`: `0` success, `1` for
+`settings get` of an unset key, `2` bad arguments or value, `3` unreadable config.

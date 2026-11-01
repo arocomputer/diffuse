@@ -460,9 +460,24 @@ func Doctor(ctx context.Context, config Config) []Check {
 	out, err := client.probe(ctx, status...)
 	detail := firstLine(out, err, "")
 	if err != nil {
-		detail = "not signed in; run 'diffuse login' for this profile"
+		detail = "not signed in; run 'diffuse setup'"
 	}
 	return append(checks, Check{"signed in", err == nil, detail})
+}
+
+// SignedIn reports whether the agent has a valid login in config.Home, asking the
+// agent itself inside the review sandbox.
+func SignedIn(ctx context.Context, config Config) (bool, error) {
+	client, err := New(config)
+	if err != nil {
+		return false, err
+	}
+	args := []string{"auth", "status"}
+	if config.Kind == Codex {
+		args = []string{"login", "status"}
+	}
+	_, err = client.probe(ctx, args...)
+	return err == nil, nil
 }
 
 // probe runs the agent with arguments in the review sandbox and returns its output.

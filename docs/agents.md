@@ -1,35 +1,53 @@
-# Bring your own agent
+# Agents
 
-`diffuse review` can run an agent CLI you already use, with your own subscription or
-key, instead of calling a Chat Completions endpoint. Diffuse does not reimplement the
-agent. It captures and pins the change, hands the agent a read-only copy, and accepts
-the answer only if the shared report validator confirms it against the pinned input.
+`diffuse review` can run Claude Code or Codex with your own subscription instead of
+calling a model API. Diffuse does not reimplement the agent: it captures and pins the
+change, hands the agent a read-only copy, and accepts the answer only if the shared
+report validator confirms it against the pinned input.
+
+## Diffuse keeps its own copy
+
+```sh
+diffuse setup            # choose Claude Code or Codex; installs and signs in
+diffuse review
+diffuse update           # later: move to the versions this Diffuse is pinned to
+```
+
+The agent Diffuse runs is **its own copy**, kept under `~/.diffuse/agents/<name>` and
+never mixed with one you installed yourself. `setup` downloads the version this Diffuse
+is pinned to from the vendor's own release location and checks it against a SHA-256 that
+ships inside Diffuse, so a release of Diffuse names exactly which bytes it will run. A
+mismatch is refused, not installed. The directory is also the agent's `HOME`, so its
+sign-in is separate from your own: Diffuse never reads, copies or modifies your agent's
+files or login, and signing in here does not sign you in (or out) anywhere else.
+Pinning means the flags Diffuse relies on are the ones it was tested against, whatever
+your own copy's version. Each copy is about 300 MB.
+
+`setup` then signs in with the vendor's own flow. On a machine with no browser (an SSH
+session, a server) it switches automatically: Codex uses a device code you enter from
+another device, and Claude Code prints a link to open elsewhere and a prompt to paste
+the code back. Diffuse never sees or stores the credential; the vendor's tool does.
+`diffuse update` brings installed copies to the pinned versions without signing you out
+(Diffuse itself will update here once releases exist). Build targets are Linux and macOS
+on amd64 and arm64; Alpine/musl Claude Code builds are not offered. Whether a
+subscription may be used this way is governed by the provider's terms, which Diffuse
+does not check.
 
 | Kind | Runs | Credential |
 | --- | --- | --- |
-| `claude` | Claude Code in print mode, limited to `Read`, `Grep` and `Glob` | Its own login (`diffuse login`) or a forwarded `ANTHROPIC_API_KEY` |
-| `codex` | `codex exec` with its read-only sandbox, ephemeral session | Its own login (`diffuse login`) or a forwarded key |
+| `claude` | Claude Code in print mode, limited to `Read`, `Grep` and `Glob` | The sign-in in its own directory |
+| `codex` | `codex exec` with its read-only sandbox, ephemeral session | The sign-in in its own directory |
 | `command` | Any program: prompt on stdin, one JSON report on stdout | Whatever you forward with `pass_env` |
 
-```sh
-diffuse init --kind claude        # writes profile "claude"
-diffuse login claude              # the vendor's own sign-in, into ~/.diffuse/agents/claude
-diffuse review
-```
-
-On a machine with no browser pass the vendor's flag through, for example
-`diffuse login codex -- --device-auth`. Diffuse never reads or stores the credential.
-The agent's HOME is `~/.diffuse/agents/<profile>`, so its login stays separate from
-your real one. Whether a subscription may be used this way is governed by the
-provider's terms, which Diffuse does not check.
-
-Check a profile before relying on it:
+Check the result any time:
 
 ```sh
-diffuse doctor claude
-ok   configuration: claude at /usr/local/bin/claude, sandbox bwrap
+diffuse doctor
+ok   profile: "default", kind claude
+ok   installed: Claude Code 2.1.314 (Diffuse's own copy, up to date)
+ok   configuration: claude at ~/.diffuse/agents/claude/bin/claude, sandbox bwrap
 ok   starts in the sandbox: 2.1.314 (Claude Code)
-FAIL signed in: not signed in; run 'diffuse login' for this profile
+ok   signed in: ...
 ```
 
 `doctor` runs the agent's `--version` and sign-in status inside the same sandbox and

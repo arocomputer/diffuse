@@ -65,8 +65,8 @@ tagged release yet, so the install line builds from source: replace `COMMIT` wit
 commit SHA you have reviewed. The workflow is an untested template (this repository's tests use a fake GitHub API, not a real runner), and a private repository needs
 `GOPRIVATE` and credentials for `go install`.
 
-For an agent instead of an API key, install the agent CLI in the job, run
-`diffuse init --kind claude`, and forward its key (`pass_env = ["ANTHROPIC_API_KEY"]`);
+For an agent instead of an API key, run
+`diffuse init --kind claude` (Diffuse downloads its pinned copy; `diffuse setup --reviewer claude` also signs it in, which a CI job cannot do interactively, so use a key: forward `pass_env = ["ANTHROPIC_API_KEY"]`);
 GitHub-hosted runners have no bubblewrap by default, so install it or set
 `sandbox = "none"` knowing the consequences ([agents](agents.md)). Use a runner you
 trust with the repository, because the reviewed code is untrusted input to the model.

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/arocomputer/diffuse/src/backend"
+	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/github"
@@ -77,7 +79,14 @@ func review(args []string, stdout, stderr io.Writer) int {
 	var client engine.Investigator
 	if !*dryRun {
 		var err error
-		if client, _, err = backend.Open(*profileName); err != nil {
+		if client, _, err = backend.Open(*profileName); errors.Is(err, config.ErrNotConfigured) && interactive() {
+			fmt.Fprintln(stderr, "Nothing is set up yet, so let's do that first.")
+			if code := setupCommand(nil, stdout, stderr); code != 0 {
+				return code
+			}
+			client, _, err = backend.Open(*profileName)
+		}
+		if err != nil {
 			fmt.Fprintln(stderr, "diffuse review:", err)
 			return 2
 		}

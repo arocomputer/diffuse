@@ -10,11 +10,12 @@ import (
 
 const usage = `Usage: diffuse <command>
 
-  init       Set up a profile (a model API, Claude Code or Codex) in ~/.diffuse/config.toml
-  login      Sign an agent profile in with the vendor's own flow
-  doctor     Check a profile works, without calling a model
+  setup      Choose how Diffuse reviews (Claude Code, Codex or a model API) and get it ready
   review     Review your changes; 'diffuse review --help' lists the options
              review show [ID] | status [ID] | list | prune   reopen saved reviews
+  doctor     Check the reviewer works, without calling a model
+  update     Bring Diffuse's own copies of Claude Code and Codex to the pinned versions
+  init       Write a named profile directly (scripting; 'setup' is the guided way)
   settings   list | get KEY | set KEY VALUE | unset KEY | path
   version
 
@@ -47,8 +48,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "init":
 		return initCommand(rest, stdout, stderr)
-	case "login":
-		return loginCommand(rest, stdout, stderr)
+	case "setup":
+		return setupCommand(rest, stdout, stderr)
+	case "update":
+		return updateCommand(rest, stdout, stderr)
 	case "doctor":
 		return doctorCommand(rest, stdout, stderr)
 	case "settings":

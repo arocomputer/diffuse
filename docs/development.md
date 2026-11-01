@@ -90,6 +90,17 @@ CI installs pinned `govulncheck`, `actionlint` and Gitleaks; `./x audit` uses wh
 your `PATH` and installs nothing. Advisory scanning needs network access; secret scanning
 does not, and its redacted output is not permission to commit credentials.
 
+## Bumping a managed agent
+
+`src/managed` pins each agent's version, download URLs and SHA-256 for linux and darwin on
+amd64 and arm64; a test checks they are well formed. To bump Claude Code, read the new
+`manifest.json` at `https://downloads.claude.ai/claude-code-releases/VERSION/manifest.json`
+for the four platforms' checksums; for Codex, take each `codex-*.tar.gz` asset's
+`digest` from the GitHub release (`gh api repos/openai/codex/releases/tags/rust-vVERSION`).
+Update the version, URLs and hashes together, run `./x check`, then run `diffuse setup`
+against the new pin and a real review before merging, since the adapters depend on the
+agent's flags.
+
 ## Releasing
 
 Nothing has been released: no tag exists and `.github/workflows/release.yml` has never

@@ -13,21 +13,19 @@ it exactly. No account, no hosted service, no telemetry.
 ```sh
 ./x build                              # Go 1.27.3 and Git; builds bin/diffuse
 
-# Use an agent you already have (your own login, run in a sandbox)...
-./bin/diffuse init --kind claude       # or --kind codex
-./bin/diffuse login claude
-# ...or a model API with your key:
-./bin/diffuse init --kind anthropic --model MODEL    # export ANTHROPIC_API_KEY
-# ...or an OpenAI-compatible endpoint, such as a local model:
-./bin/diffuse init --endpoint http://127.0.0.1:8000/v1/chat/completions --model MODEL
-
-./bin/diffuse doctor                   # check it works; calls no model
+./bin/diffuse setup                    # pick Claude Code, Codex or a model API; one sign-in
 ./bin/diffuse review --dry-run         # see exactly what would be sent, and to whom
 ./bin/diffuse review                   # review your committed branch work
 ```
 
 `review --working` reviews uncommitted changes instead. Every review is saved under
-`~/.diffuse/reviews`; `diffuse review show` reopens the latest.
+`~/.diffuse/reviews`; `diffuse review show` reopens the latest. Running `diffuse review`
+before `setup` starts `setup` for you.
+
+Claude Code and Codex run as **Diffuse's own pinned copies**, downloaded and
+checksum-verified, with their own sign-in. Your own installed agents are never read or
+changed ([agents](docs/agents.md)). `diffuse update` moves the copies to the versions this
+Diffuse is pinned to. For a model API, export `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` first.
 
 ## What it guarantees
 

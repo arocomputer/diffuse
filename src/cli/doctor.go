@@ -12,6 +12,7 @@ import (
 
 	"github.com/arocomputer/diffuse/src/agent"
 	"github.com/arocomputer/diffuse/src/backend"
+	"github.com/arocomputer/diffuse/src/managed"
 	"github.com/arocomputer/diffuse/src/runner"
 )
 
@@ -50,6 +51,20 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 	checks := []agent.Check{{Name: "profile", OK: true, Detail: fmt.Sprintf("%q, kind %s", name, profile.Kind)}}
 	switch profile.Kind {
 	case "claude", "codex", "command":
+		if managed.Known(profile.Kind) && profile.Executable == "" {
+			label := managed.Label(profile.Kind)
+			switch installed := managed.Installed(profile.Kind); {
+			case installed == "":
+				checks = append(checks, agent.Check{Name: "installed", OK: false, Detail: label + " is not installed; run 'diffuse setup'"})
+			case managed.Current(profile.Kind):
+				checks = append(checks, agent.Check{Name: "installed", OK: true, Detail: label + " " + installed + " (Diffuse's own copy, up to date)"})
+			default:
+				checks = append(checks, agent.Check{Name: "installed", OK: true, Detail: fmt.Sprintf("%s %s; this Diffuse is pinned to %s, run 'diffuse update'", label, installed, managed.Version(profile.Kind))})
+			}
+			if installed := managed.Installed(profile.Kind); installed == "" {
+				break
+			}
+		}
 		settings, err := backend.AgentConfig(name, profile, 0)
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse doctor:", err)
