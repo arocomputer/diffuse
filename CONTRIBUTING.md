@@ -71,7 +71,7 @@ for what the checks do and do not prove.
 Open a focused PR targeting **`v2`**. Use a conventional
 title such as `fix: reject ambiguous capture inputs`. State the problem, solution,
 validation, and known limitations. Link the issue when there is one. Explain
-checks you could not run; a green unit suite is not a container/integration pass.
+checks you could not run; a green unit suite is not a container pass.
 
 Branch protection requires PRs and the `v2-ci` gate, up-to-date branches, resolved
 conversations, and linear history. Do not use admin bypasses, force pushes, or

@@ -8,8 +8,7 @@ with their choice of agents, supported subscriptions, API keys, or local models.
 binary supports `help`, `version`, `init`, `settings`, `review` (with local history) and the `debug capture` diagnostic. The shared backend
 prepares disclosure-filtered input, runs a bounded Chat Completions investigation
 and validates reports. Reviews are saved locally and can be reopened with
-`review show`, `status` and `list`. A PostgreSQL job store for the future server
-exists but is not used by the CLI. Agent CLIs (Claude Code, Codex, any command) run in a sandbox as
+`review show`, `status` and `list`. Agent CLIs (Claude Code, Codex, any command) run in a sandbox as
 [agent profiles](docs/agents.md). No HTTP service or GitHub integration exists yet. Offline tests are not evidence of useful model findings.
 Licensed under the [Apache License 2.0](LICENSE). The preserved `v1` branch keeps
 its original license; v2 contains no v1 code.
@@ -27,12 +26,10 @@ reference environment is Linux/POSIX. `v2` is the default branch; `v1` is a pres
 ./bin/diffuse debug capture --base HEAD
 ./bin/diffuse debug capture --committed --base origin/v2
 ./x container         # Docker required; native image build and runtime checks
-./x integration       # disposable PostgreSQL 17; native tools or Docker
 ```
 
 Docker is optional for native development. The container is a development
-packaging build, not a long-running service. `compose.yaml` starts only an optional
-development PostgreSQL instance; see [deployment](docs/deployment.md).
+packaging build, not a long-running service.
 
 `debug capture` prints a local change manifest, not a review, and calls no provider.
 Its default includes staged and unstaged tracked changes relative to HEAD.
@@ -95,9 +92,7 @@ src/
   core/          change identity, report contracts and validation
   workspace/     bounded capture and disclosure
   engine/        shared preparation, investigation and report acceptance
-  worker/        durable review execution under leases; HTTP/GitHub still planned
   records/       local review history under ~/.diffuse/reviews
-  store/         PostgreSQL job store for the future server
   runner/        bounded model API loop
 ```
 

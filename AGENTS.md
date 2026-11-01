@@ -3,7 +3,7 @@
 Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
 Implemented today: capture, disclosure-filtered private preparation, bounded
 Chat Completions investigation, report validation, user profiles, local review
-history and a PostgreSQL fenced job store for the future server. Agent CLI adapters (Claude Code, Codex, command) run sandboxed. Model quality
+history. Agent CLI adapters (Claude Code, Codex, command) run sandboxed. Model quality
 is not evaluated; no HTTP service, GitHub integration or SDK exists yet.
 Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 
@@ -58,7 +58,6 @@ for the current capture/race tests. `./x help` lists commands.
 ./x smoke           # built CLI against disposable local Git input; no Docker
 ./x docs            # local Markdown file links and toolchain pin consistency
 ./x audit           # installed audit tools; advisory lookup uses the network
-./x integration     # disposable PostgreSQL 17; native binaries or Docker
 ./x container       # native image build and constrained capture test; Docker
 ```
 
@@ -66,9 +65,8 @@ for the current capture/race tests. `./x help` lists commands.
 unrelated code. Run check/build/smoke after code changes, docs after documentation
 changes, and container for packaging, dependencies, process or filesystem work.
 Report missing infrastructure; never claim an unexecuted or skipped check passed.
-See [testing](docs/testing.md) for the difference between unit, container,
-database integration and model-quality validation. Run integration for store or
-durable-worker changes; unit checks intentionally exclude database tests.
+See [testing](docs/testing.md) for the difference between unit, container and
+model-quality validation.
 
 ## Security and test boundaries
 
@@ -93,8 +91,6 @@ the same `./x` commands. Preserve the `v2-ci` aggregate check and fail closed wh
 required jobs fail, cancel or skip. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.
 
-The store has checksummed, append-only migrations and disposable PostgreSQL tests.
-Never change an applied migration; append a new one. Do not copy v1's frozen
-schema or add no-op migrations as scaffolding. Do not
+Do not
 publish a release until artifact identity and the policy in
 [releasing](docs/releasing.md) are agreed.
