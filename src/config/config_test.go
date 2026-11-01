@@ -97,3 +97,55 @@ func TestSetUnsetAndSaveRoundTripWithPrivatePermissions(t *testing.T) {
 		t.Fatal("accepted an unknown field")
 	}
 }
+
+func TestAgentProfilesResolveByKindAndValidate(t *testing.T) {
+	var file File
+	for key, value := range map[string]string{
+		"profile.c.kind": "claude", "profile.c.model": "sonnet", "profile.c.pass_env": "ANTHROPIC_API_KEY,HTTPS_PROXY",
+		"profile.x.kind": "command", "profile.x.command": `["my-agent","--flag","two words"]`, "profile.x.sandbox": "none",
+	} {
+		if err := file.Set(key, value); err != nil {
+			t.Fatal(key, err)
+		}
+	}
+	_, claude, err := file.Resolve(env(nil), Overrides{Profile: "c"})
+	if err != nil || claude.Kind != "claude" || len(claude.PassEnv) != 2 || claude.Model != "sonnet" {
+		t.Fatalf("claude: %+v %v", claude, err)
+	}
+	_, command, err := file.Resolve(env(nil), Overrides{Profile: "x"})
+	if err != nil || len(command.Command) != 3 || command.Command[2] != "two words" {
+		t.Fatalf("command: %+v %v", command, err)
+	}
+	if _, _, err := file.Resolve(env(map[string]string{"DIFFUSE_ENDPOINT": "https://m.example/chat"}), Overrides{Profile: "c"}); err == nil {
+		t.Fatal("an endpoint override was accepted for an agent profile")
+	}
+	var empty File
+	empty.Set("profile.x.kind", "command")
+	if _, _, err := empty.Resolve(env(nil), Overrides{Profile: "x"}); err == nil {
+		t.Fatal("a command profile without a command was accepted")
+	}
+	for key, value := range map[string]string{"profile.c.command": "not json", "profile.c.pass_env": "BAD=NAME", "profile.c.sandbox": "docker", "profile.c.kind": "quantum"} {
+		if err := file.Set(key, value); err == nil {
+			t.Errorf("%s = %q accepted", key, value)
+		}
+	}
+}
+
+func TestRejectedSetLeavesTheFileUnchanged(t *testing.T) {
+	var file File
+	if err := file.Set("profile.a.kind", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Set("profile.a.kind", "quantum"); err == nil {
+		t.Fatal("accepted")
+	}
+	if value, _, _ := file.Get("profile.a.kind"); value != "claude" {
+		t.Fatalf("kind = %q after a rejected set", value)
+	}
+	if err := file.Set("profile.b.kind", "quantum"); err == nil {
+		t.Fatal("accepted")
+	}
+	if _, exists := file.Profiles["b"]; exists {
+		t.Fatal("a rejected set created a profile")
+	}
+}

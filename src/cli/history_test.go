@@ -131,3 +131,35 @@ func TestStatusExitCodesFollowRecordState(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewWithAnExternalAgentProfileRunsEndToEnd(t *testing.T) {
+	isolatedHome(t)
+	t.Chdir(fixture(t))
+	agent := `test "$(cat head/code.go)" = after && printf '%s' '{"outcome":"completed","reviewed_files":["code.go"],"reason":"","findings":[{"path":"code.go","line":1,"title":"Changed","body":"Why it matters","evidence":"after"}]}'`
+	command, _ := json.Marshal([]string{"sh", "-c", agent})
+	if code, _, diagnostic := invoke(t, "init", "--kind", "command", "--name", "agent", "--command", string(command), "--sandbox", "none"); code != 0 {
+		t.Fatalf("init: %d %s", code, diagnostic)
+	}
+	code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--format", "json")
+	var result struct {
+		Report core.ReviewReport `json:"report"`
+	}
+	if code != 1 || json.Unmarshal([]byte(out), &result) != nil || result.Report.Outcome != core.Completed || len(result.Report.Findings) != 1 || !strings.Contains(diagnostic, "Review agent: command-agent-v1") {
+		t.Fatalf("code %d, report %+v, diagnostic %q", code, result.Report, diagnostic)
+	}
+	if code, out, _ = invoke(t, "review", "show"); code != 0 || !strings.Contains(out, "Changed") {
+		t.Fatalf("show: %d %s", code, out)
+	}
+}
+
+func TestInitRejectsIncompleteAgentProfiles(t *testing.T) {
+	isolatedHome(t)
+	for _, args := range [][]string{{"init", "--kind", "command"}, {"init", "--kind", "command", "--command", "not json"}, {"init", "--kind", "claude", "--endpoint", "https://x.example/chat"}, {"init", "--kind", "quantum"}} {
+		if code, _, _ := invoke(t, args...); code != 2 {
+			t.Errorf("args %v: code %d, want 2", args, code)
+		}
+	}
+	if code, _, _ := invoke(t, "login", "missing"); code != 2 {
+		t.Errorf("login of an unknown profile: %d", code)
+	}
+}

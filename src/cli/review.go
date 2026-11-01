@@ -64,7 +64,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse review: invalid arguments; use 'diffuse review --help'")
 		return 2
 	}
-	client, err := newClient(config.Overrides{Profile: *profileName, Endpoint: *endpoint, Model: *model, APIKeyEnv: *keyEnv, Timeout: durationText(*timeout), MaxRequests: *requests, MaxToolCalls: *tools, MaxCompletionTokens: *tokens})
+	client, err := newInvestigator(config.Overrides{Profile: *profileName, Endpoint: *endpoint, Model: *model, APIKeyEnv: *keyEnv, Timeout: durationText(*timeout), MaxRequests: *requests, MaxToolCalls: *tools, MaxCompletionTokens: *tokens})
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review:", err)
 		return 2
@@ -84,7 +84,11 @@ func review(args []string, stdout, stderr io.Writer) int {
 		return 3
 	}
 	used := client.Profile()
-	fmt.Fprintf(stderr, "Review endpoint: %s; model: %s\n", terminalText(used.Endpoint), terminalText(used.Model))
+	if used.Endpoint != "" {
+		fmt.Fprintf(stderr, "Review endpoint: %s; model: %s\n", terminalText(used.Endpoint), terminalText(used.Model))
+	} else {
+		fmt.Fprintf(stderr, "Review agent: %s; model: %s\n", terminalText(used.Adapter), terminalText(firstNonEmpty(used.Model, "agent default")))
+	}
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", terminalText(excluded.Path), terminalText(excluded.Reason))
 	}

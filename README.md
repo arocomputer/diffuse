@@ -9,8 +9,8 @@ binary supports `help`, `version`, `init`, `settings`, `review` (with local hist
 prepares disclosure-filtered input, runs a bounded Chat Completions investigation
 and validates reports. Reviews are saved locally and can be reopened with
 `review show`, `status` and `list`. A PostgreSQL job store for the future server
-exists but is not used by the CLI. No HTTP service, GitHub integration or external-agent
-process adapter exists yet. Offline tests are not evidence of useful model findings.
+exists but is not used by the CLI. Agent CLIs (Claude Code, Codex, any command) run in a sandbox as
+[agent profiles](docs/agents.md). No HTTP service or GitHub integration exists yet. Offline tests are not evidence of useful model findings.
 No license has been selected for v2; do not treat this tree as
 already licensed open source. V1's license is unchanged.
 
@@ -45,9 +45,17 @@ including surrounding context. This still produces input, not an agent review.
 
 ## Local review
 
-An explicit endpoint/model is required once, in a profile; there is no chosen
-default or fallback. For a local server implementing the supported Chat
-Completions protocol:
+An execution profile is required once; there is no chosen default or fallback.
+To use an agent you already have (Claude Code or Codex, with your own login):
+
+```sh
+./bin/diffuse init --kind claude   # or --kind codex
+./bin/diffuse login claude
+./bin/diffuse review
+```
+
+See [agents](docs/agents.md) for the sandbox and its limits. For a local server
+implementing the supported Chat Completions protocol:
 
 ```sh
 ./bin/diffuse init --endpoint http://127.0.0.1:8000/v1/chat/completions --model YOUR_MODEL
@@ -73,6 +81,7 @@ input again reuses the saved result unless you pass `--rerun`. See
 src/
   cli/           command-line application
   config/        execution profiles in ~/.diffuse/config.toml
+  agent/         external agent adapters (Claude Code, Codex, any command)
   home/          the private ~/.diffuse directory and atomic writes
   core/          change identity, report contracts and validation
   workspace/     bounded capture and disclosure
@@ -80,7 +89,7 @@ src/
   worker/        durable review execution under leases; HTTP/GitHub still planned
   records/       local review history under ~/.diffuse/reviews
   store/         PostgreSQL job store for the future server
-  runner/        bounded model API loop; external-agent processes still planned
+  runner/        bounded model API loop
 ```
 
 One Go module, source under `src/`, and no speculative shared framework. Folder

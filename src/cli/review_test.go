@@ -48,7 +48,7 @@ func TestInitWritesAProfileThatReviewResolvesWithoutFlags(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("config.toml: %v %v", info, err)
 	}
-	client, err := newClient(config.Overrides{})
+	client, err := newInvestigator(config.Overrides{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestInitWritesAProfileThatReviewResolvesWithoutFlags(t *testing.T) {
 		t.Fatalf("profile = %+v", profile)
 	}
 	t.Setenv("DIFFUSE_MODEL", "env-model")
-	if client, err = newClient(config.Overrides{}); err != nil || client.Profile().Model != "env-model" {
+	if client, err = newInvestigator(config.Overrides{}); err != nil || client.Profile().Model != "env-model" {
 		t.Fatalf("environment override not applied: %v", err)
 	}
 }

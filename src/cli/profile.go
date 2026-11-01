@@ -2,14 +2,21 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/arocomputer/diffuse/src/agent"
 	"github.com/arocomputer/diffuse/src/config"
+	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/home"
 	"github.com/arocomputer/diffuse/src/runner"
 )
 
@@ -24,18 +31,11 @@ func durationText(d time.Duration) string {
 	return d.String()
 }
 
-// newClient resolves the selected profile (flags over environment over file) and
-// builds the model client. Nothing is captured or disclosed before this succeeds.
-func newClient(overrides config.Overrides) (*runner.Client, error) {
-	path, err := config.Path()
-	if err != nil {
-		return nil, err
-	}
-	file, err := config.Load(path)
-	if err != nil {
-		return nil, err
-	}
-	_, profile, err := file.Resolve(os.Getenv, overrides)
+// newInvestigator resolves the selected profile (flags over environment over file)
+// and builds its API client or agent adapter. Nothing is captured or disclosed
+// before this succeeds.
+func newInvestigator(overrides config.Overrides) (engine.Investigator, error) {
+	name, profile, err := resolveProfile(overrides)
 	if err != nil {
 		return nil, err
 	}
@@ -45,19 +45,90 @@ func newClient(overrides config.Overrides) (*runner.Client, error) {
 			return nil, fmt.Errorf("timeout %q is not a duration like 5m", profile.Timeout)
 		}
 	}
-	return runner.New(runner.Config{Endpoint: profile.Endpoint, Model: profile.Model, APIKey: os.Getenv(profile.APIKeyEnv), MaxRequests: profile.MaxRequests, MaxToolCalls: profile.MaxToolCalls, MaxCompletionTokens: profile.MaxCompletionTokens, Timeout: timeout})
+	if profile.Kind == "api" {
+		return runner.New(runner.Config{Endpoint: profile.Endpoint, Model: profile.Model, APIKey: os.Getenv(profile.APIKeyEnv), MaxRequests: profile.MaxRequests, MaxToolCalls: profile.MaxToolCalls, MaxCompletionTokens: profile.MaxCompletionTokens, Timeout: timeout})
+	}
+	settings, err := agentConfig(name, profile, timeout)
+	if err != nil {
+		return nil, err
+	}
+	return agent.New(settings)
 }
 
-// initCommand writes one execution profile to config.toml, prompting for what the
-// flags leave out. It never asks for or stores a provider key, only the name of the
-// environment variable that will hold it.
+func resolveProfile(overrides config.Overrides) (string, config.Profile, error) {
+	path, err := config.Path()
+	if err != nil {
+		return "", config.Profile{}, err
+	}
+	file, err := config.Load(path)
+	if err != nil {
+		return "", config.Profile{}, err
+	}
+	return file.Resolve(os.Getenv, overrides)
+}
+
+// agentConfig maps a profile to adapter settings. The agent's private home, where
+// its login lives, is ~/.diffuse/agents/<profile>.
+func agentConfig(name string, profile config.Profile, timeout time.Duration) (agent.Config, error) {
+	directory, err := home.Dir()
+	if err != nil {
+		return agent.Config{}, err
+	}
+	return agent.Config{Kind: profile.Kind, Executable: profile.Executable, Argv: profile.Command, Model: profile.Model, Home: filepath.Join(directory, "agents", name), PassEnv: profile.PassEnv, Sandbox: profile.Sandbox, Timeout: timeout}, nil
+}
+
+// loginCommand signs an agent profile in through the vendor's own flow.
+func loginCommand(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("login", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: diffuse login [PROFILE] [-- vendor sign-in arguments]")
+		flags.PrintDefaults()
+	}
+	positional, err := parseInterspersed(flags, args)
+	if err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	selected, vendor := "", []string(nil)
+	if len(positional) > 0 {
+		selected, vendor = positional[0], positional[1:]
+	}
+	name, profile, err := resolveProfile(config.Overrides{Profile: selected})
+	if err != nil {
+		fmt.Fprintln(stderr, "diffuse login:", err)
+		return 2
+	}
+	settings, err := agentConfig(name, profile, 0)
+	if err != nil {
+		fmt.Fprintln(stderr, "diffuse login:", err)
+		return 3
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := agent.Login(ctx, settings, vendor, input, stdout, stderr); err != nil {
+		fmt.Fprintln(stderr, "diffuse login:", err)
+		return 1
+	}
+	return 0
+}
+
+// initCommand writes one execution profile to config.toml, prompting for what an
+// api profile's flags leave out. It never asks for or stores a provider key or an
+// agent login: a profile names an environment variable, and `diffuse login` lets
+// the vendor's own flow store the agent's credential.
 func initCommand(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("init", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	name := flags.String("name", "default", "profile name")
-	endpoint := flags.String("endpoint", "", "exact Chat Completions URL")
-	model := flags.String("model", "", "model identifier")
-	keyEnv := flags.String("api-key-env", "", "environment variable holding the provider key (default "+config.DefaultAPIKeyEnv+")")
+	name := flags.String("name", "", "profile name (default: the kind, or \"default\" for api)")
+	kind := flags.String("kind", "api", "api (Chat Completions endpoint), claude, codex or command")
+	endpoint := flags.String("endpoint", "", "api: exact Chat Completions URL")
+	model := flags.String("model", "", "model identifier (required for api, optional for agents)")
+	keyEnv := flags.String("api-key-env", "", "api: environment variable holding the provider key (default "+config.DefaultAPIKeyEnv+")")
+	command := flags.String("command", "", "command: the agent command as a JSON array, e.g. '[\"my-agent\",\"--review\"]'")
+	sandbox := flags.String("sandbox", "", "agents: bwrap (default when installed) or none (no isolation)")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -68,9 +139,15 @@ func initCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse init: unexpected positional argument")
 		return 2
 	}
+	if *name == "" {
+		*name = *kind
+		if *kind == "api" {
+			*name = "default"
+		}
+	}
 	reader := bufio.NewReader(input)
 	ask := func(value *string, prompt string) {
-		if *value != "" {
+		if *value != "" || *kind != "api" {
 			return
 		}
 		fmt.Fprintf(stderr, "%s: ", prompt)
@@ -90,7 +167,7 @@ func initCommand(args []string, stdout, stderr io.Writer) int {
 		return 3
 	}
 	prefix := "profile." + *name + "."
-	for key, value := range map[string]string{"endpoint": *endpoint, "model": *model, "api_key_env": *keyEnv} {
+	for key, value := range map[string]string{"kind": *kind, "endpoint": *endpoint, "model": *model, "api_key_env": *keyEnv, "command": *command, "sandbox": *sandbox} {
 		if value == "" {
 			continue
 		}
@@ -104,18 +181,35 @@ func initCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	// Validate the result the way `review` will before writing anything.
 	if _, _, err := file.Resolve(func(string) string { return "" }, config.Overrides{Profile: *name}); err != nil {
-		fmt.Fprintln(stderr, "diffuse init: an endpoint and a model are required")
-		return 2
-	}
-	if _, err := runner.New(runner.Config{Endpoint: *endpoint, Model: *model}); *endpoint != "" && *model != "" && err != nil {
 		fmt.Fprintln(stderr, "diffuse init:", err)
 		return 2
+	}
+	if *kind == "api" {
+		if _, err := runner.New(runner.Config{Endpoint: *endpoint, Model: *model}); err != nil {
+			fmt.Fprintln(stderr, "diffuse init:", err)
+			return 2
+		}
 	}
 	if err := config.Save(path, file); err != nil {
 		fmt.Fprintln(stderr, "diffuse init:", err)
 		return 3
 	}
-	fmt.Fprintf(stdout, "Wrote profile %q to %s\nSet the provider key in %s, then run 'diffuse review'.\n", *name, path, firstNonEmpty(*keyEnv, config.DefaultAPIKeyEnv))
+	fmt.Fprintf(stdout, "Wrote profile %q to %s\n", *name, path)
+	switch *kind {
+	case "api":
+		fmt.Fprintf(stdout, "Set the provider key in %s, then run 'diffuse review'.\n", firstNonEmpty(*keyEnv, config.DefaultAPIKeyEnv))
+	case "claude", "codex":
+		fmt.Fprintf(stdout, "Run 'diffuse login %s' to sign the agent in, then 'diffuse review'.\n", *name)
+		if _, profile, err := file.Resolve(os.Getenv, config.Overrides{Profile: *name}); err == nil {
+			if settings, err := agentConfig(*name, profile, 0); err == nil {
+				if _, err := agent.New(settings); err != nil {
+					fmt.Fprintln(stderr, "Warning:", err)
+				}
+			}
+		}
+	default:
+		fmt.Fprintln(stdout, "Run 'diffuse review' to use it.")
+	}
 	return 0
 }
 

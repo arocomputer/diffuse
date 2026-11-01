@@ -19,7 +19,7 @@ Saving rewrites the file and drops comments.
 default_profile = "local"
 
 [profile.local]
-kind = "api"                 # the only kind today
+kind = "api"                 # api, claude, codex or command
 endpoint = "http://127.0.0.1:8000/v1/chat/completions"
 model = "my-model"
 api_key_env = "DIFFUSE_API_KEY"   # the variable's name, never the key
@@ -27,12 +27,31 @@ timeout = "5m"               # optional budgets; see review.md
 max_requests = 12
 ```
 
+Agent profiles run an external agent instead of calling an endpoint
+([agents](agents.md)):
+
+```toml
+[profile.claude]
+kind = "claude"              # or "codex"
+model = "sonnet"             # optional; the agent's own default otherwise
+pass_env = ["ANTHROPIC_API_KEY"]   # optional: variables forwarded to the agent
+sandbox = "bwrap"            # bwrap (default when installed) or none
+
+[profile.mine]
+kind = "command"
+command = ["my-agent", "--review"]   # prompt on stdin, JSON report on stdout
+```
+
+`executable` overrides the vendor binary name. `command` is a JSON array; `pass_env`
+is a list (comma-separated on the command line).
+
 Precedence, highest first: command-line flag, `DIFFUSE_*` environment variable,
 selected profile, built-in default. The profile is chosen by `--profile`, then
 `DIFFUSE_PROFILE`, then `default_profile`. `DIFFUSE_ENDPOINT` and `DIFFUSE_MODEL`
 override the profile's values. With no profile, `review` fails and points at
 `diffuse init`; passing a complete `--endpoint` and `--model` works without a file.
-Profile names are 1-32 lowercase letters, digits, `-` or `_`.
+Profile names are 1-32 lowercase letters, digits, `-` or `_`. `--endpoint` and
+`DIFFUSE_ENDPOINT` apply only to api profiles.
 
 ## CLI
 
