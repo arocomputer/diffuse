@@ -12,9 +12,12 @@ claim follows from fake protocol responses.
 ## Choose an endpoint explicitly
 
 ```sh
-./bin/diffuse review --base origin/v2 \
-  --endpoint http://127.0.0.1:8000/v1/chat/completions --model YOUR_MODEL
+./bin/diffuse init --endpoint http://127.0.0.1:8000/v1/chat/completions --model YOUR_MODEL
+./bin/diffuse review
 ```
+
+`init` stores the endpoint and model in a profile ([configuration](configuration.md#profiles));
+`--endpoint`, `--model` and `--profile` override it for one run.
 
 The URL is the **full Chat Completions URL**, not a base URL. HTTPS is required
 except for literal loopback HTTP (`127.0.0.1` or `[::1]`, not a DNS name).
@@ -23,7 +26,7 @@ model inference, automatic proxy, redirect, retry or fallback exists. A failed
 request is not silently resent, avoiding unknown duplicate provider charges.
 
 Set `DIFFUSE_API_KEY` through your shell environment or secret manager when
-needed, or select a different variable with `--api-key-env NAME`. Do not put keys
+needed, or select a different variable with the profile's `api_key_env` or `--api-key-env NAME`. Do not put keys
 in arguments, URLs, `.env` files used by tests, images or tracked configuration.
 The CLI does not read provider credential files or support subscription login.
 API authentication is separate from eventual external-agent subscription support.

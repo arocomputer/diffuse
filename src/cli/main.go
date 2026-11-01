@@ -7,10 +7,15 @@ import (
 	"os"
 )
 
-const usage = `Usage: diffuse [version|help|review|debug|database]
+const usage = `Usage: diffuse [version|help|init|settings|review|debug|database]
 
-  review --endpoint URL --model ID [--base REV] [--working] [--format text|json]
-    Review committed branch changes with an explicitly selected Chat Completions API.
+  init [--name NAME] [--endpoint URL] [--model ID] [--api-key-env VAR]
+    Write an execution profile to ~/.diffuse/config.toml (DIFFUSE_HOME overrides).
+  settings list | get KEY | set KEY VALUE | unset KEY | path
+    Inspect and edit the configuration.
+
+  review [--profile NAME] [--base REV] [--working] [--format text|json]
+    Review committed branch changes using your default profile.
     Run 'diffuse review --help' for disclosure, credentials and execution limits.
 
   review show|status|cancel ID [--database-env NAME] [--format text|json]
@@ -27,6 +32,12 @@ No server or external-agent process adapter is implemented.
 
 // run handles the CLI without exiting, so callers can test its status.
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "init" {
+		return initCommand(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "settings" {
+		return settingsCommand(args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "debug" {
 		if len(args) > 1 && args[1] == "capture" {
 			return capture(args[2:], stdout, stderr)

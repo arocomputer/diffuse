@@ -76,7 +76,7 @@ provider's terms, not assumptions about where the runner happens to execute.
 | Execution | One proven adapter, supported auth, isolated tools/configuration, budgets, cancellation and cleanup | API loop/header auth/captured tools/limits implemented; live validation, external-agent adapters and process isolation pending |
 | Review result | Actionable findings, deterministic validation, deduplication and honest completion state | Bounded agent-output validation and exact dedup rejection implemented; semantic quality/dedup pending |
 | CLI | Real review, human/text/JSON output, captured diff excerpts, diagnostics and script exit contracts | API-backed review, text/JSON, captured evidence and exit codes implemented; richer diff layout pending |
-| Configuration | Zero-flag `diffuse review` from user-level profiles; effective repository/path guidance with visible precedence | Pending (see [User configuration](#user-configuration)) |
+| Configuration | Zero-flag `diffuse review` from user-level profiles; effective repository/path guidance with visible precedence | Profiles, `init`, `settings` and zero-flag `review` implemented; repository guidance and `config [PATH]` pending |
 | History | Local review records addressable by ID or commit, `show`/`status`/`list`, and genuinely safe resume | PostgreSQL-backed show/status/cancel implemented but to be replaced for CLI use by local files (see [Where state lives](#where-state-lives)); listing and safe resume pending |
 | GitHub | Independent App connection, signed events, durable work, supersession, reruns, retry-safe review/Checks and finding continuity | Durable jobs, generation CAS and lease fencing implemented; GitHub-specific ingestion/auth/publication/continuity pending |
 | Operations | Straightforward install, credentials, access controls, readiness/diagnosis, upgrades, backup/recovery | Development infrastructure only |
@@ -129,9 +129,10 @@ exists.
 
 `~/.diffuse/config.toml` holds named execution profiles and CLI preferences.
 Precedence, highest first: command-line flag, `DIFFUSE_*` environment variable,
-selected profile, built-in default. There is still no default endpoint or
-model; the first run with no profile fails with a one-line instruction to run
-`diffuse init`, which writes a profile and optionally checks the endpoint.
+selected profile, built-in default. There is no default endpoint or model; the
+first run with no profile fails with a one-line instruction to run
+`diffuse init`, which writes a profile. (Implemented. A reachability check in
+`init` and a `[display]` section for color arrive with output polish.)
 Provider keys are referenced by environment variable name only.
 
 ```toml
@@ -142,8 +143,6 @@ endpoint = "http://127.0.0.1:8000/v1/chat/completions"
 model = "my-model"
 api_key_env = "DIFFUSE_API_KEY"
 
-[display]
-color = "auto"   # auto, always, never
 ```
 
 `settings list|get|set|unset|path` read and edit this file. Repository files

@@ -15,7 +15,7 @@ footprint and concurrency model fit a self-hosted service. Language selection
 does not establish review quality; do not make performance or delivery-time
 claims without measurements.
 
-Use one module with packages under `src/`: `cli`, `core`, `workspace`,
+Use one module with packages under `src/`: `cli`, `config`, `home`, `core`, `workspace`,
 `engine`, `worker`, `store` and `runner`. Do not create a `cloud` package, separate SDK, public
 wire protocol, or fleet of microservices before a concrete use needs them.
 Separate execution processes when credentials require it; directory names
@@ -26,6 +26,8 @@ alone do not establish isolation.
 | `cli` | Arguments, cancellation, capture JSON and review text/JSON | Calls engine/workspace/runner; no Git parsing or review domain logic |
 | `workspace` | Capture, disclosure, anchors and identity | Uses core; no CLI/server/provider dependency |
 | `core` | Report/input types and pure validation | Standard library only; no filesystem, network, storage or subprocesses |
+| `config` | Operator execution profiles and settings precedence | Uses `home`; repository files never write it |
+| `home` | The private `~/.diffuse` directory and atomic private writes | Standard library only |
 | `engine` | Shared preparation, investigation lifecycle and report acceptance | Uses workspace/core/runner; no CLI/worker dependency |
 | `runner` | Bounded API investigation and captured-source tool dispatch | Uses workspace/core; no control-plane or publication authority |
 | `worker` | Durable execution orchestration, heartbeat and fenced completion | Calls store/engine/runner; no HTTP or GitHub implementation yet |
