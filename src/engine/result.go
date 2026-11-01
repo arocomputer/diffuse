@@ -36,10 +36,16 @@ type Stats struct {
 
 // Result always carries honest terminal status, including invalid-output failures.
 // Raw transcripts/provider errors are deliberately not retained or returned.
+// Concluded says the reviewer reached an accepted finish: the diffuse reviewer's
+// finish tool was accepted and not withdrawn, or an agent's final report was decoded.
+// A report without it is what the run had when it stopped (a provider error, a budget,
+// a cancellation) and says nothing about what it did not report, so the verification
+// pass drops candidates only from a concluded second pass.
 type Result struct {
-	Report  report.Report `json:"report"`
-	Profile Profile       `json:"profile"`
-	Stats   Stats         `json:"stats"`
+	Report    report.Report `json:"report"`
+	Profile   Profile       `json:"profile"`
+	Stats     Stats         `json:"stats"`
+	Concluded bool          `json:"concluded"`
 }
 
 // AddStats sums two executions' work counters, for a review plus its verification.

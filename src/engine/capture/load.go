@@ -13,8 +13,10 @@ import (
 )
 
 // change is change.json beside base/ and head/ in a materialized directory: what the
-// reviewer may comment on and what was withheld. It carries no change identity;
-// Diffuse attaches that to the report itself, so no external process can forge it.
+// reviewer may comment on, what was withheld, the operator's instructions, the
+// repository's guidance and the findings already reported on the pull request. It
+// carries no change identity; Diffuse attaches that to the report itself, so no
+// external process can forge it.
 type change struct {
 	ChangedFiles  []string             `json:"changed_files"`
 	Lines         []report.ChangedLine `json:"lines"`
@@ -22,11 +24,12 @@ type change struct {
 	Exclusions    []Exclusion          `json:"exclusions"`
 	Instructions  string               `json:"instructions,omitempty"`
 	Guidance      string               `json:"guidance,omitempty"`
+	Reported      []string             `json:"already_reported,omitempty"`
 }
 
 // WriteChange writes change.json below dir, read-only, describing request and exclusions.
 func WriteChange(dir string, request report.Request, exclusions []Exclusion) error {
-	data, err := json.Marshal(change{request.ChangedFiles, request.Lines, request.ExcludedFiles, exclusions, request.Instructions, request.Guidance})
+	data, err := json.Marshal(change{request.ChangedFiles, request.Lines, request.ExcludedFiles, exclusions, request.Instructions, request.Guidance, request.Reported})
 	if err != nil {
 		return err
 	}
@@ -52,7 +55,7 @@ func LoadChange(dir string) (report.Request, []Exclusion, error) {
 	if err := decoder.Decode(&c); err != nil {
 		return report.Request{}, nil, fmt.Errorf("change.json is malformed")
 	}
-	return report.Request{ChangedFiles: c.ChangedFiles, Lines: c.Lines, ExcludedFiles: c.ExcludedFiles, Instructions: c.Instructions, Guidance: c.Guidance}, c.Exclusions, nil
+	return report.Request{ChangedFiles: c.ChangedFiles, Lines: c.Lines, ExcludedFiles: c.ExcludedFiles, Instructions: c.Instructions, Guidance: c.Guidance, Reported: c.Reported}, c.Exclusions, nil
 }
 
 // LoadSource reads the base/ and head/ Materialize wrote below dir back into a Source

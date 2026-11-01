@@ -11,7 +11,8 @@ import (
 )
 
 // What the bot posted, inline or folded into a review body, reads back with its
-// location and title, newest first; a person's comment and a marker-free body do not.
+// location and title, newest first by posting time whichever form it took; a
+// person's comment and a marker-free body do not.
 func TestReportedListsTheBotsOwnFindingsNewestFirst(t *testing.T) {
 	api := &fakeAPI{}
 	target := setup(t, api)
@@ -19,7 +20,11 @@ func TestReportedListsTheBotsOwnFindingsNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	api.reviewComments = append(api.reviewComments, posted{"planted " + "<!-- diffuse:finding:" + report.Fingerprint(defect) + " -->", false, ""})
-	api.reviews = append(api.reviews, posted{"3 new issues.\n\n---\n`pkg/a.go:4`\n\n**Folded one**\n\nwhy\n\n<!-- diffuse:finding:000000000000 -->\n\n---\n`pkg/b.go:9`\n\n🟠 **P1** · Folded two\n\nwhy\n\n<!-- diffuse:finding:000000000001 -->", true, ""})
+	// One folded review from before the inline comments, one from after them.
+	api.reviews = append(api.reviews,
+		posted{"2 new issues.\n\n---\n`pkg/a.go:4`\n\n**Folded one**\n\nwhy\n\n<!-- diffuse:finding:000000000000 -->\n\n---\n`pkg/b.go:9`\n\n🟠 **P1** · Folded two\n\nwhy\n\n<!-- diffuse:finding:000000000001 -->", true, ""},
+		posted{"1 new issue.\n\n---\n`pkg/c.go:2`\n\n**Folded later**\n\nwhy\n\n<!-- diffuse:finding:000000000002 -->", true, ""})
+	api.reviewTimes = map[int]string{len(api.reviews) - 2: "2025-12-31T00:00:00Z", len(api.reviews) - 1: "2026-01-02T00:00:00Z"}
 	got, err := Reported(context.Background(), target)
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +33,7 @@ func TestReportedListsTheBotsOwnFindingsNewestFirst(t *testing.T) {
 	for _, p := range got {
 		lines = append(lines, p.Path+":"+strconv.Itoa(p.Line)+" "+p.Title)
 	}
-	want := "pkg/b.go:9 Folded two\npkg/a.go:4 Folded one\nsrc/cli/main.go:9 Unrated note\nsrc/cli/record.go:61 Message | names the wrong command\nsrc/cli/update.go:23 Update ignores a download that returns HTTP 500\nsrc/records/records.go:237 Trimming can delete a review that is still running"
+	want := "pkg/c.go:2 Folded later\nsrc/cli/main.go:9 Unrated note\nsrc/cli/record.go:61 Message | names the wrong command\nsrc/cli/update.go:23 Update ignores a download that returns HTTP 500\nsrc/records/records.go:237 Trimming can delete a review that is still running\npkg/a.go:4 Folded one\npkg/b.go:9 Folded two"
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Fatalf("reported:\n%s\nwant:\n%s", got, want)
 	}

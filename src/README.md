@@ -109,8 +109,8 @@ kind.
 | bump Claude Code or Codex | `agents/claude/claude.go` or `agents/codex/codex.go`: version, URLs and every SHA-256 together |
 | change a flag an agent runs with | `arguments` in `agents/claude/claude.go` or `agents/codex/codex.go`; the sandbox rules, for agents and for the `bash` tool, are in `agents/share/sandbox/sandbox.go` |
 | change an agent's sign-in or doctor checks | `agents/share/login.go` (the probes), the `Login` and `Status` commands in its spec |
-| change what the reviewer is told | `agents/share/instructions.md` (the judgment, all reviewers), `agents/share/tools/tools.go` (the tool contract, bash included), `agents/share/instructions.go` (the two endings: tools, or the agents' JSON object), `agents/diffuse/brief.go` (the first message), `agents/share/verify.md` (the verification pass), `cli/review/review.go` (`alreadyReported`, what `--publish` says was posted) |
-| change how findings are verified | `engine/verify.go` (the second pass, matching by path and line, what counts as inconclusive) |
+| change what the reviewer is told | `agents/share/instructions.md` (the judgment, all reviewers), `agents/share/tools/tools.go` (the tool contract, bash included), `agents/share/instructions.go` (the two endings: tools, or the agents' JSON object), `agents/diffuse/brief.go` (the first message), `agents/share/verify.md` (the verification pass), `cli/review/review.go` (`alreadyReported`, the `already_reported` data `--publish` adds to the request) |
+| change how findings are verified | `engine/verify.go` (the second pass, matching by candidate number at the same path and line, what counts as inconclusive: only a `Concluded` result decides) |
 | change what is withheld from a reviewer | `engine/capture/disclosure.go` |
 | change what counts as a valid finding | `engine/report/validate.go` (and `report_test.go`) |
 | change a command or flag | `cli/review/review.go`, `cli/review/show.go` or `cli/manage/<command>.go`; keep the catalog in `cli/complete/completions.go` in step |

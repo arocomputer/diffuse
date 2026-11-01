@@ -27,12 +27,14 @@ type brief struct {
 }
 
 // briefRequest is the request without its lines: the changed and withheld files, then
-// the operator's instructions and the repository's guidance, in that order.
+// the operator's instructions, the repository's guidance and the findings already
+// reported on the pull request, in that order.
 type briefRequest struct {
 	ChangedFiles  []string `json:"changed_files"`
 	ExcludedFiles []string `json:"excluded_files,omitempty"`
 	Instructions  string   `json:"instructions,omitempty"`
 	Guidance      string   `json:"guidance,omitempty"`
+	Reported      []string `json:"already_reported,omitempty"`
 }
 
 // commentable names the added lines of one path a report may anchor on, as ranges
@@ -46,7 +48,7 @@ type commentable struct {
 func newBrief(request report.Request, source *capture.Source, exclusions []capture.Exclusion) brief {
 	diff, truncated := source.Diff(maxDiffBytes)
 	return brief{
-		Request:       briefRequest{ChangedFiles: request.ChangedFiles, ExcludedFiles: request.ExcludedFiles, Instructions: request.Instructions, Guidance: request.Guidance},
+		Request:       briefRequest{ChangedFiles: request.ChangedFiles, ExcludedFiles: request.ExcludedFiles, Instructions: request.Instructions, Guidance: request.Guidance, Reported: request.Reported},
 		Commentable:   ranges(request.Lines),
 		Diff:          diff,
 		DiffTruncated: truncated,

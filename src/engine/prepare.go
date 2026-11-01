@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/arocomputer/diffuse/src/engine/capture"
@@ -22,10 +23,12 @@ type Preparation struct {
 	Disclosure capture.Policy
 	// Instructions is optional operator guidance, at most MaxInstructions bytes.
 	Instructions string
-	// Reported is what earlier runs already posted on the pull request, at most
-	// MaxReported bytes. It follows Instructions in the request so the reviewer does
-	// not report the same finding again.
-	Reported string
+	// Reported is what earlier runs already posted on the pull request, one
+	// "path:line title" entry each without control characters, at most MaxReported
+	// bytes in all. It becomes the request's data field of the same name, apart from
+	// the instructions, so the reviewer avoids repeating a finding without ever
+	// taking comment text as guidance.
+	Reported []string
 }
 
 // MaxInstructions bounds operator guidance so it cannot crowd out the change;
@@ -47,8 +50,12 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if len(options.Instructions) > MaxInstructions || strings.ContainsRune(options.Instructions, 0) || !utf8.ValidString(options.Instructions) {
 		return nil, fmt.Errorf("instructions must be valid text of at most %d bytes", MaxInstructions)
 	}
-	if len(options.Reported) > MaxReported || strings.ContainsRune(options.Reported, 0) || !utf8.ValidString(options.Reported) {
-		return nil, fmt.Errorf("the already-reported list must be valid text of at most %d bytes", MaxReported)
+	size := 0
+	for _, entry := range options.Reported {
+		size += len(entry)
+		if size > MaxReported || !utf8.ValidString(entry) || strings.ContainsFunc(entry, unicode.IsControl) {
+			return nil, fmt.Errorf("the already-reported list must be valid text without control characters, at most %d bytes", MaxReported)
+		}
 	}
 	captured, err := capture.Capture(ctx, directory, options.Capture)
 	if err != nil {
@@ -61,7 +68,8 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	admitted.Request.Instructions = strings.TrimSpace(options.Instructions + "\n\n" + options.Reported)
+	admitted.Request.Instructions = strings.TrimSpace(options.Instructions)
+	admitted.Request.Reported = append([]string(nil), options.Reported...)
 	return &Prepared{snapshot: admitted, exclusions: exclusions}, nil
 }
 
@@ -71,6 +79,7 @@ func (p *Prepared) Request() report.Request {
 	r.ChangedFiles = append([]string(nil), r.ChangedFiles...)
 	r.ExcludedFiles = append([]string(nil), r.ExcludedFiles...)
 	r.Lines = append([]report.ChangedLine(nil), r.Lines...)
+	r.Reported = append([]string(nil), r.Reported...)
 	return r
 }
 

@@ -61,6 +61,7 @@ type fakeAPI struct {
 	comments       []posted // issue comments
 	reviewComments []posted
 	reviews        []posted
+	reviewTimes    map[int]string // when a review was submitted, by index; everything else is posted one second per index
 	rejectLines    bool
 	checkStatus    int
 	patchStatus    int                       // refuse edits of the first comment with this status
@@ -104,7 +105,15 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if list[i].login != "" {
 				login = list[i].login
 			}
-			it := map[string]any{"id": i + 1, "body": list[i].body, "user": map[string]string{"type": kind, "login": login}}
+			when := fmt.Sprintf("2026-01-01T00:00:%02dZ", i)
+			it := map[string]any{"id": i + 1, "body": list[i].body, "user": map[string]string{"type": kind, "login": login}, "created_at": when}
+			if strings.HasSuffix(path, "/pulls/7/reviews") {
+				delete(it, "created_at")
+				if f.reviewTimes[i] != "" {
+					when = f.reviewTimes[i]
+				}
+				it["submitted_at"] = when
+			}
 			if strings.HasSuffix(path, "/pulls/7/comments") {
 				for key, value := range f.locations[i] {
 					it[key] = value

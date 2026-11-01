@@ -21,7 +21,7 @@ func TestMaterializeThenLoadSourceRoundTripsManifestReadAndSearch(t *testing.T) 
 	if err := source.Materialize(directory); err != nil {
 		t.Fatal(err)
 	}
-	request := report.Request{ChangedFiles: []string{"dir/a.go", "gone.go"}, Lines: []report.ChangedLine{{Path: "dir/a.go", Line: 1, Text: "head\r"}}, ExcludedFiles: []string{".env"}, Instructions: "focus", Guidance: "conventions"}
+	request := report.Request{ChangedFiles: []string{"dir/a.go", "gone.go"}, Lines: []report.ChangedLine{{Path: "dir/a.go", Line: 1, Text: "head\r"}}, ExcludedFiles: []string{".env"}, Instructions: "focus", Guidance: "conventions", Reported: []string{"dir/a.go:1 Old defect"}}
 	exclusions := []Exclusion{{Path: ".env", Reason: "sensitive path"}}
 	if err := WriteChange(directory, request, exclusions); err != nil {
 		t.Fatal(err)

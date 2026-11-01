@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/arocomputer/diffuse/src/engine/capture"
@@ -77,5 +78,27 @@ func TestPreparationFreezesAdmittedSourceAndValidatesCoverage(t *testing.T) {
 	rep.Outcome = report.Completed
 	if err := prepared.Validate(rep); err == nil {
 		t.Fatal("excluded coverage claimed complete")
+	}
+}
+
+// The already-reported list is request data beside the instructions, never part of
+// them, and only clean entries within the size limit are accepted.
+func TestReportedListIsDataBesideTheInstructions(t *testing.T) {
+	directory := preparationFixture(t)
+	prepared, err := Prepare(context.Background(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}, Instructions: "focus", Reported: []string{"code.go:1 Old defect"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := prepared.Request(); r.Instructions != "focus" || len(r.Reported) != 1 || r.Reported[0] != "code.go:1 Old defect" {
+		t.Fatalf("instructions %q, reported %v", r.Instructions, r.Reported)
+	}
+	for name, reported := range map[string][]string{
+		"control":  {"code.go:1 Old\ndefect"},
+		"invalid":  {"code.go:1 \xff"},
+		"too long": {strings.Repeat("x", MaxReported/2), strings.Repeat("y", MaxReported/2+1)},
+	} {
+		if _, err := Prepare(context.Background(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}, Reported: reported}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

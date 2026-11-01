@@ -86,8 +86,10 @@ of the admitted changed text files (three lines of context, at most 256 KiB in t
 when it is larger, the diffs that fit are included whole in path order and
 `diff_truncated` names the files whose diff was left out), the commentable added lines
 as ranges per path (`{"path": "a.go", "added": ["10-14", "30"]}`), the file list, the
-exclusions, and the operator's `--instructions` followed by the repository guidance.
-Withheld files have no diff. The session still validates every `report` against the
+exclusions, the operator's `--instructions` followed by the repository guidance, and
+`already_reported`, the findings earlier runs posted on the pull request
+([github](github.md)), which the shared brief declares data to avoid repeating, never
+instructions. Withheld files have no diff. The session still validates every `report` against the
 full list of added lines. Then the model investigates with the review tools over
 private in-memory copies:
 
@@ -165,15 +167,21 @@ With `--verify` or `verify = true` ([usage](usage.md#verification-pass)) the eng
 runs the same reviewer, tools and budgets a second time over the same admitted change
 once the first pass has a completed or partial report with findings. The request is
 the first pass's, its instructions extended by the brief in
-`src/agents/share/verify.md` and the candidates (path, line, severity, title and
-explanation, most severe first, within 4 KiB, each explanation cut at 500 bytes). The
-second report passes the same validation; then a candidate is confirmed when it reports
-a finding at the same path and line, whatever the title, and otherwise moves to the
-result's `verification.unconfirmed` with the verifier's summary. Findings the verifier
-adds are discarded. A second pass that fails, is cancelled, does not validate, or
-finishes partial without a candidate's file among its reviewed files decides nothing:
-the findings stand and `verification.failed` says why. Candidates the list could not
-hold are never dropped. Statistics sum both passes.
+`src/agents/share/verify.md` and the candidates numbered from 1 (path, line, severity,
+title and explanation, most severe first, within 4 KiB, each explanation cut at 500
+bytes). The second report passes the same validation; then candidate N is confirmed
+when the verifier reports a finding whose title opens with `[N]` at the candidate's
+path and line, and otherwise moves to the result's `verification.unconfirmed` with the
+verifier's summary. A finding without a number, with one no candidate has or that
+another of its findings also carries, or at another path or line, is discarded. Only a
+second pass that **concluded** (the result's `concluded`: the `diffuse` reviewer's
+`finish` was accepted, or an agent's final report decoded) can drop a candidate. One
+that failed, did not conclude (a provider error or budget end leaves a partial report
+of what it had read, which refuted nothing), does not validate, or finished partial
+without a candidate's file among its reviewed files decides nothing: the findings stand
+and `verification.failed` says why. A cancellation during the second pass cancels the
+review as one during the first does: the report is `cancelled` with no findings.
+Candidates the list could not hold are never dropped. Statistics sum both passes.
 
 ## The report contract
 
@@ -228,9 +236,11 @@ unrated.
 ## Records and cost
 
 Each run records the reviewer (adapter, model, limits and a digest of the
-prompt, tool schemas and byte budgets, never a key), the captured changed files and the
-exclusions, the verification pass when there was one (the unconfirmed findings with the
-verifier's summary, or why it did not conclude), and statistics: requests, tool calls,
+prompt, tool schemas and byte budgets, never a key), whether it concluded (`concluded`:
+reached an accepted finish rather than stopping on a budget or error), the captured
+changed files and the exclusions, the verification pass when there was one (the
+unconfirmed findings with the verifier's summary, or why it did not conclude), and
+statistics: requests, tool calls,
 elapsed time, bytes, the provider-reported model and token totals when available
 (`usage_known: false` means some usage was missing, and the terminal then shows no
 token line), both passes added. These are not a bill. There are no

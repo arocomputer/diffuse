@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -91,16 +92,22 @@ type Posted struct {
 var foldedLocation = regexp.MustCompile("^`(.+):([0-9]+)`$")
 
 // Reported lists the findings the publisher's own bot already posted on the pull
-// request, newest first: the inline comments carrying a finding marker and the
-// findings folded into its review bodies. It reads only; `review --publish` gives the
-// list to the reviewer so it does not report them again, with the fingerprint check
-// at publish time as the safety net. The listing limits of list apply.
+// request, newest first by the time the comment or review was posted, inline and
+// folded merged together (the findings of one folded body keep its order): the inline
+// comments carrying a finding marker and the findings folded into its review bodies.
+// It reads only; `review --publish` gives the list to the reviewer so it does not
+// report them again, with the fingerprint check at publish time as the safety net.
+// The listing limits of list apply.
 func Reported(ctx context.Context, t Target) ([]Posted, error) {
 	if t.BotLogin == "" {
 		t.BotLogin = DefaultBotLogin
 	}
 	c := &client{target: t, http: newHTTP()}
-	var all []Posted
+	type dated struct {
+		at string
+		Posted
+	}
+	var all []dated
 	comments, err := c.list(ctx, fmt.Sprintf("/repos/%s/pulls/%d/comments", t.Repo, t.Number))
 	if err != nil {
 		return nil, err
@@ -111,7 +118,7 @@ func Reported(ctx context.Context, t Target) ([]Posted, error) {
 			if line == 0 {
 				line = it.OriginalLine
 			}
-			all = append(all, Posted{Path: it.Path, Line: line, Title: postedTitle(it.Body)})
+			all = append(all, dated{it.CreatedAt, Posted{Path: it.Path, Line: line, Title: postedTitle(it.Body)}})
 		}
 	}
 	reviews, err := c.list(ctx, fmt.Sprintf("/repos/%s/pulls/%d/reviews", t.Repo, t.Number))
@@ -120,13 +127,17 @@ func Reported(ctx context.Context, t Target) ([]Posted, error) {
 	}
 	for _, it := range reviews {
 		if c.own(it) {
-			all = append(all, folded(it.Body)...)
+			for _, p := range folded(it.Body) {
+				all = append(all, dated{it.SubmittedAt, p})
+			}
 		}
 	}
-	for i, j := 0, len(all)-1; i < j; i, j = i+1, j-1 {
-		all[i], all[j] = all[j], all[i]
+	sort.SliceStable(all, func(i, j int) bool { return all[i].at > all[j].at })
+	posted := make([]Posted, len(all))
+	for i, d := range all {
+		posted[i] = d.Posted
 	}
-	return all, nil
+	return posted, nil
 }
 
 // postedTitle reads a finding's title back from the first line renderFinding wrote:

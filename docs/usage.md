@@ -168,24 +168,29 @@ reviewer never changes.
 
 `diffuse review --verify`, or `verify = true` in the config, runs the same reviewer a
 second time once the first pass has finished, with the first pass's findings in front
-of it (path, line, title, explanation and severity, most severe first, at most 4 KiB)
-and one short brief: refute each one, reopen the code, follow callers, look for the
-guard or test that would make it impossible, and report again, at the same path and
-line, only what still has a concrete trigger. A finding the second pass reports again
-at the same path and line stays, worded as the first pass wrote it (the verifier may
-reword the title); one it does not is **unconfirmed**: kept in the saved record with
-the verifier's summary, never printed or posted, and listed by
-`diffuse review show --all`. A finding the verifier adds on its own matches no
-candidate and is ignored. The terminal footer and the pull request summary then say
-`N findings, M unconfirmed`.
+of it as a numbered list (path, line, title, explanation and severity, most severe
+first, at most 4 KiB) and one short brief: refute each one, reopen the code, follow
+callers, look for the guard or test that would make it impossible, and report again,
+at the same path and line, only what still has a concrete trigger, with the
+candidate's number opening the title (`[2] ...`). A candidate the second pass reports
+again under its number at the same path and line stays, worded as the first pass
+wrote it (the verifier may reword the rest of the title); one it does not is
+**unconfirmed**: kept in the saved record with the verifier's summary, never printed
+or posted, and listed by `diffuse review show --all`. Two candidates on one line are
+told apart by their numbers. A finding the verifier reports without a valid number, or
+with one that names a candidate elsewhere, matches no candidate and is ignored. The
+terminal footer and the pull request summary then say `N findings, M unconfirmed`.
 
 It costs about one more review: both passes' requests, tool calls, tokens and time are
 counted together, under the same timeout and budgets. Use it where a false finding
 costs more than a second run, such as on every pull request in CI; leave it off while
-iterating locally. If the second pass fails, is cancelled, or finishes partial without
-having reviewed a candidate's file, nothing is dropped: the first pass's findings
-stand, and the footer says `not verified:` with the reason. A candidate the 4 KiB list
-could not hold is kept as reported too. Verification is off by default.
+iterating locally. Only a second pass that reached its finish decides anything. If it
+fails, stops before finishing (a provider error or a budget, whatever it had read by
+then), or finishes partial without having reviewed a candidate's file, nothing is
+dropped: the first pass's findings stand, and the footer says `not verified:` with the
+reason. A candidate the 4 KiB list could not hold is kept as reported too. Interrupting
+the second pass cancels the review like interrupting the first: nothing is shown and
+a published run posts only its cancelled check. Verification is off by default.
 
 ### Repository guidance
 

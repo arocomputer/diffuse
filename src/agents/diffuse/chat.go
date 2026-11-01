@@ -151,10 +151,11 @@ func system(bash bool) string {
 }
 
 // Run gives the model only admitted context and the session's tools, and returns what
-// the session accepted. The run ends when finish is accepted, at the request or
-// tool-call budget, or on a provider error; a session that read changed files but
-// never finished yields a partial report with the findings so far, one that read none
-// yields a failed one. The caller must independently validate the report.
+// the session accepted. The run ends when finish is accepted (the result is then
+// Concluded), at the request or tool-call budget, or on a provider error; a session
+// that read changed files but never finished yields a partial report with the findings
+// so far, one that read none yields a failed one. The caller must independently
+// validate the report.
 func (c *Client) Run(parent context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) (result engine.Result) {
 	started := time.Now()
 	result.Profile = c.profile
@@ -299,6 +300,7 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 					return conclude("Review stopped")
 				}
 				result.Report = session.Report()
+				result.Concluded = true
 				return result
 			}
 		}

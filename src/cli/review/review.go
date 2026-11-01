@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/arocomputer/diffuse/src/agents"
 	"github.com/arocomputer/diffuse/src/agents/share"
@@ -111,7 +112,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	// What the pull request already carries is read before the review so the reviewer
 	// can be told; a failure to read it costs one line, never the review.
-	reported := ""
+	var reported []string
 	if *post {
 		fetching, done := context.WithTimeout(ctx, time.Minute)
 		posted, err := github.Reported(fetching, target)
@@ -153,14 +154,15 @@ func review(args []string, stdout, stderr io.Writer) int {
 		digest += "+instructions:" + hex.EncodeToString(sum[:8])
 		fmt.Fprintf(stderr, "Instructions: %s\n", term.Text(firstLine(*instructions, 200)))
 	}
-	if reported != "" {
-		sum := sha256.Sum256([]byte(reported))
+	if len(reported) > 0 {
+		sum := sha256.Sum256([]byte(strings.Join(reported, "\n")))
 		digest += "+reported:" + hex.EncodeToString(sum[:8])
-		fmt.Fprintf(stderr, "Already reported on the pull request: %d finding(s), told to the reviewer\n", strings.Count(reported, "\n- "))
+		fmt.Fprintf(stderr, "Already reported on the pull request: %d finding(s), told to the reviewer\n", len(reported))
 	}
 	verifying := *verify || settings.Verify
 	if verifying {
-		digest += "+verify"
+		sum := sha256.Sum256([]byte(share.Verify))
+		digest += "+verify:" + hex.EncodeToString(sum[:8])
 	}
 	if guidance := prepared.Request().Guidance; guidance != "" {
 		sum := sha256.Sum256([]byte(guidance))
@@ -230,22 +232,37 @@ func review(args []string, stdout, stderr io.Writer) int {
 	return reviewExit(result.Report)
 }
 
-// alreadyReported is the instruction telling the reviewer what earlier runs posted on
-// the pull request, newest first, within engine.MaxReported; "" when nothing was.
-func alreadyReported(posted []github.Posted) string {
-	if len(posted) == 0 {
-		return ""
+// maxReportedTitle cuts each already-reported title, so one comment cannot fill the list.
+const maxReportedTitle = 160
+
+// alreadyReported turns what earlier runs posted on the pull request, newest first,
+// into the request's already_reported entries, "path:line title" each, within
+// engine.MaxReported in all. Comment text is data: control characters are stripped
+// and each title is cut at maxReportedTitle bytes, so an entry can never read as a
+// line of instructions.
+func alreadyReported(posted []github.Posted) []string {
+	clean := func(text string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, text)
 	}
-	var text strings.Builder
-	text.WriteString("Already reported on this pull request, do not report again; if the code now fixes one, say so in your summary:")
+	var entries []string
+	size := 0
 	for _, p := range posted {
-		entry := fmt.Sprintf("\n- %s:%d %s", p.Path, p.Line, strings.Join(strings.Fields(p.Title), " "))
-		if text.Len()+len(entry) > engine.MaxReported {
+		title := clean(strings.Join(strings.Fields(p.Title), " "))
+		if len(title) > maxReportedTitle {
+			title = strings.ToValidUTF8(title[:maxReportedTitle], "")
+		}
+		entry := fmt.Sprintf("%s:%d %s", clean(p.Path), p.Line, title)
+		if size += len(entry); size > engine.MaxReported {
 			break
 		}
-		text.WriteString(entry)
+		entries = append(entries, entry)
 	}
-	return text.String()
+	return entries
 }
 
 // destination names the configured reviewer for a dry run without building it, so a

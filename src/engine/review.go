@@ -50,6 +50,7 @@ func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult
 	result := ReviewResult{ChangedFiles: append([]string{}, p.snapshot.Request.ChangedFiles...), Exclusions: p.Exclusions()}
 	fail := func(reason string) ReviewResult {
 		result.Report = report.Report{Identity: p.snapshot.Request.Identity, Outcome: report.Failed, Reason: reason}
+		result.Concluded = false
 		if ctx.Err() != nil {
 			result.Report.Outcome, result.Report.Reason = report.Cancelled, "Review cancelled"
 		}
