@@ -5,125 +5,126 @@ import (
 	"os"
 	"strings"
 
-	"github.com/arocomputer/diffuse/src/config"
-	"github.com/arocomputer/diffuse/src/harness"
-	"github.com/arocomputer/diffuse/src/providers"
-	"github.com/arocomputer/diffuse/src/ui"
+	"github.com/arocomputer/diffuse/src/agents"
+	"github.com/arocomputer/diffuse/src/store"
 )
 
 // providerIDs lists the preset providers, for help text.
 func providerIDs() string {
 	var ids []string
-	for _, p := range providers.All() {
+	for _, p := range store.All() {
 		ids = append(ids, p.ID)
 	}
 	return strings.Join(ids, ", ")
 }
 
-// providerProfile turns a provider choice into settings: a preset (a name from the
-// table), or "api" with the caller's own Chat Completions URL. The model defaults to the
-// preset's; a local server or a custom URL has none, so it is asked for.
-func providerProfile(provider, model, endpoint string, ask func(string) string) (config.Settings, string, error) {
-	profile := config.Settings{Kind: "api", Model: model}
-	label := ""
-	if preset, ok := providers.Find(provider); ok {
-		label = preset.Name
-		profile.Endpoint, profile.APIKeyEnv = preset.Endpoint, preset.KeyEnv
-		if preset.Protocol == "messages" {
-			profile.Kind, profile.Endpoint = "anthropic", ""
-		}
-		if profile.Model == "" {
-			profile.Model = preset.Model
-		}
-		if profile.Model == "" && interactive() {
-			profile.Model = ask("Model name (the one your server has loaded):")
-		}
-	} else if provider == "api" {
-		label = "your endpoint"
-		profile.Endpoint = endpoint
-		if profile.Endpoint == "" && interactive() {
-			profile.Endpoint = ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
-		}
-		if profile.Model == "" && interactive() {
-			profile.Model = ask("Model name:")
-		}
-	} else {
-		return profile, "", fmt.Errorf("unknown reviewer %q; use claude, codex, %s or api", provider, providerIDs())
+// diffuseSettings checks the diffuse reviewer's settings the way a review will (a known
+// provider, an endpoint only for custom, a model when the provider has no default, a
+// usable URL) and returns them with the model filled in.
+func diffuseSettings(provider, model, endpoint string) (store.Settings, error) {
+	settings := store.Settings{Kind: "diffuse", Provider: provider, Model: model, Endpoint: endpoint}
+	resolved, err := settings.Resolve()
+	if err != nil {
+		return settings, err
 	}
-	if profile.Model == "" {
-		return profile, "", fmt.Errorf("%s needs a model: pass --model", label)
+	if _, err := agents.NewDiffuse(agents.DiffuseConfig{Protocol: resolved.Protocol, Endpoint: resolved.Endpoint, Model: resolved.Model}); err != nil {
+		return settings, err
 	}
-	if profile.Kind == "api" {
-		if _, err := harness.New(harness.Config{Endpoint: profile.Endpoint, Model: profile.Model}); err != nil {
-			return profile, "", fmt.Errorf("%s: %v", label, err)
+	settings.Model = resolved.Model
+	return settings, nil
+}
+
+// reviewerName describes resolved settings in a line: `diffuse · openrouter · model M`
+// (a custom provider shows its URL), or the agent's kind and, when one was chosen, its
+// model.
+func reviewerName(s store.Settings) string {
+	if s.Kind != "diffuse" {
+		if s.Model != "" {
+			return s.Kind + " · model " + terminalText(s.Model)
 		}
+		return s.Kind
 	}
-	return profile, label + ", model " + profile.Model, nil
+	provider := s.Provider
+	if provider == store.Custom {
+		provider += " · " + terminalText(s.Endpoint)
+	}
+	return "diffuse · " + provider + " · model " + terminalText(s.Model)
 }
 
 // picker shows a titled list and returns the index chosen; the real one is the arrow-key
-// ui.Term.Select, tests pass a scripted one.
-type picker func(title string, choices []ui.Choice, selected int) (int, error)
+// Term.Select, tests pass a scripted one.
+type picker func(title string, choices []Choice, selected int) (int, error)
 
 // terminalPicker is the picker for a person at a terminal.
-func terminalPicker(term *ui.Term) picker {
-	return func(title string, choices []ui.Choice, selected int) (int, error) {
+func terminalPicker(term *Term) picker {
+	return func(title string, choices []Choice, selected int) (int, error) {
 		return term.Select(title, choices, selected, os.Stdin)
 	}
 }
 
-// chooseReviewer shows the list, marking what the machine already has, and returns the
-// reviewer key (and, if the person typed their own URL, that endpoint). Claude Code is
-// preselected, so Enter alone takes the recommended path.
-func chooseReviewer(pick picker, ask func(string) string) (choice, endpoint string, err error) {
+// chooseReviewer runs the setup lists: which reviewer, then, for diffuse, which provider
+// (a URL for a custom one, and a model when the provider has no default and model is
+// empty). diffuse is preselected, so Enter alone takes the built-in reviewer. Backing out
+// of a list, or an empty answer, cancels with ErrCancelled.
+func chooseReviewer(pick picker, ask func(string) string, model string) (store.Settings, error) {
 	local := func(command string) string {
 		if path, err := lookPath(command); err == nil && path != "" {
 			return "yours is left alone"
 		}
 		return ""
 	}
-	key := func(name string) string {
-		if os.Getenv(name) != "" {
-			return name + " found"
-		}
-		return ""
-	}
-	ids := []string{"claude", "codex", "anthropic", "openai", "openrouter", "opencode", "more"}
-	i, err := pick("How should Diffuse review your code?", []ui.Choice{
-		{Label: "Claude Code", Detail: "its own copy, your Claude account", Note: local("claude")},
-		{Label: "Codex", Detail: "its own copy, your ChatGPT account", Note: local("codex")},
-		{Label: "Anthropic API", Detail: "needs ANTHROPIC_API_KEY", Note: key("ANTHROPIC_API_KEY")},
-		{Label: "OpenAI API", Detail: "needs OPENAI_API_KEY", Note: key("OPENAI_API_KEY")},
-		{Label: "OpenRouter", Detail: "needs OPENROUTER_API_KEY, many models", Note: key("OPENROUTER_API_KEY")},
-		{Label: "OpenCode", Detail: "needs OPENCODE_API_KEY, OpenCode's model gateway", Note: key("OPENCODE_API_KEY")},
-		{Label: "Another provider…", Detail: "Google, xAI, DeepSeek, Mistral, Ollama, LM Studio or your own URL"},
+	kinds := []string{"diffuse", "claude", "codex"}
+	i, err := pick("How should diffuse review your code?", []Choice{
+		{Label: "diffuse", Detail: "built-in reviewer, bring your own provider key"},
+		{Label: "claude", Detail: "Claude Code, your Claude account", Note: local("claude")},
+		{Label: "codex", Detail: "Codex, your ChatGPT account", Note: local("codex")},
 	}, 0)
-	if err != nil || ids[i] != "more" {
-		return ids[i%len(ids)], "", err
-	}
-	var rest []providers.Provider
-	var choices []ui.Choice
-	for _, p := range providers.All() {
-		switch p.ID {
-		case "anthropic", "openai", "openrouter", "opencode":
-			continue
-		}
-		rest = append(rest, p)
-		choices = append(choices, ui.Choice{Label: p.Name, Note: key(p.KeyEnv)})
-	}
-	choices = append(choices, ui.Choice{Label: "Your own URL…", Detail: "any OpenAI-style Chat Completions endpoint"})
-	i, err = pick("Which provider?", choices, 0)
 	if err != nil {
-		return "", "", err
+		return store.Settings{}, err
 	}
-	if i < len(rest) {
-		return rest[i].ID, "", nil
+	settings := store.Settings{Kind: kinds[i], Model: model}
+	if settings.Kind != "diffuse" {
+		return settings, nil
 	}
-	for {
-		url := ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
-		if strings.HasPrefix(url, "http") {
-			return "api", url, nil
+	presets := store.All()
+	var choices []Choice
+	for _, p := range presets {
+		detail := p.Name + ", needs " + p.KeyEnv
+		if p.Local {
+			detail = p.Name + ", a local server on 127.0.0.1"
 		}
-		fmt.Fprintln(os.Stderr, "  Please enter a URL that starts with http.")
+		note := ""
+		if p.KeyEnv != "" && os.Getenv(p.KeyEnv) != "" {
+			note = p.KeyEnv + " found"
+		}
+		choices = append(choices, Choice{Label: p.ID, Detail: detail, Note: note})
 	}
+	choices = append(choices, Choice{Label: "Your own URL…", Detail: "any OpenAI-style Chat Completions endpoint"})
+	if i, err = pick("Which provider?", choices, 0); err != nil {
+		return store.Settings{}, err
+	}
+	settings.Provider = store.Custom
+	if i < len(presets) {
+		settings.Provider = presets[i].ID
+		if settings.Model == "" {
+			settings.Model = presets[i].Model
+		}
+	}
+	for settings.Provider == store.Custom && settings.Endpoint == "" {
+		url := ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
+		switch {
+		case url == "":
+			return store.Settings{}, ErrCancelled
+		case strings.HasPrefix(url, "http"):
+			settings.Endpoint = url
+		default:
+			fmt.Fprintln(os.Stderr, "  Please enter a URL that starts with http.")
+		}
+	}
+	if settings.Model == "" {
+		if settings.Model = ask("Model name (the one your server has loaded):"); settings.Model == "" {
+			return store.Settings{}, ErrCancelled
+		}
+	}
+	return settings, nil
 }

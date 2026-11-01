@@ -3,9 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-
-	"github.com/arocomputer/diffuse/src/core"
-	"github.com/arocomputer/diffuse/src/workspace"
 )
 
 // Investigator runs one bounded investigation of pinned input and returns a terminal
@@ -13,15 +10,19 @@ import (
 // validates whatever they return against the pinned request.
 type Investigator interface {
 	Profile() Profile
-	Run(ctx context.Context, request core.ReviewRequest, source *workspace.Source, exclusions []workspace.Exclusion) Result
+	Run(ctx context.Context, request ReviewRequest, source *Source, exclusions []Exclusion) Result
 	Close()
 }
 
-// ReviewResult combines validated execution output and all visible exclusions.
+// ReviewResult combines validated execution output, the captured changed files and all
+// visible exclusions, so coverage can be stated against the change rather than the
+// reviewer's claim alone. ChangedFiles is always written, empty for a change with no
+// changed file, and nil only in records saved before it existed.
 // No full source trees, provider transcript or credential is stored in this value.
 type ReviewResult struct {
 	Result
-	Exclusions []workspace.Exclusion `json:"exclusions"`
+	ChangedFiles []string    `json:"changed_files"`
+	Exclusions   []Exclusion `json:"exclusions"`
 }
 
 // Review executes the shared local workflow.
@@ -41,11 +42,11 @@ func Review(ctx context.Context, directory string, preparation Preparation, clie
 // Review investigates only cloned admitted bytes, never host paths, and accepts a
 // report only if it validates against the pinned input.
 func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult {
-	result := ReviewResult{Exclusions: p.Exclusions()}
+	result := ReviewResult{ChangedFiles: append([]string{}, p.snapshot.Request.ChangedFiles...), Exclusions: p.Exclusions()}
 	fail := func(reason string) ReviewResult {
-		result.Report = core.ReviewReport{Identity: p.snapshot.Request.Identity, Outcome: core.Failed, Reason: reason}
+		result.Report = ReviewReport{Identity: p.snapshot.Request.Identity, Outcome: Failed, Reason: reason}
 		if ctx.Err() != nil {
-			result.Report.Outcome, result.Report.Reason = core.Cancelled, "Review cancelled"
+			result.Report.Outcome, result.Report.Reason = Cancelled, "Review cancelled"
 		}
 		return result
 	}
@@ -53,7 +54,7 @@ func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult
 		return fail("An explicit model client is required")
 	}
 	result.Profile = client.Profile()
-	result.Result = client.Run(ctx, p.Request(), workspace.NewSource(p.snapshot), result.Exclusions)
+	result.Result = client.Run(ctx, p.Request(), NewSource(p.snapshot), result.Exclusions)
 	if err := p.Validate(result.Report); err != nil {
 		return fail("Review result failed report validation")
 	}

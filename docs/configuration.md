@@ -13,13 +13,14 @@ There are no per-run overrides: a review is reproducible from the config alone.
 
 ## Providers
 
-`diffuse setup` fills the config in. Providers are **data, not code**: a name, a request
-URL, the variable holding its key, and a default model, generated from the
-[models.dev](https://models.dev) catalogue (MIT) and committed in `src/providers`. They all
-speak one of two protocols (OpenAI-style Chat Completions, which nearly every provider
-offers, or Anthropic's Messages), so adding one is a table row, not new code.
+The `diffuse` reviewer calls a model provider with your key; `diffuse setup` fills the
+config in. Providers are **data, not code**: a name, a request URL, the variable holding
+its key, and a default model, generated from the [models.dev](https://models.dev)
+catalogue (MIT) and committed in `src/store/providers_table.go`. They all speak one of two protocols
+(OpenAI-style Chat Completions, which nearly every provider offers, or Anthropic's
+Messages), so adding one is a table row, not new code.
 
-| Provider (`--reviewer`) | Key variable | Default model |
+| Provider (`--provider`) | Key variable | Default model |
 | --- | --- | --- |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
 | `openai` | `OPENAI_API_KEY` | `gpt-6.1-sol` |
@@ -27,64 +28,86 @@ offers, or Anthropic's Messages), so adding one is a table row, not new code.
 | `opencode`, `opencode-go` | `OPENCODE_API_KEY` | `claude-sonnet-5-5`, `kimi-k3.1-pro` |
 | `google`, `xai`, `deepseek`, `mistral` | `GOOGLE_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY` | `gemini-4-argon`, `grok-4.7`, `deepseek-v4-pro`, `mistral-large-4` |
 | `ollama`, `lmstudio` | none (a local server on `127.0.0.1`) | name the model you have loaded |
-| `api` | `api_key_env` | name it, with `--endpoint` |
+| `custom` | `api_key_env` (default `DIFFUSE_API_KEY`) | name it, with `--endpoint` (your own Chat Completions URL) |
 
 Defaults are mid-priced flagship models chosen by hand, not "the newest": the newest tool
 calling model is often the cheapest tier, a free preview or an experiment. The generator
 checks each default still exists and can call tools, and prints newer models for a person
 to consider. Any model the provider offers works: pass `--model` to `setup`, or edit the
-file. The table is a snapshot (`providers.Snapshot`); refresh it with `./x providers` when
+file. The table is a snapshot (`store.Snapshot`); refresh it with `./x providers` when
 releasing.
 
 ## The config file
 
 | `kind` | Runs | Needs |
 | --- | --- | --- |
-| `api` | An OpenAI-style Chat Completions endpoint (every provider above except Anthropic, plus vLLM, Azure chat and anything compatible) | `endpoint`, `model`; key in `api_key_env`, required unless the endpoint is on `127.0.0.1` |
-| `anthropic` | Anthropic's Messages API | `model`; key in `ANTHROPIC_API_KEY` |
+| `diffuse` | The built-in reviewer: a bounded model loop with read, search, report and finish tools, over the provider you name | `provider` (a preset above, or `custom` with `endpoint`); `model` when the provider has no default; the key in the provider's variable, required unless the server is on `127.0.0.1` |
 | `claude` | Diffuse's own copy of Claude Code, in a sandbox ([agents](agents.md)) | signed in by `diffuse setup` |
 | `codex` | Diffuse's own copy of Codex, in a sandbox | signed in by `diffuse setup` |
+
+A config with the former `api` or `anthropic` kind is refused with a message to run
+`diffuse setup`.
+
+```toml
+# The built-in reviewer with a preset provider
+kind = "diffuse"
+provider = "openrouter"               # an id from the table above, or "custom"
+model = "anthropic/claude-sonnet-5.5" # optional when the provider has a default model
+api_key_env = "OPENROUTER_API_KEY"    # optional; the variable's name, never the key
+timeout = "5m"                        # optional budgets, see below
+max_requests = 12
+```
+
+```toml
+# The built-in reviewer with your own Chat Completions URL
+kind = "diffuse"
+provider = "custom"
+endpoint = "http://127.0.0.1:8000/v1/chat/completions"
+model = "my-model"
+```
 
 ```toml
 # An agent
 kind = "claude"                   # or "codex"
 model = ""                        # optional; the agent's default otherwise
 sandbox = "bwrap"                 # bwrap (default when installed) or none
-pass_env = ["HTTPS_PROXY"]        # optional: extra variables forwarded to the agent
+pass_env = ["NODE_EXTRA_CA_CERTS"] # optional: extra variables forwarded to the agent
 ```
 
-```toml
-# A model API
-kind = "api"
-endpoint = "https://openrouter.ai/api/v1/chat/completions"
-model = "anthropic/claude-sonnet-5.5"
-api_key_env = "OPENROUTER_API_KEY"   # the variable's name, never the key
-timeout = "5m"                       # optional budgets, see below
-max_requests = 12
-```
+`provider`, `endpoint` and `api_key_env` belong to `kind = "diffuse"`; `endpoint` only
+with `provider = "custom"`. `executable`, `sandbox` and `pass_env` belong to `claude` and
+`codex`. A key in the wrong place is an error, not ignored.
 
 `executable` points a `claude` or `codex` reviewer at a binary you manage yourself
 instead of Diffuse's pinned copy (advanced; the flags may then not match what Diffuse was
-tested with). `pass_env` is a list. Provider keys are only ever **named** in the config;
-they live in the environment or your secret manager and go into the request header alone,
+tested with). `pass_env` lists extra environment variables such as `NODE_EXTRA_CA_CERTS`;
+`HTTPS_PROXY` is already forwarded automatically. It cannot override the agent's fixed
+`PATH`, and forwarding a certificate path does not make that file visible: it must be
+inside the sandbox's allowed mounts
+([agent environment and mounts](agents.md#what-the-agent-can-see)). Provider keys are
+only ever **named** in the config; they live in the environment or your secret manager
+and go into the request header alone,
 never into the prompt, a subprocess environment, the result or saved history.
 
-## API protocols
+## Provider protocols
 
-The two API protocols share one bounded loop, the same two captured-source tools and the
-same report validation. Endpoints must be HTTPS (or literal loopback HTTP); URL
+The `diffuse` reviewer speaks two protocols, chosen by the provider. They share one
+bounded loop, the same four review tools and the same report validation. Endpoints must be HTTPS (or literal loopback HTTP); URL
 credentials, queries and fragments are rejected; there are no redirects, proxies,
 retries or fallbacks. A missing key for a hosted endpoint fails before any source is
 captured.
 
-- **Chat Completions** needs function tools, JSON-object output, `max_completion_tokens`
-  and `store:false` together; a model-specific restriction is an error, not a reason to
-  silently change parameters.
+- **Chat Completions** needs strict function tools, `max_completion_tokens` and
+  `store:false` together; a model-specific restriction is an error, not a reason to
+  silently change parameters. A refused tool call comes back as a tool message starting
+  with `error:`.
 - **Anthropic Messages** sends `x-api-key` and `anthropic-version: 2023-06-01` with
-  client tools; assistant content is replayed verbatim.
+  client tools; assistant content is replayed verbatim, and a refused tool call is a
+  `tool_result` marked `is_error`.
 
-The final message may be wrapped in a Markdown fence or short prose; the JSON inside is
-still decoded strictly and validated. Not supported: streaming, Gemini's native API,
+The model never writes a report document: findings and the outcome arrive through the
+`report` and `finish` tools, and a text reply before `finish` gets one reminder. Not
+supported: streaming, Gemini's native API,
 Azure OpenAI's `api-key` header, OpenAI's Responses API (Chat Completions covers OpenAI),
 Bedrock and Vertex request signing. The provider endpoints were taken from the
 catalogue and the providers' documentation and tested against fakes; no live request has
@@ -99,9 +122,14 @@ been made to any of them.
 
 ## Environment and secrets
 
-The CLI never loads `.env`. `DIFFUSE_HOME` is the only variable Diffuse itself reads, apart
-from the key variable the config names and, for `--publish`,
-the GitHub variables in [github](github.md). `PATH` locates Git; `TMPDIR` affects where
+The CLI never loads `.env`. Diffuse itself reads these variables, and no others:
+`DIFFUSE_HOME` (where its directory is); the key variable the config names; for
+`--publish`, the GitHub variables in [github](github.md) and `DIFFUSE_BOT_LOGIN`, the
+login the token posts as when it is not `github-actions[bot]`; `DIFFUSE_RELEASE_URL`,
+the release API base `diffuse update` checks ([update](usage.md#update)); `NO_COLOR`,
+`TERM` and `COLUMNS` for terminal output; and, during `setup`, `SSH_CONNECTION`,
+`SSH_TTY`, `DISPLAY` and `WAYLAND_DISPLAY` to tell whether a browser can open for an
+agent's sign-in. `PATH` locates Git; `TMPDIR` affects where
 captured source is briefly written for diffing (removed on normal exit; a crash can leave
 files behind, so restrict access to your temporary storage). Git runs with an allowlisted
 environment, an isolated temporary `HOME`, no global or system configuration and no

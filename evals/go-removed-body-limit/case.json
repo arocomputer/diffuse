@@ -1,0 +1,8 @@
+{
+  "expected": [
+    {
+      "path": "notes/create.go",
+      "line": 30
+    }
+  ]
+}

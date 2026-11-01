@@ -14,7 +14,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/arocomputer/diffuse/src/core"
+	"github.com/arocomputer/diffuse/src/engine"
 )
 
 const defaultTolerance = 3
@@ -163,7 +163,7 @@ func Load(root string) ([]Case, error) {
 		cases = append(cases, c)
 	}
 	if len(cases) == 0 {
-		return nil, fmt.Errorf("%s holds no cases (each needs case.json and a repo directory)", root)
+		return nil, fmt.Errorf("%s holds no cases (each needs case.json and a repo directory, or base and head directories)", root)
 	}
 	sort.Slice(cases, func(i, j int) bool { return cases[i].Name < cases[j].Name })
 	return cases, nil
@@ -179,7 +179,7 @@ type Score struct {
 
 // Match pairs each finding with at most one unclaimed expected defect in the same
 // file within the case's line tolerance.
-func Match(c Case, findings []core.Finding) Score {
+func Match(c Case, findings []engine.Finding) Score {
 	claimed := make([]bool, len(c.Expected))
 	score := Score{Findings: len(findings)}
 	for _, finding := range findings {
@@ -202,18 +202,18 @@ func Match(c Case, findings []core.Finding) Score {
 
 // Run is one attempt at one case.
 type Run struct {
-	Case             string        `json:"case"`
-	Attempt          int           `json:"attempt"`
-	Outcome          core.Outcome  `json:"outcome"`
-	Reason           string        `json:"reason,omitempty"`
-	Score            Score         `json:"score"`
-	ElapsedMillis    int64         `json:"elapsed_millis"`
-	Requests         int           `json:"requests"`
-	ToolCalls        int           `json:"tool_calls"`
-	PromptTokens     int64         `json:"prompt_tokens"`
-	CompletionTokens int64         `json:"completion_tokens"`
-	UsageKnown       bool          `json:"usage_known"`
-	Verification     *Verification `json:"verification,omitempty"`
+	Case             string         `json:"case"`
+	Attempt          int            `json:"attempt"`
+	Outcome          engine.Outcome `json:"outcome"`
+	Reason           string         `json:"reason,omitempty"`
+	Score            Score          `json:"score"`
+	ElapsedMillis    int64          `json:"elapsed_millis"`
+	Requests         int            `json:"requests"`
+	ToolCalls        int            `json:"tool_calls"`
+	PromptTokens     int64          `json:"prompt_tokens"`
+	CompletionTokens int64          `json:"completion_tokens"`
+	UsageKnown       bool           `json:"usage_known"`
+	Verification     *Verification  `json:"verification,omitempty"`
 }
 
 // Summary aggregates runs. Precision and recall are omitted when undefined, never
@@ -247,7 +247,7 @@ func Summarize(cases []Case, runs []Run) Summary {
 	for _, r := range runs {
 		c := byName[r.Case]
 		expected += len(c.Expected)
-		if r.Outcome != core.Completed {
+		if r.Outcome != engine.Completed {
 			s.Incomplete++
 		}
 		s.Findings += r.Score.Findings

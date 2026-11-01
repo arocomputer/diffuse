@@ -1,4 +1,7 @@
-// Command diffuse reviews code changes with a model or agent you choose.
+// Command diffuse reviews code changes with a model or agent you choose. It owns the
+// commands and flags (cmd_*.go), the terminal renderer and widgets (term*.go) and the
+// wiring between the other packages; it must not capture, judge or publish a review
+// itself, call a provider directly, or phone home.
 package main
 
 import (
@@ -10,17 +13,17 @@ import (
 
 const usage = `Usage: diffuse <command>
 
-  setup        Choose how Diffuse reviews (Claude Code, Codex or a model API) and get it ready
+  setup        Choose the reviewer (diffuse with your provider key, Claude Code or Codex) and get it ready
   review       Review your changes; 'diffuse review --help' lists the options
                review show [ID]   reopen a saved review
   doctor       Check the reviewer works, without calling a model
-  update       Bring Diffuse's own copies of Claude Code and Codex to the pinned versions
-  uninstall    Remove what Diffuse installed (--dry-run shows it first)
-  paths        Show where Diffuse keeps things, and how big they are
+  update       Update diffuse and its own agents; --check only reports diffuse versions
+  uninstall    Remove what diffuse installed (--dry-run shows it first)
+  paths        Show where diffuse keeps things, and how big they are
   completions  bash | zsh | fish
   version
 
-review sends your changed source to the model API or agent you set up.
+review sends your changed source to the model provider or agent you set up.
 Run 'diffuse review --dry-run' first to see exactly what, and where.
 `
 

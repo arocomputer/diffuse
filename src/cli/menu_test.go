@@ -4,27 +4,44 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/arocomputer/diffuse/src/providers"
-	"github.com/arocomputer/diffuse/src/ui"
+	"github.com/arocomputer/diffuse/src/store"
 )
 
 // scriptedPicker answers each list with the next index (negative cancels) and records
-// the choices it was shown.
-func scriptedPicker(answers []int, shown *[][]ui.Choice) picker {
-	return func(title string, choices []ui.Choice, selected int) (int, error) {
+// the choices it was shown and which one was preselected.
+func scriptedPicker(answers []int, shown *[][]Choice, preselected *[]int) picker {
+	return func(title string, choices []Choice, selected int) (int, error) {
 		*shown = append(*shown, choices)
+		if preselected != nil {
+			*preselected = append(*preselected, selected)
+		}
 		a := answers[0]
 		answers = answers[1:]
 		if a < 0 {
-			return 0, ui.ErrCancelled
+			return 0, ErrCancelled
 		}
 		return a, nil
 	}
 }
 
-func TestTheListMarksWhatTheMachineHasAndPutsClaudeCodeFirst(t *testing.T) {
-	t.Setenv("OPENAI_API_KEY", "x")
-	t.Setenv("ANTHROPIC_API_KEY", "")
+// noPrompt is an ask that must not be reached.
+func noPrompt(t *testing.T) func(string) string {
+	return func(question string) string {
+		t.Fatalf("unexpected prompt %q", question)
+		return ""
+	}
+}
+
+// answers returns an ask that replies with each string in turn.
+func answers(replies ...string) func(string) string {
+	return func(string) string {
+		a := replies[0]
+		replies = replies[1:]
+		return a
+	}
+}
+
+func TestTheFirstListPutsDiffuseFirstAndMarksAgentsAlreadyOnPath(t *testing.T) {
 	previous := lookPath
 	lookPath = func(name string) (string, error) {
 		if name == "claude" {
@@ -33,54 +50,80 @@ func TestTheListMarksWhatTheMachineHasAndPutsClaudeCodeFirst(t *testing.T) {
 		return "", errNotFound
 	}
 	t.Cleanup(func() { lookPath = previous })
-	var shown [][]ui.Choice
-	got, _, err := chooseReviewer(scriptedPicker([]int{3}, &shown), nil)
-	if err != nil || got != "openai" {
-		t.Fatalf("picked %q, %v", got, err)
+	var shown [][]Choice
+	var preselected []int
+	got, err := chooseReviewer(scriptedPicker([]int{1}, &shown, &preselected), noPrompt(t), "")
+	if err != nil || got.Kind != "claude" || got.Provider != "" {
+		t.Fatalf("picked %+v, %v", got, err)
+	}
+	if len(shown) != 1 || preselected[0] != 0 || shown[0][0].Label != "diffuse" || shown[0][1].Label != "claude" || shown[0][2].Label != "codex" {
+		t.Fatalf("the list must be diffuse, claude, codex with diffuse preselected: %+v %v", shown, preselected)
+	}
+	if shown[0][1].Note != "yours is left alone" || shown[0][2].Note != "" || shown[0][0].Note != "" {
+		t.Fatalf("notes = %+v", shown[0])
+	}
+	if got, _ := chooseReviewer(scriptedPicker([]int{2}, &shown, nil), noPrompt(t), "opus"); got.Kind != "codex" || got.Model != "opus" {
+		t.Fatalf("the model flag pre-answers an agent's model: %+v", got)
+	}
+}
+
+func TestDiffuseOpensTheProviderListAndAsksForAModelOnlyWhenNeeded(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "x")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	presets := store.All()
+	var shown [][]Choice
+	got, err := chooseReviewer(scriptedPicker([]int{0, 0}, &shown, nil), noPrompt(t), "")
+	if err != nil || got.Kind != "diffuse" || got.Provider != presets[0].ID || got.Model != presets[0].Model {
+		t.Fatalf("the first provider with its default model: %+v %v", got, err)
+	}
+	if len(shown[1]) != len(presets)+1 || shown[1][len(presets)].Label != "Your own URL…" {
+		t.Fatalf("the second list is the table plus a URL entry: %+v", shown[1])
 	}
 	notes := map[string]string{}
-	for _, c := range shown[0] {
-		notes[c.Label] = c.Note
+	for i, p := range presets {
+		if shown[1][i].Label != p.ID {
+			t.Fatalf("providers must keep table order: %q at %d", shown[1][i].Label, i)
+		}
+		notes[p.ID] = shown[1][i].Note
 	}
-	if notes["Claude Code"] != "yours is left alone" || notes["OpenAI API"] != "OPENAI_API_KEY found" || notes["Anthropic API"] != "" {
+	if notes["openai"] != "OPENAI_API_KEY found" || notes["anthropic"] != "" {
 		t.Fatalf("notes = %v", notes)
 	}
-	if shown[0][0].Label != "Claude Code" {
-		t.Fatalf("the preselected first entry must be Claude Code, got %q", shown[0][0].Label)
-	}
-	if got, _, _ := chooseReviewer(scriptedPicker([]int{0}, &shown), nil); got != "claude" {
-		t.Fatalf("the first entry must pick claude, got %q", got)
-	}
-}
-
-func TestAnotherProviderOpensASecondListWithAPresetOrAURL(t *testing.T) {
-	var shown [][]ui.Choice
-	more := 6
-	got, endpoint, err := chooseReviewer(scriptedPicker([]int{more, 0}, &shown), nil)
-	if err != nil || endpoint != "" {
-		t.Fatalf("%q %q %v", got, endpoint, err)
-	}
-	if _, ok := providers.Find(got); !ok {
-		t.Fatalf("the first extra provider %q is not a preset", got)
-	}
-	for _, c := range shown[1] {
-		if c.Label == "Anthropic" || c.Label == "OpenRouter" || c.Label == "OpenAI" {
-			t.Fatalf("providers already in the first list must not repeat: %q", c.Label)
+	local := -1
+	for i, p := range presets {
+		if p.Model == "" {
+			local = i
+			break
 		}
 	}
-	// "Your own URL" is the last entry; a bad entry is asked again.
-	answers := []string{"nonsense", "http://127.0.0.1:8000/v1/chat/completions"}
-	ask := func(string) string { a := answers[0]; answers = answers[1:]; return a }
-	last := len(shown[1]) - 1
-	got, endpoint, err = chooseReviewer(scriptedPicker([]int{more, last}, &shown), ask)
-	if err != nil || got != "api" || endpoint != "http://127.0.0.1:8000/v1/chat/completions" {
-		t.Fatalf("a URL: %q %q %v", got, endpoint, err)
+	got, err = chooseReviewer(scriptedPicker([]int{0, local}, &shown, nil), answers("qwen"), "")
+	if err != nil || got.Provider != presets[local].ID || got.Model != "qwen" {
+		t.Fatalf("a provider without a default asks for the model: %+v %v", got, err)
+	}
+	// "Your own URL" asks for the URL (again, after a bad one) and then the model.
+	got, err = chooseReviewer(scriptedPicker([]int{0, len(presets)}, &shown, nil), answers("nonsense", "http://127.0.0.1:8000/v1/chat/completions", "my-model"), "")
+	if err != nil || got.Provider != store.Custom || got.Endpoint != "http://127.0.0.1:8000/v1/chat/completions" || got.Model != "my-model" {
+		t.Fatalf("a URL: %+v %v", got, err)
+	}
+	if got, _ = chooseReviewer(scriptedPicker([]int{0, local}, &shown, nil), noPrompt(t), "given"); got.Model != "given" {
+		t.Fatalf("the model flag skips the prompt: %+v", got)
 	}
 }
 
-func TestCancellingTheListCancelsSetup(t *testing.T) {
-	var shown [][]ui.Choice
-	if _, _, err := chooseReviewer(scriptedPicker([]int{-1}, &shown), nil); !errors.Is(err, ui.ErrCancelled) {
-		t.Fatalf("got %v", err)
+func TestCancellingAnyStepCancelsSetup(t *testing.T) {
+	presets := store.All()
+	var shown [][]Choice
+	for name, test := range map[string]struct {
+		picks []int
+		ask   func(string) string
+	}{
+		"the reviewer list": {[]int{-1}, nil},
+		"the provider list": {[]int{0, -1}, nil},
+		"the URL prompt":    {[]int{0, len(presets)}, answers("")},
+		"the model prompt":  {[]int{0, len(presets)}, answers("http://127.0.0.1:8000/v1/chat/completions", "")},
+	} {
+		if _, err := chooseReviewer(scriptedPicker(test.picks, &shown, nil), test.ask, ""); !errors.Is(err, ErrCancelled) {
+			t.Errorf("%s: got %v", name, err)
+		}
 	}
 }

@@ -2,7 +2,7 @@
 
 ```text
 review → capture the change → withhold sensitive files → pin an identity
-       → investigate (API loop or sandboxed agent) → validate → save → print / publish
+       → investigate (the diffuse loop or a sandboxed agent) → validate → save → print / publish
 ```
 
 Everything before "investigate" is deterministic and makes no model call, which is why
@@ -24,8 +24,9 @@ environment with no hooks, filters, filesystem monitors, lazy fetches or externa
 - **Limits.** 2,000 files per side, 4 MiB per file or Git output, 64 MiB of captured
   bytes, one minute. Over-limit input fails; it is never truncated. Symlinks,
   submodules, sparse and skip-worktree entries and conflicts fail rather than being
-  guessed at. Binary and deletion-only changes count as changed files but offer no text
-  anchors. Renames appear as a removal and an addition.
+  guessed at. Deletion-only changes count as changed files but offer no text anchors;
+  binary changed files are withheld (below). Renames appear as a removal and an
+  addition.
 - Capture is not an atomic filesystem transaction: it fails on per-file changes and
   `HEAD`/index movement it observes, but stop writers during capture when cross-file
   consistency matters. It targets Linux/POSIX.
@@ -42,7 +43,11 @@ controls, never the repository:
 
 - `.env` and `.env.*`, credential filenames, private-key files, and common agent
   instruction and configuration paths;
-- content with private-key markers or selected GitHub and AWS credential formats.
+- content with private-key markers or selected GitHub and AWS credential formats;
+- a changed file that is binary (not valid UTF-8, or holding a NUL byte) on the side a
+  review would read: head, or base when the change deleted it. No reviewer can read it
+  as text, so it is listed with the reason "binary file", never required for
+  `completed` and never counted as reviewed. An unchanged binary file stays admitted.
 
 If either revision trips a rule, both sides of the path are withheld, and the quoted
 added lines are stripped. Reasons never quote content. `--exclude-path` and
@@ -57,28 +62,65 @@ dumps and the provider request are the remaining disclosure surfaces.
 
 ## Investigation
 
-An **API reviewer** gives the model the admitted anchors, file list and exclusions, plus
-two tools over private in-memory copies: `read(side, path, start, count)` (at most 200
-lines and 64 KiB) and `search(side, query, path_prefix)` (literal, case-sensitive, at
-most 50 matches). Paths are exact map lookups, never host paths. There is no shell,
-filesystem, network, browser, plugin or build tool, so resistance to injected
-instructions does not depend on the model obeying a warning. Hard protocol limits: 2 MiB
-per request, 1 MiB per response, 8 MiB received, eight tool calls per completion, 8 KiB
-tool arguments, JSON depth 64. A request that does not fit fails; it is not silently
-reviewed in part.
+The **`diffuse` reviewer** gives the model the admitted anchors, file list and exclusions,
+then the four review tools over private in-memory copies:
+
+- `read(side, path, start, count)` (at most 200 lines and 64 KiB) and
+  `search(side, query, path_prefix)` (literal, case-sensitive, at most 50 matches).
+  Paths are exact map lookups, never host paths. A changed file counts as reviewed once
+  a `read` from `head` (from `base` if the change deleted it) returned at least one of
+  its lines; an empty file is read once `read` answers end-of-file at line 1. A read of
+  a line over 64 KiB is refused, and the end-of-file after it counts for nothing, so a
+  nonempty file whose lines cannot be returned stays unread: `completed` is refused
+  and the model finishes `partial` with that reason.
+- `report(path, line, title, body, severity, evidence)` records one finding. It is
+  accepted only when the path is a changed, non-withheld file the model has read, the
+  line is a commentable, non-blank added line, the quote matches that line ignoring
+  surrounding whitespace, the severity is `P0`, `P1` or `P2`, and no finding with the
+  same fingerprint exists. A refusal says what is wrong and how to fix it: the
+  commentable lines of that file, the nearest non-blank line to anchor on, or the true
+  text of the line. The finding keeps the true text. Every refusal, including oversized
+  arguments, leaves the report unresolved until it is retried or abandoned.
+- `finish(outcome, reason, summary)` ends the review. `completed` is refused, naming
+  them, while a changed file is unread or the last `report` was refused and not retried;
+  it becomes `partial` on its own when a changed file was withheld. A `report` refused
+  in the same response as a `finish`, before or after it and even if a later `report`
+  in that response was accepted, withdraws that finish and answers it as withdrawn: the
+  review never ends on a refusal the model has not seen, so it corrects or abandons the
+  report and finishes again.
+
+The instructions the model works under are the product's review judgment
+(`src/engine/diffuse-instructions.md`); the output contract lives in the tool
+descriptions. The report is what the session accepted: coverage is measured from
+reads, never claimed, and a run that ends without `finish` (budget, provider error, a
+model that answers in prose after one reminder) is `partial` with what it had, or
+`failed` if it read no changed file. There is no shell, filesystem, network, browser,
+plugin or build tool, so resistance to injected instructions does not depend on the
+model obeying a warning. Hard protocol limits: 2 MiB per request, 1 MiB per response,
+8 MiB received, eight tool calls per completion, 8 KiB tool arguments, JSON depth 64.
+A request that does not fit fails; it is not silently reviewed in part.
 
 An **agent reviewer** instead gets a read-only directory copy and a sandbox
 ([agents](agents.md)); its answer passes through exactly the same validation below.
 
 ## The report contract
 
-A finding has a path, a one-based line, a title, a failure explanation and a verbatim
-quote of its anchor line. A report is accepted only if:
+A finding has a path, a one-based line, a title, a failure explanation, a verbatim
+quote of its anchor line and an optional severity badge: `P0` (critical, must fix:
+wrong on a normal path, data loss or a security flaw), `P1` (high, should fix: wrong on
+a realistic edge case) or `P2` (medium, consider fixing: real but minor or unlikely);
+absent means unrated. A report may carry an optional `summary` of what the change does, at
+most 1000 bytes. A report is accepted only if:
 
 - its identity equals the pinned one, with canonical, unique paths and locations;
 - declared coverage lists only changed files, each once;
 - every finding anchors to an added head-side line of a reviewed file and quotes it
-  exactly, with a non-blank title and explanation.
+  exactly, with a non-blank title and explanation;
+- any severity is exactly `P0`, `P1` or `P2` and any summary fits the bound.
+
+The `diffuse` reviewer reports both through its tools. An agent reviewer may give each
+finding a severity in the same field; it has no summary, and one in its output is
+rejected as an unknown field.
 
 An invalid report fails as a whole; findings are never quietly dropped to look clean.
 Exact duplicates are rejected; semantic duplicates are not reconciled.
@@ -89,16 +131,34 @@ Exact duplicates are rejected; semantic duplicates are not reconciled.
 | `partial` | A reason is required; findings in covered locations are allowed |
 | `failed`, `cancelled` | A reason is required; no publishable findings |
 
-Declared coverage is not evidence that a model read or understood a file, and passing
+For the `diffuse` reviewer, coverage is what the tools measured; for an agent it is
+still declared, and not evidence that the model read or understood a file. Passing
 validation does not show a defect is real. The validator assumes a trusted capture path;
 untrusted network input would need bounded decoding and authentication first.
+
+Each finding has a **fingerprint**: twelve hex characters of a SHA-256 over its path,
+its lowercased, whitespace-collapsed title and its trimmed evidence line. It ignores the
+line number, so a finding keeps its identity when edits above it move the line; GitHub
+publication uses it to avoid posting the same finding twice.
+
+## One report, three renderers
+
+The terminal, the pull request and `--format json` show the same facts from one view
+of the result: findings ordered by severity (P0, P1, P2, unrated) and then by
+path and line, counts per severity, and coverage stated against the captured change as
+"N of M changed files reviewed" plus the withheld changed files with their reasons.
+The saved result carries `changed_files` for this; a record saved before that field
+existed still loads and shows the reviewed count without a total, and a severity it
+does not recognize, such as the `high`, `medium` and `low` of earlier records, loads as
+unrated.
 
 ## Records and cost
 
 Each run records the reviewer (adapter, model, limits and a digest of the
-prompt, tool schemas and byte budgets, never a key) and statistics: requests, tool calls,
-elapsed time, bytes, the provider-reported model and token totals when available
-(`usage_known: false` means some usage was missing). These are not a bill. There are no
+prompt, tool schemas and byte budgets, never a key), the captured changed files and the
+exclusions, and statistics: requests, tool calls, elapsed time, bytes, the
+provider-reported model and token totals when available (`usage_known: false` means
+some usage was missing, and the terminal then shows no token line). These are not a bill. There are no
 automatic repairs or retries, so a failed request is never silently resent.
 
 ## Security model in one paragraph

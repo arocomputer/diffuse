@@ -16,11 +16,11 @@ Usage: ./x <command>
   build            build bin/diffuse
   smoke            build the binary and exercise it on a disposable repository
   fmt [--check]    format Go code, or only check it
-  lint             format, module tidiness and vet only (fast)
+  lint             format, module tidiness, vet, workflow and shell lint
   docs             Markdown links, the Go version pin and dependency licenses
-  providers        regenerate src/providers/table.go from the models.dev catalogue
+  providers        regenerate src/store/providers_table.go from the models.dev catalogue
                    (needs network; run when releasing)
-  evals [flags]    score a profile against labelled cases; sends their source to the
+  evals [flags]    score the configured reviewer against labelled cases; sends their source to the
                    provider, so it is never part of `check`
   audit            advisory, secret, workflow and shell scans (needs govulncheck,
                    gitleaks, actionlint and shellcheck on PATH)
@@ -77,6 +77,8 @@ case "$command" in
         check_format
         go mod tidy -diff
         go vet ./...
+        actionlint -shellcheck=shellcheck
+        shellcheck x scripts/smoke.sh
         ;;
     docs) go run ./scripts ;;
     test)

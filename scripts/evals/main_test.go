@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,8 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/arocomputer/diffuse/src/config"
-	"github.com/arocomputer/diffuse/src/core"
+	"github.com/arocomputer/diffuse/src/store"
 )
 
 func writeFiles(t *testing.T, root string, files map[string]string) {
@@ -42,25 +42,30 @@ func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 				Content string `json:"content"`
 			} `json:"messages"`
 		}
-		var input struct {
-			Request core.ReviewRequest `json:"request"`
-		}
-		if json.Unmarshal(data, &payload) != nil || len(payload.Messages) < 2 || json.Unmarshal([]byte(payload.Messages[1].Content), &input) != nil {
+		if json.Unmarshal(data, &payload) != nil || len(payload.Messages) < 2 || !strings.HasPrefix(payload.Messages[1].Content, `{"request":`) {
 			t.Error("unexpected provider payload")
 			return
 		}
-		report, _ := json.Marshal(core.ReviewReport{Identity: input.Request.Identity, Outcome: core.Completed, ReviewedFiles: input.Request.ChangedFiles, Findings: []core.Finding{{Path: "a.go", Line: 2, Title: "Defect", Body: "Why", Evidence: "var x = 1"}}})
-		body, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": string(report)}}}})
+		// One turn of tool calls: read the changed file, report the one finding, finish.
+		var calls []map[string]any
+		for i, c := range []struct{ name, arguments string }{
+			{"read", `{"side":"head","path":"a.go","start":1,"count":200}`},
+			{"report", `{"path":"a.go","line":2,"title":"Defect","body":"Why","severity":"P1","evidence":"var x = 1"}`},
+			{"finish", `{"outcome":"completed","reason":"","summary":"The change declares x."}`},
+		} {
+			calls = append(calls, map[string]any{"id": fmt.Sprintf("call_%d", i), "type": "function", "function": map[string]string{"name": c.name, "arguments": c.arguments}})
+		}
+		body, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "tool_calls", "message": map[string]any{"role": "assistant", "content": "", "tool_calls": calls}}}})
 		w.Write(body)
 	}))
 	t.Cleanup(server.Close)
 
 	t.Setenv("DIFFUSE_HOME", t.TempDir())
-	path, err := config.Path()
+	path, err := store.Path()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := config.Save(path, config.Settings{Kind: "api", Endpoint: server.URL + "/v1/chat/completions", Model: "fake"}); err != nil {
+	if err := store.Save(path, store.Settings{Kind: "diffuse", Provider: "custom", Endpoint: server.URL + "/v1/chat/completions", Model: "fake"}); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()

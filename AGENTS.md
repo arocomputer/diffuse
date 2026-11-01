@@ -1,7 +1,7 @@
 # Working on Diffuse v2
 
 Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
-Implemented: capture and disclosure filtering, three model-API protocols, sandboxed
+Implemented: capture and disclosure filtering, two model-API protocols, sandboxed
 agent adapters (Claude Code, Codex), report validation, a one-reviewer config,
 local review history and CI publishing. Model quality is not evaluated; there is no
 server, UI or MCP yet.
@@ -16,10 +16,11 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 - [ROADMAP.md](ROADMAP.md): what is built, what is next and the decisions already made.
 - [src/README.md](src/README.md): where everything lives and what may import what.
 
-Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep `core`
-independent of I/O and provider types. Capture/Git/filesystem work belongs in
-`workspace`. Introduce packages and interfaces for concrete responsibilities,
-not speculative frameworks. Planned folders are not deployed services.
+Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep the report
+contract in `engine` (`report.go`, `validate.go`) independent of I/O and provider types.
+Capture/Git/filesystem work belongs in the `capture_*.go` files of `engine`. Introduce
+packages and interfaces for concrete responsibilities, not speculative frameworks.
+Planned folders are not deployed services.
 Prefer short, lowercase, single-word filenames when their purpose stays clear;
 use matching `_test.go` names for Go tests. Keep descriptive idiomatic Go
 identifiers rather than shortening multiword names into ambiguous abbreviations.
@@ -50,8 +51,8 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 
 ## Required checks
 
-`go.mod` is authoritative. `.go-version` and the digest-pinned Go builder must
-match it. Git, a C compiler, and Linux/POSIX filesystem support are required
+`go.mod` is authoritative and `.go-version` must match it (there is no container
+image). Git, a C compiler, and Linux/POSIX filesystem support are required
 for the current capture/race tests. `./x help` lists commands.
 
 ```sh

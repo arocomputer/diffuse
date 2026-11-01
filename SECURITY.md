@@ -7,8 +7,9 @@ for exploit details, credentials or proprietary
 code. Include the revision, OS/architecture, command/deployment, affected boundary,
 minimal reproduction and expected impact. Sanitize capture manifests and logs.
 
-V2 is pre-release development software, not ready for production. The API
-protocols expose only captured read/search tools. External agents (Claude Code
+V2 is pre-release development software, not ready for production. The `diffuse`
+reviewer has four tools over the captured source (read, search, report, finish) and
+no shell, filesystem or network tool. External agents (Claude Code
 and Codex) run in a read-only copy with a scrubbed environment and, by
 default, a bubblewrap sandbox with unrestricted outbound network; see
 [agents](docs/agents.md) for what is and is not isolated. The only hosted piece is the GitHub App's endpoints at `api.aro.computer/diffuse`, which the CLI never contacts and which never receive source code, findings, model keys or agent sign-ins. There is no published v2
@@ -29,17 +30,25 @@ Do not infer a response-time SLA from these reporting instructions.
 - Shared preparation (`engine`) filters both source revisions with exact operator
   overrides, strips withheld quotes, and prevents excluded-file coverage claims.
   Admitted source is held as captured in-memory copies; no workspace is written.
-- API investigations expose no shell, host-file or network tool. HTTP endpoints
+- The `diffuse` reviewer exposes no shell, host-file or network tool; `report` accepts
+  a finding only on a real added line it quotes exactly. HTTP endpoints
   are explicitly selected; redirects/proxies/retries/fallbacks are disabled.
   Provider keys are header-only; requests, responses, tools and time are bounded.
 - Agent reviewers run on a read-only copy of the admitted files with a scrubbed
   environment and a private `HOME`, bounded output and time, and the whole process
-  group killed on timeout or cancellation. On Linux they run inside bubblewrap with the
-  filesystem read-only and the home directory, `/root`, `/run` and `/tmp` replaced; the
-  agent's own answer is accepted only after the same validation as an API answer.
+  group killed on timeout or cancellation. On Linux they run inside bubblewrap on an
+  allowlist of mounts: system directories and selected `/etc` entries read-only, the
+  agent's own home read-only with only its state directory (`.claude` or `.codex`) and
+  the run's output and temp directories writable, so the launcher in that home cannot be
+  swapped out, the agent's executable directory read-only, with every path
+  symlink-resolved first, and fresh `/proc`, `/dev` and `/tmp`; other host paths are
+  absent. The agent's
+  own answer is accepted only after the same validation as a `diffuse` answer.
   Outbound network is unrestricted, and macOS and Windows have no sandbox.
-- Posted GitHub text has mentions, images and HTML comments neutralized, and
-  publication refuses a review of any commit other than the pull request head.
+- Posted GitHub text has mentions, images, media and iframe tags and HTML comments
+  neutralized; markers that suppress a repeat or locate the summary are trusted only on
+  comments by the publisher's own bot login; and publication refuses a review of any
+  commit other than the pull request head.
 
 These statements describe what the code does and tests, not a proven agent sandbox. See
 [how it works](docs/how-it-works.md) for the capture limits and validation contract.
