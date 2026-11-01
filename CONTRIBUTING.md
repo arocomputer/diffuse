@@ -45,9 +45,8 @@ See [development](docs/development.md) for commands and audit-tool setup.
 - Tests should protect a meaningful behavior, not a historical implementation
   detail. Add regression cases for a fixed bug; do not turn every helper into
   a separate test just to increase counts.
-- For a v1-inspired change, identify relevant source/test paths in the PR and
-  explain intentional departures. Do not import its implementation or schema
-  wholesale. See [PORTING.md](PORTING.md).
+- v2 is written fresh. Do not copy or translate v1 code, schema or tests: v1 is a
+  historical snapshot on the `v1` branch under a different license.
 - Document exported contracts and limitations. Product plans must read as
   Diffuse proposals, without competitor comparisons or implied shipped features.
 

@@ -36,7 +36,6 @@ or published. Proposed interfaces are labelled explicitly.
 | [Development deployment](deployment.md) | Native/container builds and optional local database |
 | [Configuration](configuration.md) | Implemented flags/env, precedence and absent configuration surfaces |
 | [Repository policy](repository.md) | Branches, required checks, dependency maintenance and release boundaries |
-| [V1 porting map](../PORTING.md) | Reference behaviors and tests, not a mechanical rewrite checklist |
 | [Contributing](../CONTRIBUTING.md) | Development workflow and contribution expectations |
 | [Security](../SECURITY.md) | Private reporting, current controls and unresolved requirements |
 | [Agent guidance](../AGENTS.md) | Durable instructions for coding agents in this repository |

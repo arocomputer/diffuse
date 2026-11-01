@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -53,6 +55,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	tokens := flags.Int("max-completion-tokens", 0, "per-request completion token ceiling (1 to 16384; default 4096)")
 	verify := flags.Bool("verify", false, "re-check each finding with a second independent run and drop those it cannot reproduce (also: verify = true in the profile)")
 	publish := flags.Bool("publish", false, "post the review and a check run to the GitHub pull request this CI job runs for (needs GITHUB_TOKEN; see docs/github.md)")
+	instructions := flags.String("instructions", "", "extra guidance for this run, such as a focus area (at most 4000 bytes); trusted, shown on stderr, never read from the repository")
 	rerun := flags.Bool("rerun", false, "run the review again even if this input was already reviewed with this profile")
 	var allow, deny pathFlags
 	flags.Var(&allow, "allow-path", "explicitly admit an exact captured sensitive/configuration path; repeatable")
@@ -63,7 +66,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || (*format != "text" && *format != "json") || (*untracked && !*working) || strings.ContainsAny(*keyEnv, "=\x00") || *requests < 0 || *tools < 0 || *tokens < 0 || *timeout < 0 {
+	if flags.NArg() != 0 || (*format != "text" && *format != "json") || (*untracked && !*working) || len(*instructions) > engine.MaxInstructions || strings.ContainsAny(*keyEnv, "=\x00") || *requests < 0 || *tools < 0 || *tokens < 0 || *timeout < 0 {
 		fmt.Fprintln(stderr, "diffuse review: invalid arguments; use 'diffuse review --help'")
 		return 2
 	}
@@ -85,7 +88,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	// Bound capture separately; the runner's timeout bounds model investigation.
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	prepared, err := engine.Prepare(captureCtx, ".", engine.Preparation{Capture: workspace.Options{Base: *base, Committed: !*working, IncludeUntracked: *untracked}, Disclosure: workspace.Policy{Allow: allow, Deny: deny}})
+	prepared, err := engine.Prepare(captureCtx, ".", engine.Preparation{Capture: workspace.Options{Base: *base, Committed: !*working, IncludeUntracked: *untracked}, Disclosure: workspace.Policy{Allow: allow, Deny: deny}, Instructions: *instructions})
 	cancel()
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review: preparation failed:", err)
@@ -106,6 +109,11 @@ func review(args []string, stdout, stderr io.Writer) int {
 	digest := used.Digest
 	if profile.Verify {
 		digest += "+verify"
+	}
+	if *instructions != "" {
+		sum := sha256.Sum256([]byte(*instructions))
+		digest += "+instructions:" + hex.EncodeToString(sum[:8])
+		fmt.Fprintf(stderr, "Instructions: %s\n", terminalText(firstLine(*instructions, 200)))
 	}
 	id := records.ID(prepared.Request().Identity, digest)
 	history := openHistory(ctx, stderr)
@@ -217,4 +225,15 @@ func terminalText(text string) string {
 		i += size
 	}
 	return out.String()
+}
+
+// firstLine returns the first line of text, cut to at most limit bytes on a rune boundary.
+func firstLine(text string, limit int) string {
+	if line, _, found := strings.Cut(text, "\n"); found {
+		text = line + "…"
+	}
+	if len(text) > limit {
+		text = strings.ToValidUTF8(text[:limit], "") + "…"
+	}
+	return text
 }

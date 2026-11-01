@@ -14,8 +14,8 @@ remain reference material. Do not push old mirrors, tags or bundles into this
 repository, merge unrelated histories, or use history removal to disregard
 license/attribution obligations.
 
-Use `git show v1:<path>` when consulting reference code. Prefer focused ports
-with explicit behavior/test provenance; see [PORTING.md](../PORTING.md).
+The `v1` branch is a preserved snapshot of the Python implementation. v2 is written
+fresh and does not copy or translate it.
 
 ## Protection and merge policy
 
