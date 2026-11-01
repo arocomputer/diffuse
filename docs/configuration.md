@@ -1,98 +1,100 @@
-# Implemented configuration
+# Configuration
 
-Execution is configured by named profiles in `~/.diffuse/config.toml`
-(`DIFFUSE_HOME` relocates the directory; it must be absolute). There is no
-settings database, subscription login, server URL, repository policy resolver or
-organization policy yet. Files in a reviewed repository
-such as `.diffuse/` or instruction documents do not configure execution. Known
-agent instruction/configuration paths are withheld by preparation unless the
-operator explicitly allows them. They never gain privileged instruction status.
+Execution is configured by named **profiles** in `~/.diffuse/config.toml`
+(`DIFFUSE_HOME` relocates the directory; it must be absolute). `diffuse init` writes a
+profile and `diffuse settings` edits the file; you can also edit the TOML directly. The
+directory is created `0700` and the file `0600`, written atomically. Unknown keys are
+errors, so a typo cannot silently change how a review runs. Saving rewrites the file and
+drops comments.
 
-## Profiles
+Files in a reviewed repository, including `.diffuse/` and instruction documents, never
+configure execution, and known agent-configuration paths are withheld from the model.
 
-`diffuse init` writes a profile; `diffuse settings list|get|set|unset|path` edits
-the file. The directory is created `0700` and the file `0600`, written atomically.
-Unknown keys are errors, so a typo cannot silently change how a review runs.
-Saving rewrites the file and drops comments.
+A review uses the profile named by `--profile`, else `DIFFUSE_PROFILE`, else
+`default_profile`. There are no per-run overrides, so a review is reproducible from its
+profile. Names are 1-32 lowercase letters, digits, `-` or `_`.
+
+## Profile kinds
+
+| Kind | Runs | Needs |
+| --- | --- | --- |
+| `api` | An OpenAI-compatible Chat Completions endpoint (Ollama, vLLM, OpenRouter, Azure chat, Gemini's compatibility endpoint) | `endpoint`, `model`; key in `api_key_env` (default `DIFFUSE_API_KEY`) if the server wants one |
+| `anthropic` | Anthropic's Messages API | `model`; key in `ANTHROPIC_API_KEY` |
+| `openai` | OpenAI's Responses API, stateless | `model`; key in `OPENAI_API_KEY` |
+| `claude` | Claude Code in a sandbox ([agents](agents.md)) | its own login (`diffuse login`) |
+| `codex` | Codex in a sandbox | its own login |
+| `command` | Any program: prompt on stdin, JSON report on stdout | `command` |
 
 ```toml
-default_profile = "local"
+default_profile = "claude"
+
+[profile.claude]
+kind = "claude"                   # or "codex"
+model = "sonnet"                  # optional; the agent's default otherwise
+pass_env = ["ANTHROPIC_API_KEY"]  # optional: variables forwarded to the agent
+sandbox = "bwrap"                 # bwrap (default when installed) or none
+
+[profile.sonnet]
+kind = "anthropic"                # or "openai"
+model = "your-model-id"
 
 [profile.local]
-kind = "api"                 # api, anthropic, openai, claude, codex or command
+kind = "api"
 endpoint = "http://127.0.0.1:8000/v1/chat/completions"
 model = "my-model"
 api_key_env = "DIFFUSE_API_KEY"   # the variable's name, never the key
-timeout = "5m"               # optional budgets; see review.md
+timeout = "5m"                    # optional budgets, see below
 max_requests = 12
-```
-
-Hosted-provider profiles need only a model; the provider's endpoint and key variable
-are built in (see [review](review.md#supported-api-protocols)):
-
-```toml
-[profile.sonnet]
-kind = "anthropic"           # or "openai"
-model = "your-model-id"      # key from ANTHROPIC_API_KEY (OPENAI_API_KEY for openai)
-```
-
-Agent profiles run an external agent instead of calling an endpoint
-([agents](agents.md)):
-
-```toml
-[profile.claude]
-kind = "claude"              # or "codex"
-model = "sonnet"             # optional; the agent's own default otherwise
-pass_env = ["ANTHROPIC_API_KEY"]   # optional: variables forwarded to the agent
-sandbox = "bwrap"            # bwrap (default when installed) or none
 
 [profile.mine]
 kind = "command"
-command = ["my-agent", "--review"]   # prompt on stdin, JSON report on stdout
+command = ["my-agent", "--review"]
 ```
 
-`executable` overrides the vendor binary name. `command` is a JSON array; `pass_env`
-is a list (comma-separated on the command line).
+`executable` overrides a vendor binary name. `command` is a JSON array; `pass_env` is a
+list. Provider keys are only ever **named** in a profile; they live in the environment or
+your secret manager and go into the request header alone, never into the prompt, a
+subprocess environment, the result or saved history.
 
-A review uses the profile named by `--profile`, else `DIFFUSE_PROFILE`, else
-`default_profile`. There are no per-run overrides: the endpoint, model, key variable
-and budgets come from the profile alone, so a review is reproducible from it. With no
-profile, `review` fails and points at `diffuse init`. Profile names are 1-32 lowercase
-letters, digits, `-` or `_`.
+## API protocols
 
-## CLI
+The three API kinds share one bounded loop, the same two captured-source tools and the
+same report validation. Endpoints must be HTTPS (or literal loopback HTTP); URL
+credentials, queries and fragments are rejected; there are no redirects, proxies,
+retries or fallbacks. A missing key for `anthropic` or `openai` fails before any source
+is captured.
 
-Commands, flags and exit codes are in the [CLI reference](cli.md). Flags use the
-standard Go parser, not a persisted settings layer. Bases must resolve locally to commits;
-unborn HEAD, absent revisions and unsupported repositories fail rather than fetch or infer
-a base. Without `--working`, a unique merge-base is used and, when no base is supplied, a
-single local remote HEAD must identify the default; `--working` takes an exact base
-(default HEAD). Discovery ambiguity, unrelated histories and multiple merge bases are
-errors, not guessed fallbacks. See [capture](capture.md) for input semantics, limits and source disclosure.
+- **Chat Completions** needs function tools, JSON-object output, `max_completion_tokens`
+  and `store:false` together; a model-specific restriction is an error, not a reason to
+  silently change parameters.
+- **Anthropic Messages** sends `x-api-key` and `anthropic-version: 2023-06-01` with
+  client tools; assistant content is replayed verbatim.
+- **OpenAI Responses** runs with `store:false` and replays reasoning items with their
+  encrypted content between tool turns.
+
+The final message may be wrapped in a Markdown fence or short prose; the JSON inside is
+still decoded strictly and validated. Not supported: streaming, Gemini's native API,
+Azure OpenAI's `api-key` header, Bedrock and Vertex request signing. The Anthropic and
+OpenAI protocols were implemented from the providers' documentation and tested against
+fakes; no live request has been made.
+
+| Profile field | Default | Allowed |
+| --- | --- | --- |
+| `timeout` | `5m` (agents `10m`) | `1s`–`1h`, whole seconds |
+| `max_requests` | `12` | `1`–`64` |
+| `max_tool_calls` | `64` | `1`–`512` |
+| `max_completion_tokens` | `4096` | `1`–`16384`, per request |
 
 ## Environment and secrets
 
-The CLI never loads `.env`. Only `review` reads the profile's provider-key environment
-variable (`DIFFUSE_API_KEY` by default, selected with the profile's `api_key_env`). Missing keys
-are allowed for local/unauthenticated endpoints; there is no ambient login or
-provider fallback. Keys go only into the endpoint's Authorization header, never
-the model prompt, subprocess environment or result. `PATH` locates the Git
-executable. `TMPDIR` can affect the private temporary capture directory through
-the OS runtime. Restrict access to your temporary storage: captured source bytes
-are temporarily written there for diffing and are removed on normal unwinding;
-forced termination or host failure can leave files behind.
+The CLI never loads `.env`. `DIFFUSE_HOME` and `DIFFUSE_PROFILE` are the only variables
+Diffuse itself reads, apart from the key variables a profile names and, for `--publish`,
+the GitHub variables in [github](github.md). `PATH` locates Git; `TMPDIR` affects where
+captured source is briefly written for diffing (removed on normal exit; a crash can leave
+files behind, so restrict access to your temporary storage). Git runs with an allowlisted
+environment, an isolated temporary `HOME`, no global or system configuration and no
+ambient `GIT_*` overrides. Do not put keys in arguments, images, test fixtures or
+manifests.
 
-Git children receive an allowlisted environment, isolated temporary HOME,
-disabled global/system configuration and explicit safety overrides. Ambient
-Git directory/index overrides and provider/SCM/database credentials are not
-inherited. Repository configuration is not globally ignored: specific executable
-extensions are disabled, and captured-byte diffing is isolated from repository
-discovery. Do not claim this is a general sandbox.
-
-Do not put keys in arguments, build args, images, test fixtures or manifests.
-Subscription authentication and persistent credential storage remain unimplemented.
-
-Review history is written under `~/.diffuse/reviews` (mode `0600`, directory
-`0700`); see [review](review.md#saved-reviews).
-
-No production settings, service login or multi-user authorization exists.
+Review history lives under `~/.diffuse/reviews` ([usage](usage.md#saved-reviews)); agent
+logins live under `~/.diffuse/agents/<profile>`, separate from your own.

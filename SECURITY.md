@@ -32,16 +32,24 @@ Do not infer a response-time SLA from these reporting instructions.
 - API investigations expose no shell, host-file or network tool. HTTP endpoints
   are explicitly selected; redirects/proxies/retries/fallbacks are disabled.
   Provider keys are header-only; requests, responses, tools and time are bounded.
+- Agent profiles run on a read-only copy of the admitted files with a scrubbed
+  environment and a private `HOME`, bounded output and time, and the whole process
+  group killed on timeout or cancellation. On Linux they run inside bubblewrap with the
+  filesystem read-only and the home directory, `/root`, `/run` and `/tmp` replaced; the
+  agent's own answer is accepted only after the same validation as an API answer.
+  Outbound network is unrestricted, and macOS and Windows have no sandbox.
+- Posted GitHub text has mentions, images and HTML comments neutralized, and
+  publication refuses a review of any commit other than the pull request head.
 - The image is non-root. Its runtime test uses read-only root, no network,
   dropped capabilities, no-new-privileges and disposable writable tmpfs.
 
 These statements concern capture/packaging, not a proven agent sandbox. See
-[capture limits](docs/capture.md) and [validation contracts](docs/contracts.md).
+[how it works](docs/how-it-works.md) for the capture limits and validation contract.
 
 ## Current limitations and data handling
 
 Captured source is confidential input. Tracked secrets are **not** automatically
-removed. The CLI manifest quotes changed lines; source copied for diffing can
+removed. `review --dry-run` and saved reviews quote changed lines; source copied for diffing can
 remain in temporary storage after a forced kill or host failure. Private temp
 permissions and normal cleanup do not provide encrypted storage or guaranteed
 erasure. Review output before sharing it, and secure the host/temp volume.
@@ -56,7 +64,7 @@ authorization exists. No source is intentionally uploaded by `review --dry-run`.
 `review` command (and the `./x evals` tool) intentionally send admitted source to the selected
 model endpoint or agent, and `review --publish` posts findings to a GitHub pull
 request with the job's own token. Its heuristics can miss secrets, and provider retention policy
-is not enforced by local validation. See [review](docs/review.md).
+is not enforced by local validation. See [how it works](docs/how-it-works.md).
 Saved reviews under `~/.diffuse/reviews` store source-bearing anchors and findings,
 not full trees or keys. Protect that directory and its backups.
 
@@ -68,7 +76,7 @@ untrusted. Do not execute repository-supplied code simply to inspect it.
 - Use shared preparation's visible exclusions and scoped operator overrides
   before provider calls. Its heuristics are not complete secret detection;
   source destinations must remain operator-controlled. See
-  [preparation](docs/preparation.md) for the implemented rules and limitations.
+  [how it works](docs/how-it-works.md#what-is-withheld) for the implemented rules and limitations.
 - Isolate external agent processes with verified OS/platform boundaries, explicit tools,
   budgets, cancellation, cleanup and safe configuration discovery. Tool
   allowlists and container YAML alone are not proof of containment.

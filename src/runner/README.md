@@ -20,4 +20,4 @@ work and elapsed time are bounded. Failures discard unvalidated findings.
 
 Tests use fake HTTP transports, never provider accounts or network sockets.
 This is not a measured default model, verified vendor subscription adapter or
-proof of prompt-injection prevention. See [review](../../docs/review.md).
+proof of prompt-injection prevention. See [how it works](../../docs/how-it-works.md).

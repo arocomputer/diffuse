@@ -1,18 +1,18 @@
 # Working on Diffuse v2
 
 Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
-Implemented today: capture, disclosure-filtered private preparation, bounded
-Chat Completions investigation, report validation, user profiles, local review
-history. Agent CLI adapters (Claude Code, Codex, command) run sandboxed. Model quality
-is not evaluated; no HTTP service, GitHub integration or SDK exists yet.
+Implemented: capture and disclosure filtering, three model-API protocols, sandboxed
+agent adapters (Claude Code, Codex, any command), report validation, user profiles,
+local review history and CI publishing. Model quality is not evaluated; there is no
+server, UI or MCP yet.
 Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 
 ## Start here
 
 - [README.md](README.md): current capabilities and quick start.
-- [docs/README.md](docs/README.md): documentation map and implementation status.
-- [docs/architecture.md](docs/architecture.md): boundaries and design decisions.
-- [docs/plan.md](docs/plan.md): proposed delivery order, not shipped promises.
+- [docs/usage.md](docs/usage.md), [docs/configuration.md](docs/configuration.md),
+  [docs/how-it-works.md](docs/how-it-works.md): the product, as built.
+- [docs/development.md](docs/development.md): commands, tests, CI, releasing.
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep `core`
 independent of I/O and provider types. Capture/Git/filesystem work belongs in
@@ -65,7 +65,7 @@ for the current capture/race tests. `./x help` lists commands.
 unrelated code. Run check/build/smoke after code changes, docs after documentation
 changes, and container for packaging, dependencies, process or filesystem work.
 Report missing infrastructure; never claim an unexecuted or skipped check passed.
-See [testing](docs/testing.md) for the difference between unit, container and
+See [development](docs/development.md) for the difference between unit, container and
 model-quality validation.
 
 ## Security and test boundaries
@@ -93,4 +93,4 @@ checks pending, or a merge queue without `merge_group` support.
 
 Do not
 publish a release until artifact identity and the policy in
-[releasing](docs/releasing.md) are agreed.
+[releasing](docs/development.md#releasing) are agreed.

@@ -1,8 +1,7 @@
 # Contributing to Diffuse v2
 
-V2 is under active development. The intended product and delivery sequence are in
-[the plan](docs/plan.md). The [documentation index](docs/README.md) distinguishes
-implemented and proposed work.
+V2 is under active development. See the [README](README.md) for what exists and what
+does not, and [development](docs/development.md) for the build, test and release process.
 
 **License.** Diffuse is licensed under the [Apache License 2.0](LICENSE). By submitting
 a contribution you agree it is licensed under those terms (Apache-2.0 section 5), and
@@ -39,7 +38,7 @@ See [development](docs/development.md) for commands and audit-tool setup.
   architecture, dependency and command-surface changes before implementing them.
 - Put CLI wiring in `src/cli`, deterministic contracts in `src/core`, and local
   capture/I/O in `src/workspace`. Planned packages are not an invitation to build
-  an unused general framework. See [architecture](docs/architecture.md).
+  an unused general framework. See [how it works](docs/how-it-works.md).
 - Prefer simple lowercase filenames such as `capture.go`, `report.go`, `git.go`
   and matching `_test.go` files. Descriptive camelCase/PascalCase identifiers
   remain idiomatic Go; clarity matters more than forcing every name to one word.
@@ -65,7 +64,7 @@ See [development](docs/development.md) for commands and audit-tool setup.
 
 `./x fmt` writes Go formatting; `./x fmt --check` is read-only. `./x check` does
 not rewrite source. All new documentation file links and toolchain pins are
-checked by `./x docs`, which is included in check. See [testing](docs/testing.md)
+checked by `./x docs`, which is included in check. See [development](docs/development.md)
 for what the checks do and do not prove.
 
 Open a focused PR targeting **`v2`**. Use a conventional
