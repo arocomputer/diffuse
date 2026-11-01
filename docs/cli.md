@@ -22,6 +22,8 @@ may appear before or after its flags.
 | `review list [--limit N]` | Newest saved reviews for this repository |
 | `review prune [--keep N]` | Delete all but the newest N saved reviews |
 | `review --rerun` | Ignore a saved result for identical input |
+| `review --verify` | Re-check each finding with a second independent run ([evals](evals.md#agreement-check)) |
+| `eval [DIR] [--profile NAME] [--repeat N] [--verify] [--format text\|json]` | Score a profile against labelled cases; sends case source to the provider ([evals](evals.md)) |
 | `debug capture [--base REV] [--committed \| --include-untracked]` | Print a local change manifest; calls no provider |
 
 `review --help` and `review show --help` print the flags, budgets and
@@ -67,6 +69,11 @@ history. `show` of a review with no result yet returns the matching `status` cod
 `0` success, `1` `settings get` of an unset key, `2` invalid arguments or an
 unusable value, `3` unreadable or invalid configuration. `login` returns `1` when the
 vendor sign-in fails.
+
+### `eval`
+
+`0` all attempts ran (misses and incomplete runs are in the output, not the exit code),
+`2` invalid arguments or profile, `3` unreadable cases, `130` interrupted.
 
 ### `debug capture`
 

@@ -20,7 +20,12 @@ import (
 // fixture returns a Git repository with one committed file and a dirty edit.
 func fixture(t *testing.T) string {
 	t.Helper()
-	directory := t.TempDir()
+	return fixtureIn(t, t.TempDir())
+}
+
+// fixtureIn builds the fixture repository inside an existing empty directory.
+func fixtureIn(t *testing.T, directory string) string {
+	t.Helper()
 	run := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", args...)
@@ -44,10 +49,16 @@ func fixture(t *testing.T) string {
 
 // provider answers every review with a completed, finding-free report bound to the
 // captured request, counting how many model requests it served.
-func provider(t *testing.T, calls *atomic.Int32) *httptest.Server {
+func provider(t *testing.T, calls *atomic.Int32, findings ...core.Finding) *httptest.Server {
+	t.Helper()
+	return providerSequence(t, calls, func(int32) []core.Finding { return findings })
+}
+
+// providerSequence lets the test choose the findings returned by the nth request.
+func providerSequence(t *testing.T, calls *atomic.Int32, findings func(call int32) []core.Finding) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
+		call := calls.Add(1)
 		data, _ := io.ReadAll(r.Body)
 		var payload struct {
 			Messages []struct {
@@ -62,7 +73,7 @@ func provider(t *testing.T, calls *atomic.Int32) *httptest.Server {
 			w.WriteHeader(500)
 			return
 		}
-		report, _ := json.Marshal(core.ReviewReport{Identity: input.Request.Identity, Outcome: core.Completed, ReviewedFiles: input.Request.ChangedFiles})
+		report, _ := json.Marshal(core.ReviewReport{Identity: input.Request.Identity, Outcome: core.Completed, ReviewedFiles: input.Request.ChangedFiles, Findings: append([]core.Finding{}, findings(call)...)})
 		body, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": string(report)}}}})
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(body)
@@ -161,5 +172,84 @@ func TestInitRejectsIncompleteAgentProfiles(t *testing.T) {
 	}
 	if code, _, _ := invoke(t, "login", "missing"); code != 2 {
 		t.Errorf("login of an unknown profile: %d", code)
+	}
+}
+
+func TestEvalScoresAProfileAgainstLabelledCases(t *testing.T) {
+	isolatedHome(t)
+	var calls atomic.Int32
+	server := provider(t, &calls, core.Finding{Path: "code.go", Line: 1, Title: "Defect", Body: "Why", Evidence: "after"})
+	root := t.TempDir()
+	for name, body := range map[string]string{
+		"bug":   `{"working":true,"base":"HEAD","expected":[{"path":"code.go","line":1}]}`,
+		"clean": `{"working":true,"base":"HEAD","expected":[]}`,
+	} {
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "case.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		repo := filepath.Join(dir, "repo")
+		if err := os.MkdirAll(repo, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		fixtureIn(t, repo)
+	}
+	if code, _, diagnostic := invoke(t, "init", "--endpoint", server.URL+"/v1/chat/completions", "--model", "fake"); code != 0 {
+		t.Fatalf("init: %d %s", code, diagnostic)
+	}
+	code, out, diagnostic := invoke(t, "eval", root, "--repeat", "2", "--format", "json")
+	var result struct {
+		Runs    []struct{ Case string } `json:"runs"`
+		Summary struct {
+			Runs, Matched, Unmatched, Missed int
+			CleanRunsWithNoise               int `json:"clean_case_runs_with_findings"`
+			Precision, Recall                float64
+		} `json:"summary"`
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &result) != nil {
+		t.Fatalf("eval: %d %s %s", code, out, diagnostic)
+	}
+	s := result.Summary
+	if len(result.Runs) != 4 || calls.Load() != 4 || s.Matched != 2 || s.Unmatched != 2 || s.Missed != 0 || s.CleanRunsWithNoise != 2 || s.Precision != 0.5 || s.Recall != 1 {
+		t.Fatalf("summary = %+v, runs %d, calls %d", s, len(result.Runs), calls.Load())
+	}
+	if code, out, _ = invoke(t, "eval", root); code != 0 || !strings.Contains(out, "Precision 50%, recall 100%") {
+		t.Fatalf("text eval: %d %s", code, out)
+	}
+	if code, _, _ = invoke(t, "eval", filepath.Join(root, "nope")); code != 3 {
+		t.Fatalf("missing root exit = %d, want 3", code)
+	}
+	if code, _, _ = invoke(t, "eval", root, "--repeat", "0"); code != 2 {
+		t.Fatalf("bad repeat exit = %d, want 2", code)
+	}
+}
+
+func TestVerifyFlagDropsAFindingTheSecondRunDoesNotReproduce(t *testing.T) {
+	isolatedHome(t)
+	var calls atomic.Int32
+	defect := core.Finding{Path: "code.go", Line: 1, Title: "Defect", Body: "Why", Evidence: "after"}
+	server := providerSequence(t, &calls, func(call int32) []core.Finding {
+		if call == 1 {
+			return []core.Finding{defect}
+		}
+		return nil
+	})
+	t.Chdir(fixture(t))
+	if code, _, diagnostic := invoke(t, "init", "--endpoint", server.URL+"/v1/chat/completions", "--model", "fake"); code != 0 {
+		t.Fatalf("init: %d %s", code, diagnostic)
+	}
+	code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--verify", "--format", "json")
+	var result struct {
+		Report       core.ReviewReport               `json:"report"`
+		Verification struct{ Checked, Rejected int } `json:"verification"`
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &result) != nil || len(result.Report.Findings) != 0 || result.Verification.Checked != 1 || result.Verification.Rejected != 1 || calls.Load() != 2 {
+		t.Fatalf("code %d, calls %d, %s %s", code, calls.Load(), out, diagnostic)
+	}
+	if code, _, diagnostic = invoke(t, "review", "--working", "--base", "HEAD", "--format", "json"); calls.Load() != 3 {
+		t.Fatalf("an unverified review must not reuse a verified record: calls %d, code %d, %s", calls.Load(), code, diagnostic)
 	}
 }

@@ -70,6 +70,9 @@ executes repository code; read/search tools see captured copies only. See
 review quality require explicit operator validation; no live model run has been
 performed as part of the offline checks.
 
+`diffuse review --verify` drops findings a second independent run cannot reproduce, and
+`diffuse eval` scores a profile against labelled cases ([evals](docs/evals.md)).
+
 Reviews are saved under `~/.diffuse/reviews`. `diffuse review show` reopens the newest
 one for `HEAD`, `review status` reports its state for scripts, and reviewing identical
 input again reuses the saved result unless you pass `--rerun`. See
@@ -80,6 +83,7 @@ input again reuses the saved result unless you pass `--rerun`. See
 ```text
 src/
   cli/           command-line application
+  eval/          scoring of findings against labelled cases
   config/        execution profiles in ~/.diffuse/config.toml
   agent/         external agent adapters (Claude Code, Codex, any command)
   home/          the private ~/.diffuse directory and atomic writes

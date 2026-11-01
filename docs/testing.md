@@ -21,6 +21,7 @@ vet, and `go test -race -count=1 ./...`. Keep tests beside the package they cove
 - `src/cli`: profile validation, terminal escaping, review exit codes, and an
   end-to-end review against a loopback provider stub that checks saved history,
   reuse, `--rerun`, `show`, `status`, `list` and `prune`.
+- `src/engine` verification and `src/eval` scoring use scripted investigators, no provider.
 - `src/config`, `src/records`: precedence and strict parsing; record lifecycle,
   prefix lookup, interrupted-run detection and pruning.
 - `scripts`: broken documentation links and toolchain drift.

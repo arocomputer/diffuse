@@ -34,25 +34,33 @@ func durationText(d time.Duration) string {
 // newInvestigator resolves the selected profile (flags over environment over file)
 // and builds its API client or agent adapter. Nothing is captured or disclosed
 // before this succeeds.
-func newInvestigator(overrides config.Overrides) (engine.Investigator, error) {
+func newInvestigator(overrides config.Overrides) (engine.Investigator, config.Profile, error) {
 	name, profile, err := resolveProfile(overrides)
 	if err != nil {
-		return nil, err
+		return nil, profile, err
 	}
 	var timeout time.Duration
 	if profile.Timeout != "" {
 		if timeout, err = time.ParseDuration(profile.Timeout); err != nil {
-			return nil, fmt.Errorf("timeout %q is not a duration like 5m", profile.Timeout)
+			return nil, profile, fmt.Errorf("timeout %q is not a duration like 5m", profile.Timeout)
 		}
 	}
 	if profile.Kind == "api" {
-		return runner.New(runner.Config{Endpoint: profile.Endpoint, Model: profile.Model, APIKey: os.Getenv(profile.APIKeyEnv), MaxRequests: profile.MaxRequests, MaxToolCalls: profile.MaxToolCalls, MaxCompletionTokens: profile.MaxCompletionTokens, Timeout: timeout})
+		client, err := runner.New(runner.Config{Endpoint: profile.Endpoint, Model: profile.Model, APIKey: os.Getenv(profile.APIKeyEnv), MaxRequests: profile.MaxRequests, MaxToolCalls: profile.MaxToolCalls, MaxCompletionTokens: profile.MaxCompletionTokens, Timeout: timeout})
+		if err != nil {
+			return nil, profile, err
+		}
+		return client, profile, nil
 	}
 	settings, err := agentConfig(name, profile, timeout)
 	if err != nil {
-		return nil, err
+		return nil, profile, err
 	}
-	return agent.New(settings)
+	client, err := agent.New(settings)
+	if err != nil {
+		return nil, profile, err
+	}
+	return client, profile, nil
 }
 
 func resolveProfile(overrides config.Overrides) (string, config.Profile, error) {

@@ -32,6 +32,7 @@ type Profile struct {
 	Command             []string `toml:"command,omitempty"`
 	PassEnv             []string `toml:"pass_env,omitempty"`
 	Sandbox             string   `toml:"sandbox,omitempty"`
+	Verify              bool     `toml:"verify,omitempty"`
 	Timeout             string   `toml:"timeout,omitempty"`
 	MaxRequests         int      `toml:"max_requests,omitempty"`
 	MaxToolCalls        int      `toml:"max_tool_calls,omitempty"`
@@ -129,6 +130,7 @@ func (f File) validate() error {
 type Overrides struct {
 	Profile, Endpoint, Model, APIKeyEnv, Timeout   string
 	MaxRequests, MaxToolCalls, MaxCompletionTokens int
+	Verify                                         bool
 }
 
 // Resolve picks the profile and applies overrides. Precedence, highest first: flag,
@@ -148,6 +150,7 @@ func (f File) Resolve(getenv func(string) string, o Overrides) (string, Profile,
 	profile.Model = first(o.Model, getenv("DIFFUSE_MODEL"), profile.Model)
 	profile.APIKeyEnv = first(o.APIKeyEnv, profile.APIKeyEnv, DefaultAPIKeyEnv)
 	profile.Timeout = first(o.Timeout, profile.Timeout)
+	profile.Verify = profile.Verify || o.Verify
 	if o.MaxRequests != 0 {
 		profile.MaxRequests = o.MaxRequests
 	}
@@ -319,6 +322,25 @@ func list(name string, jsonOnly bool, pointer func(*Profile) *[]string) field {
 	}}
 }
 
+func boolean(name string, pointer func(*Profile) *bool) field {
+	return field{name, func(p Profile) string {
+		if *pointer(&p) {
+			return "true"
+		}
+		return ""
+	}, func(p *Profile, v string) error {
+		switch v {
+		case "true":
+			*pointer(p) = true
+		case "false", "":
+			*pointer(p) = false
+		default:
+			return fmt.Errorf("%s must be true or false", name)
+		}
+		return nil
+	}}
+}
+
 func number(name string, pointer func(*Profile) *int) field {
 	return field{name, func(p Profile) string {
 		if n := *pointer(&p); n != 0 {
@@ -348,6 +370,7 @@ var profileFields = []field{
 	list("command", true, func(p *Profile) *[]string { return &p.Command }),
 	list("pass_env", false, func(p *Profile) *[]string { return &p.PassEnv }),
 	text("sandbox", func(p *Profile) *string { return &p.Sandbox }),
+	boolean("verify", func(p *Profile) *bool { return &p.Verify }),
 	text("timeout", func(p *Profile) *string { return &p.Timeout }),
 	number("max_requests", func(p *Profile) *int { return &p.MaxRequests }),
 	number("max_tool_calls", func(p *Profile) *int { return &p.MaxToolCalls }),

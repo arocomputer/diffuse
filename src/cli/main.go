@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-const usage = `Usage: diffuse [version|help|init|login|settings|review|debug]
+const usage = `Usage: diffuse [version|help|init|login|settings|review|eval|debug]
 
   init [--name NAME] [--kind api|claude|codex|command] [--endpoint URL] [--model ID]
     Write an execution profile to ~/.diffuse/config.toml (DIFFUSE_HOME overrides).
@@ -23,6 +23,9 @@ const usage = `Usage: diffuse [version|help|init|login|settings|review|debug]
   review show [ID] | status [ID | --commit SHA] | list | prune [--keep N]
     Reopen, check, list and prune saved reviews for this repository; no model call.
 
+  eval [DIR] [--profile NAME] [--repeat N] [--verify] [--format text|json]
+    Score a profile against labelled cases (default ~/.diffuse/evals). Sends case source to the provider.
+
   debug capture [--base REV] [--committed | --include-untracked]
     Print a captured local change manifest as JSON; calls no provider.
 
@@ -34,6 +37,9 @@ No server or external-agent process adapter is implemented.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "init" {
 		return initCommand(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "eval" {
+		return evalCommand(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "login" {
 		return loginCommand(args[1:], stdout, stderr)

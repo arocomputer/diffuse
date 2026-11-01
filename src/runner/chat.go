@@ -301,3 +301,16 @@ type chatResponse struct {
 		CompletionTokens *int64 `json:"completion_tokens"`
 	} `json:"usage"`
 }
+
+// AddStats sums two executions' work counters, for a review plus its verification.
+// Token totals stay known only if both are known.
+func AddStats(a, b Stats) Stats {
+	a.Requests += b.Requests
+	a.ToolCalls += b.ToolCalls
+	a.ReceivedBytes += b.ReceivedBytes
+	a.PromptTokens += b.PromptTokens
+	a.CompletionTokens += b.CompletionTokens
+	a.UsageKnown = a.UsageKnown && b.UsageKnown
+	a.ElapsedMillis += b.ElapsedMillis
+	return a
+}

@@ -50,6 +50,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	requests := flags.Int("max-requests", 0, "maximum provider requests (1 to 64; default 12)")
 	tools := flags.Int("max-tool-calls", 0, "maximum read/search calls (1 to 512; default 64)")
 	tokens := flags.Int("max-completion-tokens", 0, "per-request completion token ceiling (1 to 16384; default 4096)")
+	verify := flags.Bool("verify", false, "re-check each finding with a second independent run and drop those it cannot reproduce (also: verify = true in the profile)")
 	rerun := flags.Bool("rerun", false, "run the review again even if this input was already reviewed with this profile")
 	var allow, deny pathFlags
 	flags.Var(&allow, "allow-path", "explicitly admit an exact captured sensitive/configuration path; repeatable")
@@ -64,7 +65,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse review: invalid arguments; use 'diffuse review --help'")
 		return 2
 	}
-	client, err := newInvestigator(config.Overrides{Profile: *profileName, Endpoint: *endpoint, Model: *model, APIKeyEnv: *keyEnv, Timeout: durationText(*timeout), MaxRequests: *requests, MaxToolCalls: *tools, MaxCompletionTokens: *tokens})
+	client, profile, err := newInvestigator(config.Overrides{Verify: *verify, Profile: *profileName, Endpoint: *endpoint, Model: *model, APIKeyEnv: *keyEnv, Timeout: durationText(*timeout), MaxRequests: *requests, MaxToolCalls: *tools, MaxCompletionTokens: *tokens})
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review:", err)
 		return 2
@@ -92,7 +93,11 @@ func review(args []string, stdout, stderr io.Writer) int {
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", terminalText(excluded.Path), terminalText(excluded.Reason))
 	}
-	id := records.ID(prepared.Request().Identity, used.Digest)
+	digest := used.Digest
+	if profile.Verify {
+		digest += "+verify"
+	}
+	id := records.ID(prepared.Request().Identity, digest)
 	history := openHistory(ctx, stderr)
 	var result engine.ReviewResult
 	if saved, err := history.Get(id); err == nil && saved.State == records.Completed && saved.Result != nil && !*rerun {
@@ -103,6 +108,9 @@ func review(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "Review ID:", id)
 		}
 		result = prepared.Review(ctx, client)
+		if profile.Verify {
+			result = prepared.Verify(ctx, client, result)
+		}
 		history.finish(id, result)
 	}
 	var outputErr error
@@ -152,6 +160,9 @@ func renderReview(output io.Writer, result engine.ReviewResult, format string) e
 	}
 	for _, finding := range result.Report.Findings {
 		fmt.Fprintf(&text, "\n%s:%d: %s\n%s\n  + %s\n", terminalText(finding.Path), finding.Line, terminalText(finding.Title), terminalText(finding.Body), terminalText(finding.Evidence))
+	}
+	if v := result.Verification; v != nil {
+		fmt.Fprintf(&text, "\nVerification: %d checked, %d confirmed, %d dropped, %d unverified\n", v.Checked, v.Confirmed, v.Rejected, v.Unverified)
 	}
 	fmt.Fprintf(&text, "\nProvider requests: %d; tool calls: %d\n", result.Stats.Requests, result.Stats.ToolCalls)
 	if result.Stats.UsageKnown {
