@@ -5,6 +5,9 @@ diffuse setup      choose how Diffuse reviews (Claude Code, Codex or a model API
 diffuse review     review your changes
 diffuse doctor     check the reviewer works, without calling a model
 diffuse update     bring Diffuse's own copies of Claude Code and Codex to the pinned versions
+diffuse uninstall  remove what Diffuse installed; --dry-run shows it first
+diffuse paths      show where Diffuse keeps things, and how big they are
+diffuse completions bash|zsh|fish   print a shell completion script
 diffuse init       write a named profile directly (scripting; setup is the guided way)
 diffuse settings   list | get | set | unset | path
 diffuse version
@@ -20,6 +23,22 @@ asks nothing.
 Everything about how a review runs (provider, model, key variable, time and request
 budgets, sandbox) lives in the profile ([configuration](configuration.md)); `review`'s
 flags only say what to review.
+
+## Housekeeping
+
+Everything Diffuse stores lives in one directory, `~/.diffuse` (or `DIFFUSE_HOME`):
+`config.toml`, `agents/` (its own Claude Code and Codex, about 300 MB each) and
+`reviews/`. `diffuse paths` prints each location with its size.
+
+`diffuse uninstall` removes the managed agents, the large part, and keeps your config and
+saved reviews. `--all` removes those too, and the empty directory. `--dry-run` lists what
+would go and removes nothing; without `--yes` it asks first, and from a script it refuses
+unless you pass `--yes`. It refuses a `DIFFUSE_HOME` that is `/` or your own home
+directory. It never touches an agent you installed yourself, and it cannot remove the
+`diffuse` program, which you delete the way you installed it.
+
+`diffuse completions zsh` (or `bash`, `fish`) prints a completion script: for example
+`source <(diffuse completions bash)`, or `diffuse completions fish > ~/.config/fish/completions/diffuse.fish`.
 
 ## review
 
