@@ -37,7 +37,7 @@ jobs:
         run: |
           GOTOOLCHAIN=local go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           actionlint -shellcheck=shellcheck
-          shellcheck x scripts/smoke.sh scripts/integration.sh
+          shellcheck x scripts/smoke.sh
 
   security:
     runs-on: ubuntu-24.04
@@ -82,34 +82,12 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
-    env:
-      COMPOSE_PROJECT_NAME: diffuse-v2-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.architecture }}
-      POSTGRES_PASSWORD: ci-only-not-a-credential
-      DIFFUSE_POSTGRES_PORT: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build and check the native runtime
         run: ./x container
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Check durable workflows against disposable PostgreSQL
-        run: ./x integration
-      - name: Validate development database configuration
-        run: docker compose config --quiet
-      - name: Check database startup with disposable CI data
-        run: |
-          docker compose up --detach --wait --wait-timeout 120 db
-          docker compose exec --no-TTY db psql -U diffuse -d diffuse_v2 --set ON_ERROR_STOP=1 --command 'SELECT 1'
-      - name: Database failure logs
-        if: failure()
-        run: docker compose logs db
-      - name: Remove only this job's database and volume
-        if: always()
-        run: docker compose down --volumes --remove-orphans
 
   gate:
     name: v2-ci

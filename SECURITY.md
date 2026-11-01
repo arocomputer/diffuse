@@ -32,9 +32,6 @@ Do not infer a response-time SLA from these reporting instructions.
 - API investigations expose no shell, host-file or network tool. HTTP endpoints
   are explicitly selected; redirects/proxies/retries/fallbacks are disabled.
   Provider keys are header-only; requests, responses, tools and time are bounded.
-- Durable jobs use scoped idempotency, generation CAS and per-attempt lease tokens.
-  Superseded/cancelled/expired workers cannot accept new results. Migrations are
-  checksummed and explicit; connection errors omit credential-bearing driver text.
 - The image is non-root. Its runtime test uses read-only root, no network,
   dropped capabilities, no-new-privileges and disposable writable tmpfs.
 
@@ -60,9 +57,8 @@ authorization exists. No source is intentionally uploaded by `debug capture`. Th
 model endpoint or agent, and `review --publish` posts findings to a GitHub pull
 request with the job's own token. Its heuristics can miss secrets, and provider retention policy
 is not enforced by local validation. See [review](docs/review.md).
-Optional history stores source-bearing anchors/findings, not full trees or keys.
-Protect the PostgreSQL role and backups. Scopes are not access-control boundaries;
-leases are not exactly-once provider/publication guarantees. See [storage](docs/storage.md).
+Saved reviews under `~/.diffuse/reviews` store source-bearing anchors and findings,
+not full trees or keys. Protect that directory and its backups.
 
 ## Requirements before agent or network exposure
 

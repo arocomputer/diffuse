@@ -102,20 +102,4 @@ Subscription authentication and persistent credential storage remain unimplement
 Review history is written under `~/.diffuse/reviews` (mode `0600`, directory
 `0700`); see [review](review.md#saved-reviews).
 
-## Optional development PostgreSQL
-
-Only Compose reads these `.env` entries:
-
-| Variable | Default / requirement |
-| --- | --- |
-| `POSTGRES_PASSWORD` | Required, unique operator-supplied password; the example is blank |
-| `DIFFUSE_POSTGRES_PORT` | `5433`, bound only on `127.0.0.1` |
-
-The development project is `diffuse-v2-dev`, database/user are `diffuse_v2` and
-`diffuse`, and the data volume is project-scoped. Native capture/tests neither
-connect to it nor use its password. See [deployment](deployment.md).
-
-Compose is not automatic application configuration. The CLI never connects to
-it; it exists for the future server's job store and its integration tests.
-No production settings, service login or multi-user authorization exists yet.
-Test data must be disposable and separate from operator databases.
+No production settings, service login or multi-user authorization exists.

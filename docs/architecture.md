@@ -16,7 +16,7 @@ does not establish review quality; do not make performance or delivery-time
 claims without measurements.
 
 Use one module with packages under `src/`: `cli`, `agent`, `eval`, `github`, `config`, `home`, `core`, `workspace`,
-`engine`, `worker`, `store` and `runner`. Do not create a `cloud` package, separate SDK, public
+`engine` and `runner`. Do not create a `cloud` package, separate SDK, public
 wire protocol, or fleet of microservices before a concrete use needs them.
 Separate execution processes when credentials require it; directory names
 alone do not establish isolation.
@@ -31,11 +31,9 @@ alone do not establish isolation.
 | `agent` | Runs an agent CLI on a read-only copy; sandbox, scrubbed environment, report parsing | Uses core/runner/workspace; no config or CLI dependency |
 | `config` | Operator execution profiles and settings precedence | Uses `home`; repository files never write it |
 | `home` | The private `~/.diffuse` directory and atomic private writes | Standard library only |
-| `engine` | Shared preparation, investigation lifecycle and report acceptance | Uses workspace/core/runner; no CLI/worker dependency |
+| `engine` | Shared preparation, investigation lifecycle and report acceptance | Uses workspace/core/runner; no CLI dependency |
 | `runner` | Bounded API investigation and captured-source tool dispatch | Uses workspace/core; no control-plane or publication authority |
-| `worker` | Durable execution orchestration, heartbeat and fenced completion | Calls store/engine/runner; no HTTP or GitHub implementation yet |
 | `records` | Local review history as private JSON files | Uses core/engine/home; no database |
-| `store` | PostgreSQL jobs/history, transactions, leases and migrations | Calls core/engine contracts; no SCM or provider credentials |
 | `scripts` | Repository docs/pins and runtime artifact checks | Development tooling, not application imports |
 
 ## Current capture data flow
@@ -51,7 +49,7 @@ CLI flags + cancellation
 
 `core.ValidateReport` is a separate pure operation for agent output; the
 capture command neither invokes it on a model result nor produces a review.
-No durable state, provider calls, background worker or server participates.
+No durable state, provider calls or background process participates.
 See [contracts](contracts.md) and [capture](capture.md) for exact guarantees.
 
 The shared `engine.Prepare` path additionally filters both revisions, strips
@@ -82,12 +80,9 @@ pretending that cross-compilation validates a CGO runtime.
 
 ## Persistence
 
-PostgreSQL 17 with pinned `pgx` is the server's durable job store; the CLI keeps
-local history as files in `records`.
-Scopes use compare-and-swap generations; jobs have idempotency keys and fenced
-execution leases. Migrations are embedded, checksummed and applied explicitly.
-No pgvector, broker, Redis or dual SQLite/Postgres adapter is needed. See
-[storage](storage.md). Local review uses engine/runner and `records`, never the store.
+Local review history is plain JSON files in `records`, under `~/.diffuse/reviews`. There
+is no database: no pgvector, broker, Redis or SQL driver is linked into the binary. A
+server, if one is built, will choose its own store from its own requirements.
 Do not add organization billing/tenancy machinery for an unrelated SaaS design.
 Enterprise access control still needs an explicit design before multi-user
 network exposure.

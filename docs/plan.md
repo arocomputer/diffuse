@@ -78,7 +78,7 @@ provider's terms, not assumptions about where the runner happens to execute.
 | CLI | Real review, human/text/JSON output, captured diff excerpts, diagnostics and script exit contracts | Review, `--verify`, `--instructions`, `--publish`, history, `doctor`, `eval`, text/JSON, captured evidence and exit codes implemented; richer diff layout and color pending |
 | Configuration | Zero-flag `diffuse review` from user-level profiles; effective repository/path guidance with visible precedence | Profiles, `init`, `settings` and zero-flag `review` implemented; repository guidance and `config [PATH]` pending |
 | History | Local review records addressable by ID or commit, `show`/`status`/`list`, and genuinely safe resume | Local records with `show`, `status`, `list`, `prune` and saved-result reuse implemented (see [Where state lives](#where-state-lives)); safe resume pending |
-| GitHub | Independent App connection, signed events, durable work, supersession, reruns, retry-safe review/Checks and finding continuity | CI publishing (`review --publish`) implemented; the PostgreSQL job store (CAS, fenced leases) exists for a server that does not; App auth, webhooks, supersession and finding continuity pending |
+| GitHub | Independent App connection, signed events, durable work, supersession, reruns, retry-safe review/Checks and finding continuity | CI publishing (`review --publish`) implemented; there is no server and no database; App auth, webhooks, supersession and finding continuity pending |
 | Operations | Straightforward install, credentials, access controls, readiness/diagnosis, upgrades, backup/recovery | Development infrastructure, an unrun release workflow, `doctor` and `eval` |
 
 No adapter is the permanent model choice. Adapters and context strategies must fit
@@ -93,7 +93,7 @@ across them. The test for any new field is who needs it and who may change it.
 
 | Place | Holds | Never holds |
 | --- | --- | --- |
-| The repository (`main` tree) | Source, docs, migrations for the server store, and optional **review guidance** under `.diffuse/` (rules and instructions as data). | Endpoints, models, credentials, budgets or anything that selects how a review executes. A reviewed change must not be able to alter its own execution. |
+| The repository (`main` tree) | Source, docs, and optional **review guidance** under `.diffuse/` (rules and instructions as data). | Endpoints, models, credentials, budgets or anything that selects how a review executes. A reviewed change must not be able to alter its own execution. |
 | `~/.diffuse/` (override with `DIFFUSE_HOME`) | The operator's execution profiles and CLI preferences (`config.toml`), and local review records (`reviews/`). Created mode `0700`, files `0600`. | Provider keys (they stay in environment variables or a secret manager), full source trees, model transcripts. |
 | PostgreSQL | Server-side durable work only: webhook deliveries, review and Check publication state, leases, supersession, finding continuity, shared history for a team. | Anything the local CLI needs to run, show or resume a review. The CLI never opens a database connection. |
 
