@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 )
 
 const usage = `Usage: diffuse [version|help|init|login|settings|review|eval|debug]
@@ -32,6 +33,21 @@ const usage = `Usage: diffuse [version|help|init|login|settings|review|eval|debu
 review can disclose admitted source to your endpoint.
 No server or external-agent process adapter is implemented.
 `
+
+// version is stamped at release time with -ldflags "-X main.version=v0.1.0".
+var version string
+
+// versionString reports the stamped release, else the module version a
+// `go install pkg@version` build records, else "dev" for a local build.
+func versionString() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return "dev"
+}
 
 // run handles the CLI without exiting, so callers can test its status.
 func run(args []string, stdout, stderr io.Writer) int {
@@ -70,7 +86,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprint(stdout, usage)
 			return 0
 		case "version", "--version":
-			fmt.Fprintln(stdout, "diffuse v2-dev")
+			fmt.Fprintln(stdout, "diffuse", versionString())
 			return 0
 		}
 	}
