@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/records"
 )
@@ -357,5 +358,30 @@ func TestInstructionsReachTheModelAndKeyTheSavedReview(t *testing.T) {
 	}
 	if code, _, _ := invoke(t, append(base, "--instructions", strings.Repeat("x", 4001))...); code != 2 || calls.Load() != 3 {
 		t.Fatalf("oversized instructions: code %d", code)
+	}
+}
+
+func TestHostedProviderProfilesNeedOnlyAModelAndTheProvidersKey(t *testing.T) {
+	isolatedHome(t)
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	for kind, keyEnv := range map[string]string{"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"} {
+		if code, _, diagnostic := invoke(t, "init", "--kind", kind, "--model", "some-model"); code != 0 {
+			t.Fatalf("%s init: %d %s", kind, code, diagnostic)
+		}
+		if _, _, err := newInvestigator(config.Overrides{Profile: kind}); err == nil || !strings.Contains(err.Error(), keyEnv+" is not set") {
+			t.Fatalf("%s: a missing key must fail before capture: %v", kind, err)
+		}
+		t.Setenv(keyEnv, "sk-test")
+		client, profile, err := newInvestigator(config.Overrides{Profile: kind})
+		if err != nil || profile.Model != "some-model" || client.Profile().Adapter == "" {
+			t.Fatalf("%s: %+v %v", kind, client, err)
+		}
+		if endpoint := client.Profile().Endpoint; !strings.HasPrefix(endpoint, "https://api.") {
+			t.Fatalf("%s: default endpoint = %q", kind, endpoint)
+		}
+	}
+	if code, _, _ := invoke(t, "init", "--kind", "anthropic", "--name", "nomodel"); code != 2 {
+		t.Fatalf("a hosted profile without a model must be rejected, got %d", code)
 	}
 }

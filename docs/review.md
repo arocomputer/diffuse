@@ -92,16 +92,31 @@ Exact duplicate findings are rejected; semantic deduplication remains future wor
 Source-containing output is still confidential. Capture failures can precede
 the availability of an identity/report and are reported on stderr.
 
-## Supported API protocol
+## Supported API protocols
 
-The adapter implements nonstreaming text
-[Chat Completions](https://platform.openai.com/docs/api-reference/chat/create):
-system/user messages, function `tools` and tool-result messages, JSON-object
-output mode, `max_completion_tokens`, `store:false`, and one completion choice.
-The endpoint must support these fields together. Model-specific restrictions
-are errors, not grounds for silently changing parameters. Local-server API
-compatibility varies; test your chosen model/server. There is no Responses,
-Anthropic Messages, streaming, OAuth or vendor CLI adapter yet.
+Three nonstreaming protocols share one bounded loop, the same two captured-source
+tools and the same report validation. A profile `kind` selects the protocol:
+
+| Kind | Protocol | Endpoint | Key |
+| --- | --- | --- | --- |
+| `api` | [Chat Completions](https://platform.openai.com/docs/api-reference/chat/create) | yours (OpenAI-compatible: Ollama, vLLM, OpenRouter, Azure chat, Gemini compatibility) | `api_key_env`, default `DIFFUSE_API_KEY` |
+| `anthropic` | Anthropic Messages (`x-api-key`, `anthropic-version: 2023-06-01`, client tools) | `https://api.anthropic.com/v1/messages` | `ANTHROPIC_API_KEY` |
+| `openai` | OpenAI Responses, stateless (`store:false`, reasoning items replayed with their encrypted content) | `https://api.openai.com/v1/responses` | `OPENAI_API_KEY` |
+
+`anthropic` and `openai` need only a model: `diffuse init --kind anthropic --model ID`.
+An override endpoint is allowed (a gateway, a proxy), under the same HTTPS-or-loopback
+rule. A missing key fails before any source is captured. For `api`, the endpoint must
+support function tools, JSON-object output, `max_completion_tokens` and `store:false`
+together; model-specific restrictions are errors, not grounds for silently changing
+parameters. The final message may be wrapped in a Markdown fence or short prose, but
+the JSON inside is still decoded strictly and validated. Prompt caching and extended
+thinking are not used deliberately.
+
+Not supported: streaming, Google Gemini's native API, Azure OpenAI's `api-key` header,
+and Bedrock or Vertex request signing. Use `kind = "api"` through an OpenAI-compatible
+endpoint, or a `command` profile, for those. The two new protocols are implemented from
+the providers' documentation and tested against recorded-shape fakes; no live request
+has been made.
 
 The initial message includes admitted added-line anchors, file metadata, captured
 identity and exclusions. Tools expose only owned in-memory source:
@@ -154,8 +169,7 @@ measured recommendation for any model.
 
 ## Remaining product work
 
-Live operator-selected protocol/quality validation, Anthropic Messages and
-Responses adapters, an egress allowlist and live agent validation, effective repository policy,
+Live provider and agent validation, an egress allowlist, effective repository policy,
 history listing/safe resume, GitHub App ingestion, daemon scheduling, publication continuity
 and production operations remain on the [full plan](plan.md). This path does not
 reduce that scope or claim the self-hosted service is complete.
