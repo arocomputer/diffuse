@@ -2,3 +2,6 @@ Diffuse
 Copyright 2026 Fischer Hunt
 
 This product includes software developed by Fischer Hunt.
+
+Provider endpoints, key variable names and model identifiers in src/providers are
+derived from the models.dev catalogue (https://models.dev), MIT License.

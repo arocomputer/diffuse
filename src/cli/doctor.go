@@ -73,16 +73,16 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 		}
 		checks = append(checks, agent.Doctor(ctx, settings)...)
 	default:
-		protocol := map[string]string{"api": runner.Chat, "anthropic": runner.Messages, "openai": runner.Responses}[profile.Kind]
+		protocol := map[string]string{"api": runner.Chat, "anthropic": runner.Messages}[profile.Kind]
 		_, err := runner.New(runner.Config{Protocol: protocol, Endpoint: profile.Endpoint, Model: profile.Model})
 		checks = append(checks, agent.Check{Name: "endpoint and model", OK: err == nil, Detail: firstNonEmpty(errorText(err), terminalText(profile.Endpoint)+", model "+terminalText(profile.Model))})
 		key := os.Getenv(profile.APIKeyEnv) != ""
-		required := profile.Kind != "api"
+		required := backend.NeedsKey(profile)
 		detail := profile.APIKeyEnv + " is set"
 		if !key {
 			detail = profile.APIKeyEnv + " is not set"
 			if !required {
-				detail += " (fine for a local server without authentication)"
+				detail += " (fine for a local server)"
 			}
 		}
 		checks = append(checks, agent.Check{Name: "api key", OK: key || !required, Detail: detail})

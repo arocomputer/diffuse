@@ -280,25 +280,33 @@ func TestInstructionsReachTheModel(t *testing.T) {
 	}
 }
 
-func TestHostedProviderProfilesNeedOnlyAModelAndTheProvidersKey(t *testing.T) {
+func TestHostedProfilesNeedTheirKeyAndALocalServerDoesNot(t *testing.T) {
 	isolatedHome(t)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
-	for kind, keyEnv := range map[string]string{"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"} {
-		if code, _, diagnostic := invoke(t, "init", "--kind", kind, "--model", "some-model"); code != 0 {
-			t.Fatalf("%s init: %d %s", kind, code, diagnostic)
-		}
-		if _, _, err := backend.Open(kind); err == nil || !strings.Contains(err.Error(), keyEnv+" is not set") {
-			t.Fatalf("%s: a missing key must fail before capture: %v", kind, err)
-		}
-		t.Setenv(keyEnv, "sk-test")
-		client, profile, err := backend.Open(kind)
-		if err != nil || profile.Model != "some-model" || client.Profile().Adapter == "" {
-			t.Fatalf("%s: %+v %v", kind, client, err)
-		}
-		if endpoint := client.Profile().Endpoint; !strings.HasPrefix(endpoint, "https://api.") {
-			t.Fatalf("%s: default endpoint = %q", kind, endpoint)
-		}
+	if code, _, diagnostic := invoke(t, "init", "--kind", "anthropic", "--model", "some-model"); code != 0 {
+		t.Fatalf("anthropic init: %d %s", code, diagnostic)
+	}
+	if _, _, err := backend.Open(""); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY is not set") {
+		t.Fatalf("a missing key must fail before capture: %v", err)
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
+	if client, profile, err := backend.Open(""); err != nil || profile.Model != "some-model" || client.Profile().Endpoint != "https://api.anthropic.com/v1/messages" {
+		t.Fatalf("anthropic: %+v %v", client, err)
+	}
+	// A hosted OpenAI-style provider chosen through setup needs its key too...
+	if code, _, _ := invoke(t, "setup", "--reviewer", "openai"); code != 0 {
+		t.Fatal("setup --reviewer openai failed")
+	}
+	if _, _, err := backend.Open(""); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY is not set") {
+		t.Fatalf("a hosted provider without a key must fail early: %v", err)
+	}
+	// ...but a local server on a loopback address does not.
+	if code, _, _ := invoke(t, "setup", "--reviewer", "ollama", "--model", "qwen"); code != 0 {
+		t.Fatal("setup --reviewer ollama failed")
+	}
+	if client, _, err := backend.Open(""); err != nil || client.Profile().Endpoint != "http://127.0.0.1:11434/v1/chat/completions" {
+		t.Fatalf("ollama: %+v %v", client, err)
 	}
 	if code, _, _ := invoke(t, "init", "--kind", "anthropic", "--name", "nomodel"); code != 2 {
 		t.Fatalf("a hosted profile without a model must be rejected, got %d", code)

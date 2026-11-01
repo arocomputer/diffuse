@@ -14,11 +14,13 @@ diffuse version
 ```
 
 The first `diffuse review` on a new machine runs `setup` for you when you are at a terminal.
-`setup` offers Claude Code, Codex, the Anthropic or OpenAI API (using your key in the
-environment), or another OpenAI-compatible endpoint, and for Claude Code and Codex it
-installs Diffuse's own pinned copy and signs it in ([agents](agents.md)). In a script,
-`diffuse setup --reviewer claude|codex|anthropic|openai|api [--model M] [--endpoint URL]`
-asks nothing.
+`setup` offers Claude Code, Codex, a provider with your key in the environment (Anthropic,
+OpenAI, OpenRouter, OpenCode, or Google, xAI, DeepSeek, Mistral, Ollama, LM Studio) or your
+own Chat Completions URL. For Claude Code and Codex it installs Diffuse's own pinned copy
+and signs it in ([agents](agents.md)); for a provider it fills in the endpoint, key variable
+and a default model ([configuration](configuration.md#providers-and-kinds)). In a script,
+`diffuse setup --reviewer claude|codex|<provider>|api [--model M] [--endpoint URL]` asks
+nothing.
 
 Everything about how a review runs (provider, model, key variable, time and request
 budgets, sandbox) lives in the profile ([configuration](configuration.md)); `review`'s

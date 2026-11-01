@@ -96,7 +96,7 @@ func New(config Config) (*Client, error) {
 	switch config.Protocol {
 	case "":
 		config.Protocol = Chat
-	case Chat, Messages, Responses:
+	case Chat, Messages:
 	default:
 		return nil, fmt.Errorf("unsupported protocol %q", config.Protocol)
 	}

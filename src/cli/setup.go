@@ -18,6 +18,7 @@ import (
 	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/managed"
+	"github.com/arocomputer/diffuse/src/providers"
 	"github.com/arocomputer/diffuse/src/runner"
 	"github.com/arocomputer/diffuse/src/ui"
 )
@@ -44,8 +45,8 @@ func headless() bool {
 func setupCommand(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("setup", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	reviewer := flags.String("reviewer", "", "claude, codex, anthropic, openai or api (an OpenAI-compatible endpoint)")
-	model := flags.String("model", "", "model identifier (required for the API reviewers)")
+	reviewer := flags.String("reviewer", "", "claude, codex, a provider ("+providerIDs()+") or api (your own Chat Completions URL)")
+	model := flags.String("model", "", "model name (optional for a provider with a default)")
 	endpoint := flags.String("endpoint", "", "api: the Chat Completions URL")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -66,16 +67,20 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 	}
 	if *reviewer == "" {
 		if !interactive() {
-			fmt.Fprintln(stderr, "diffuse setup: run it in a terminal, or pass --reviewer claude|codex|anthropic|openai|api")
+			fmt.Fprintln(stderr, "diffuse setup: run it in a terminal, or pass --reviewer (claude, codex, a provider, or api)")
 			return 2
 		}
 		term.Heading("Diffuse setup")
-		*reviewer = chooseReviewer(term, ask)
+		var typed string
+		*reviewer, typed = chooseReviewer(term, ask)
+		if *endpoint == "" {
+			*endpoint = typed
+		}
 		term.Blank()
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	profile := config.Profile{Kind: *reviewer}
+	profile, label := config.Profile{Kind: *reviewer}, ""
 	switch *reviewer {
 	case "claude", "codex":
 		sandbox, err := setupAgent(ctx, term, *reviewer, ask)
@@ -85,21 +90,13 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 			return 1
 		}
 		profile.Sandbox, profile.Model = sandbox, *model
-	case "anthropic", "openai", "api":
-		profile.Model, profile.Endpoint = *model, *endpoint
-		if *reviewer == "api" && profile.Endpoint == "" && interactive() {
-			profile.Endpoint = ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
-		}
-		if profile.Model == "" && interactive() {
-			profile.Model = ask("Model name:")
-		}
-		if _, err := runner.New(runner.Config{Endpoint: firstNonEmpty(profile.Endpoint, "https://example.invalid/x"), Model: profile.Model}); err != nil || profile.Model == "" || (*reviewer == "api" && profile.Endpoint == "") {
-			fmt.Fprintln(stderr, "diffuse setup: the API reviewers need --model (and --endpoint for api)")
+		label = managed.Label(*reviewer) + ", Diffuse's own copy"
+	default:
+		var err error
+		if profile, label, err = providerProfile(*reviewer, *model, *endpoint, ask); err != nil {
+			fmt.Fprintln(stderr, "diffuse setup:", err)
 			return 2
 		}
-	default:
-		fmt.Fprintf(stderr, "diffuse setup: unknown reviewer %q\n", *reviewer)
-		return 2
 	}
 	path, err := config.Path()
 	if err != nil {
@@ -119,16 +116,18 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse setup:", err)
 		return 2
 	}
-	if profile.Kind == "anthropic" || profile.Kind == "openai" {
+	if profile.Kind == "api" || profile.Kind == "anthropic" {
 		_, resolved, _ := file.Resolve(os.Getenv, "default")
-		if os.Getenv(resolved.APIKeyEnv) == "" {
+		switch {
+		case !backend.NeedsKey(resolved):
+		case os.Getenv(resolved.APIKeyEnv) == "":
 			term.Warn(resolved.APIKeyEnv+" is not set", "export your API key before reviewing")
-		} else {
+		default:
 			term.OK(resolved.APIKeyEnv+" found", "")
 		}
 	}
 	term.Blank()
-	term.OK("Ready", describe(profile))
+	term.OK("Ready", label)
 	term.Blank()
 	term.Say("%s", term.Bold("Next"))
 	term.Say("  %s  %s", term.Code("diffuse review --dry-run"), term.Dim("see what a review would send, and to whom"))
@@ -137,21 +136,60 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 	return 0
 }
 
-func describe(p config.Profile) string {
-	switch p.Kind {
-	case "claude", "codex":
-		return managed.Label(p.Kind) + ", Diffuse's own copy"
-	case "anthropic":
-		return "Anthropic API, model " + p.Model
-	case "openai":
-		return "OpenAI API, model " + p.Model
+// providerIDs lists the preset providers, for help text.
+func providerIDs() string {
+	var ids []string
+	for _, p := range providers.All() {
+		ids = append(ids, p.ID)
 	}
-	return p.Endpoint + ", model " + p.Model
+	return strings.Join(ids, ", ")
+}
+
+// providerProfile turns a provider choice into a profile: a preset (a name from the
+// table), or "api" with the caller's own Chat Completions URL. The model defaults to the
+// preset's; a local server or a custom URL has none, so it is asked for.
+func providerProfile(reviewer, model, endpoint string, ask func(string) string) (config.Profile, string, error) {
+	profile := config.Profile{Kind: "api", Model: model}
+	label := ""
+	if preset, ok := providers.Find(reviewer); ok {
+		label = preset.Name
+		profile.Endpoint, profile.APIKeyEnv = preset.Endpoint, preset.KeyEnv
+		if preset.Protocol == "messages" {
+			profile.Kind, profile.Endpoint = "anthropic", ""
+		}
+		if profile.Model == "" {
+			profile.Model = preset.Model
+		}
+		if profile.Model == "" && interactive() {
+			profile.Model = ask("Model name (the one your server has loaded):")
+		}
+	} else if reviewer == "api" {
+		label = "your endpoint"
+		profile.Endpoint = endpoint
+		if profile.Endpoint == "" && interactive() {
+			profile.Endpoint = ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
+		}
+		if profile.Model == "" && interactive() {
+			profile.Model = ask("Model name:")
+		}
+	} else {
+		return profile, "", fmt.Errorf("unknown reviewer %q; use claude, codex, %s or api", reviewer, providerIDs())
+	}
+	if profile.Model == "" {
+		return profile, "", fmt.Errorf("%s needs a model: pass --model", label)
+	}
+	if profile.Kind == "api" {
+		if _, err := runner.New(runner.Config{Endpoint: profile.Endpoint, Model: profile.Model}); err != nil {
+			return profile, "", fmt.Errorf("%s: %v", label, err)
+		}
+	}
+	return profile, label + ", model " + profile.Model, nil
 }
 
 // chooseReviewer shows the menu, marking what the machine already has, and returns the
-// reviewer key. An empty answer picks the first.
-func chooseReviewer(term *ui.Term, ask func(string) string) string {
+// reviewer key (and, if the person typed their own URL, that endpoint). An empty answer
+// picks the first.
+func chooseReviewer(term *ui.Term, ask func(string) string) (reviewer, endpoint string) {
 	local := func(command string) string {
 		if path, err := lookPath(command); err == nil && path != "" {
 			return "yours is left alone"
@@ -170,14 +208,29 @@ func chooseReviewer(term *ui.Term, ask func(string) string) string {
 	term.Option(2, "Codex", "its own copy, your ChatGPT account", local("codex"), false)
 	term.Option(3, "Anthropic API", "needs ANTHROPIC_API_KEY", key("ANTHROPIC_API_KEY"), false)
 	term.Option(4, "OpenAI API", "needs OPENAI_API_KEY", key("OPENAI_API_KEY"), false)
-	term.Option(5, "Other", "any OpenAI-compatible endpoint, such as a local model", "", false)
+	term.Option(5, "OpenRouter", "needs OPENROUTER_API_KEY, many models", key("OPENROUTER_API_KEY"), false)
+	term.Option(6, "OpenCode", "needs OPENCODE_API_KEY, OpenCode's model gateway", key("OPENCODE_API_KEY"), false)
+	term.Option(7, "Another provider", "Google, xAI, DeepSeek, Mistral, Ollama, LM Studio or your own URL", "", false)
 	term.Blank()
-	choice := map[string]string{"": "claude", "1": "claude", "2": "codex", "3": "anthropic", "4": "openai", "5": "api"}
+	choice := map[string]string{"": "claude", "1": "claude", "2": "codex", "3": "anthropic", "4": "openai", "5": "openrouter", "6": "opencode"}
 	for {
-		if picked, ok := choice[ask("Choose a number [1]:")]; ok {
-			return picked
+		answer := ask("Choose a number [1]:")
+		if picked, ok := choice[answer]; ok {
+			return picked, ""
 		}
-		term.Say("Please enter 1 to 5.")
+		if answer == "7" {
+			for {
+				other := strings.ToLower(ask("Provider (" + providerIDs() + ") or a Chat Completions URL:"))
+				if _, ok := providers.Find(other); ok {
+					return other, ""
+				}
+				if strings.HasPrefix(other, "http") {
+					return "api", other
+				}
+				term.Say("Please enter one of the names above, or a URL.")
+			}
+		}
+		term.Say("Please enter 1 to 7.")
 	}
 }
 
