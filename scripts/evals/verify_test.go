@@ -5,17 +5,19 @@ import (
 	"testing"
 
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/capture"
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 // stub is an Investigator whose answers the test scripts, one per call.
 type stub struct {
-	requests []engine.ReviewRequest
-	reply    func(request engine.ReviewRequest) engine.ReviewReport
+	requests []report.Request
+	reply    func(request report.Request) report.Report
 }
 
 func (s *stub) Profile() engine.Profile { return engine.Profile{} }
 func (s *stub) Close()                  {}
-func (s *stub) Run(_ context.Context, request engine.ReviewRequest, _ *engine.Source, _ []engine.Exclusion) engine.Result {
+func (s *stub) Run(_ context.Context, request report.Request, _ *capture.Source, _ []capture.Exclusion) engine.Result {
 	s.requests = append(s.requests, request)
 	return engine.Result{Report: s.reply(request), Stats: engine.Stats{Requests: 1, UsageKnown: true}}
 }
@@ -38,29 +40,29 @@ func verifyFixture(t *testing.T) (*engine.Prepared, engine.ReviewResult) {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	prepared, err := engine.Prepare(context.Background(), dir, engine.Preparation{Capture: engine.Options{Base: base, Committed: !working}})
+	prepared, err := engine.Prepare(context.Background(), dir, engine.Preparation{Capture: capture.Options{Base: base, Committed: !working}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	line := prepared.Request().Lines[0]
 	var result engine.ReviewResult
-	result.Report = engine.ReviewReport{Identity: prepared.Request().Identity, Outcome: engine.Completed, ReviewedFiles: prepared.Request().ChangedFiles, Findings: []engine.Finding{{Path: line.Path, Line: line.Line, Title: "Defect", Body: "Why", Evidence: line.Text}}}
+	result.Report = report.Report{Identity: prepared.Request().Identity, Outcome: report.Completed, ReviewedFiles: prepared.Request().ChangedFiles, Findings: []report.Finding{{Path: line.Path, Line: line.Line, Title: "Defect", Body: "Why", Evidence: line.Text}}}
 	result.Stats = engine.Stats{Requests: 1, UsageKnown: true}
 	return prepared, result
 }
 
-func answer(request engine.ReviewRequest, outcome engine.Outcome, findings ...engine.Finding) engine.ReviewReport {
+func answer(request report.Request, outcome report.Outcome, findings ...report.Finding) report.Report {
 	reason := ""
-	if outcome != engine.Completed {
+	if outcome != report.Completed {
 		reason = "stopped"
 	}
-	return engine.ReviewReport{Identity: request.Identity, Outcome: outcome, Reason: reason, ReviewedFiles: request.ChangedFiles, Findings: findings}
+	return report.Report{Identity: request.Identity, Outcome: outcome, Reason: reason, ReviewedFiles: request.ChangedFiles, Findings: findings}
 }
 
 func TestVerifyKeepsAFindingAnIndependentRunReproduces(t *testing.T) {
 	prepared, result := verifyFixture(t)
-	verifier := &stub{reply: func(r engine.ReviewRequest) engine.ReviewReport {
-		return answer(r, engine.Completed, engine.Finding{Path: "page/page.go", Line: r.Lines[0].Line, Title: "Same bug", Body: "Again", Evidence: r.Lines[0].Text})
+	verifier := &stub{reply: func(r report.Request) report.Report {
+		return answer(r, report.Completed, report.Finding{Path: "page/page.go", Line: r.Lines[0].Line, Title: "Same bug", Body: "Again", Evidence: r.Lines[0].Text})
 	}}
 	verified, summary := verify(context.Background(), prepared, verifier, result)
 	if summary == nil || summary.Confirmed != 1 || len(verified.Report.Findings) != 1 || verified.Stats.Requests != 2 {
@@ -76,7 +78,7 @@ func TestVerifyKeepsAFindingAnIndependentRunReproduces(t *testing.T) {
 
 func TestVerifyDropsAFindingTheIndependentRunDoesNotReproduce(t *testing.T) {
 	prepared, result := verifyFixture(t)
-	verifier := &stub{reply: func(r engine.ReviewRequest) engine.ReviewReport { return answer(r, engine.Completed) }}
+	verifier := &stub{reply: func(r report.Request) report.Report { return answer(r, report.Completed) }}
 	verified, summary := verify(context.Background(), prepared, verifier, result)
 	if summary.Rejected != 1 || len(verified.Report.Findings) != 0 {
 		t.Fatalf("summary = %+v, findings %v", summary, verified.Report.Findings)
@@ -88,11 +90,11 @@ func TestVerifyDropsAFindingTheIndependentRunDoesNotReproduce(t *testing.T) {
 
 func TestVerifyNeverTreatsAVerifierFailureAsRejection(t *testing.T) {
 	prepared, result := verifyFixture(t)
-	for name, reply := range map[string]func(engine.ReviewRequest) engine.ReviewReport{
-		"failed":  func(r engine.ReviewRequest) engine.ReviewReport { return answer(r, engine.Failed) },
-		"partial": func(r engine.ReviewRequest) engine.ReviewReport { return answer(r, engine.Partial) },
-		"invalid": func(r engine.ReviewRequest) engine.ReviewReport {
-			report := answer(r, engine.Completed)
+	for name, reply := range map[string]func(report.Request) report.Report{
+		"failed":  func(r report.Request) report.Report { return answer(r, report.Failed) },
+		"partial": func(r report.Request) report.Report { return answer(r, report.Partial) },
+		"invalid": func(r report.Request) report.Report {
+			report := answer(r, report.Completed)
 			report.ReviewedFiles = nil // completed without coverage fails validation
 			return report
 		},
@@ -106,9 +108,9 @@ func TestVerifyNeverTreatsAVerifierFailureAsRejection(t *testing.T) {
 
 func TestVerifyLeavesResultsWithoutFindingsOrCompletionUntouched(t *testing.T) {
 	prepared, result := verifyFixture(t)
-	never := &stub{reply: func(engine.ReviewRequest) engine.ReviewReport { t.Fatal("verifier ran"); return engine.ReviewReport{} }}
+	never := &stub{reply: func(report.Request) report.Report { t.Fatal("verifier ran"); return report.Report{} }}
 	failed := result
-	failed.Report.Outcome, failed.Report.Findings = engine.Failed, nil
+	failed.Report.Outcome, failed.Report.Findings = report.Failed, nil
 	if _, summary := verify(context.Background(), prepared, never, failed); summary != nil {
 		t.Fatal("verified a failed review")
 	}
@@ -126,8 +128,8 @@ func TestVerifyCapsExtraInvestigations(t *testing.T) {
 		finding.Title = "Defect " + string(rune('A'+i))
 		result.Report.Findings = append(result.Report.Findings, finding)
 	}
-	verifier := &stub{reply: func(r engine.ReviewRequest) engine.ReviewReport {
-		return answer(r, engine.Completed, engine.Finding{Path: "page/page.go", Line: r.Lines[0].Line, Title: "x", Body: "y", Evidence: r.Lines[0].Text})
+	verifier := &stub{reply: func(r report.Request) report.Report {
+		return answer(r, report.Completed, report.Finding{Path: "page/page.go", Line: r.Lines[0].Line, Title: "x", Body: "y", Evidence: r.Lines[0].Text})
 	}}
 	verified, summary := verify(context.Background(), prepared, verifier, result)
 	if len(verifier.requests) != maxVerified || summary.Unverified != 4 || len(verified.Report.Findings) != maxVerified+4 {

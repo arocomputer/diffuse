@@ -14,7 +14,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 const defaultTolerance = 3
@@ -179,7 +179,7 @@ type Score struct {
 
 // Match pairs each finding with at most one unclaimed expected defect in the same
 // file within the case's line tolerance.
-func Match(c Case, findings []engine.Finding) Score {
+func Match(c Case, findings []report.Finding) Score {
 	claimed := make([]bool, len(c.Expected))
 	score := Score{Findings: len(findings)}
 	for _, finding := range findings {
@@ -204,7 +204,7 @@ func Match(c Case, findings []engine.Finding) Score {
 type Run struct {
 	Case             string         `json:"case"`
 	Attempt          int            `json:"attempt"`
-	Outcome          engine.Outcome `json:"outcome"`
+	Outcome          report.Outcome `json:"outcome"`
 	Reason           string         `json:"reason,omitempty"`
 	Score            Score          `json:"score"`
 	ElapsedMillis    int64          `json:"elapsed_millis"`
@@ -247,7 +247,7 @@ func Summarize(cases []Case, runs []Run) Summary {
 	for _, r := range runs {
 		c := byName[r.Case]
 		expected += len(c.Expected)
-		if r.Outcome != engine.Completed {
+		if r.Outcome != report.Completed {
 			s.Incomplete++
 		}
 		s.Findings += r.Score.Findings

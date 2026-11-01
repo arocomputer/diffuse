@@ -18,7 +18,7 @@ Usage: ./x <command>
   fmt [--check]    format Go code, or only check it
   lint             format, module tidiness, vet, workflow and shell lint
   docs             Markdown links, the Go version pin and dependency licenses
-  providers        regenerate src/store/providers_table.go from the models.dev catalogue
+  providers        regenerate src/store/table.go from the models.dev catalogue
                    (needs network; run when releasing)
   evals [flags]    score the configured reviewer against labelled cases; sends their source to the
                    provider, so it is never part of `check`

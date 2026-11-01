@@ -1,8 +1,8 @@
 // Package store owns everything under ~/.diffuse: where the directory is and how files
 // are written there (home.go), the operator's one flat reviewer config (config.go), the
 // provider table the diffuse reviewer chooses from (providers.go and the generated
-// providers_table.go) and local review history (records.go). It must not hold
-// repository content that selects execution, and never a provider credential.
+// table.go) and local review history (reviews.go). It must not hold repository content
+// that selects execution, and never a provider credential.
 package store
 
 import (

@@ -90,7 +90,7 @@ then the four review tools over private in-memory copies:
   report and finishes again.
 
 The instructions the model works under are the product's review judgment
-(`src/engine/diffuse-instructions.md`); the output contract lives in the tool
+(`src/agents/share/instructions.md`); the output contract lives in the tool
 descriptions. The report is what the session accepted: coverage is measured from
 reads, never claimed, and a run that ends without `finish` (budget, provider error, a
 model that answers in prose after one reminder) is `partial` with what it had, or

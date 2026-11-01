@@ -2,6 +2,9 @@ package engine
 
 import (
 	"sort"
+
+	"github.com/arocomputer/diffuse/src/engine/capture"
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 // View is the one shape every renderer (terminal, GitHub, JSON consumers) shows of a
@@ -9,19 +12,19 @@ import (
 // the captured change. Renderers differ in presentation, never in facts.
 type View struct {
 	// Findings ordered by severity (P0, P1, P2, unrated), then path and line.
-	Findings []Finding
+	Findings []report.Finding
 	// Reviewed is how many changed files the reviewer declared covered; Changed is how
 	// many the capture found, or 0 when the saved result predates changed_files.
 	Reviewed, Changed int
 	// Withheld lists changed files kept from the reviewer, with reasons. For a result
 	// saved before changed_files existed (nil, not empty) it lists every exclusion,
 	// since the two cannot be told apart.
-	Withheld []Exclusion
+	Withheld []capture.Exclusion
 }
 
 // NewView derives the shared view from a result.
 func NewView(result ReviewResult) View {
-	view := View{Findings: append([]Finding(nil), result.Report.Findings...), Reviewed: len(result.Report.ReviewedFiles), Changed: len(result.ChangedFiles)}
+	view := View{Findings: append([]report.Finding(nil), result.Report.Findings...), Reviewed: len(result.Report.ReviewedFiles), Changed: len(result.ChangedFiles)}
 	sort.SliceStable(view.Findings, func(i, j int) bool {
 		a, b := view.Findings[i], view.Findings[j]
 		if a.Severity.Rank() != b.Severity.Rank() {
@@ -45,7 +48,7 @@ func NewView(result ReviewResult) View {
 }
 
 // Count reports how many findings carry severity s; the empty severity counts unrated ones.
-func (v View) Count(s Severity) int {
+func (v View) Count(s report.Severity) int {
 	n := 0
 	for _, finding := range v.Findings {
 		if finding.Severity == s {

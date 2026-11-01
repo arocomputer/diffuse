@@ -1,7 +1,7 @@
 // Command diffuse reviews code changes with a model or agent you choose. It owns the
-// commands and flags (cmd_*.go), the terminal renderer and widgets (term*.go) and the
-// wiring between the other packages; it must not capture, judge or publish a review
-// itself, call a provider directly, or phone home.
+// commands and flags (one file per command), the terminal output (term.go, render.go,
+// select.go) and the wiring between the other packages; it must not capture, judge or
+// publish a review itself, call a provider directly, or phone home.
 package main
 
 import (

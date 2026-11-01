@@ -149,7 +149,8 @@ server, a different authority received HTTP 403 and was recorded as a refusal, a
 direct connection to the host server failed. The prototype was removed; no proxy,
 bridge, network allowlist or network-control setting ships in Diffuse.
 
-That result establishes transport feasibility only. The pins in `src/agents/managed.go` contain
+That result establishes transport feasibility only. The pins in `src/agents/claude/claude.go`
+and `src/agents/codex/codex.go` contain
 artifact URLs and hashes, not a verified inventory of runtime provider endpoints.
 Download hosts are not evidence of model, subscription, refresh or telemetry hosts.
 Neither pinned agent was run for this experiment, so their proxy handling and complete
@@ -170,9 +171,10 @@ endpoint requirements remain unverified. A sound implementation would need:
    paths, payloads or credentials. A raw CONNECT authority check alone cannot bind TLS
    to that hostname on shared hosting: require matching TLS SNI and reject opaque or
    unsupported handshakes before tunnelling; this also needs adversarial tests.
-3. **Allowlist source.** Store reviewed exact hostnames alongside each version in
-   `src/agents/managed.go`, backed by vendor documentation and observed traffic for that exact
-   artifact. Pass them through `agents/select.go` to preserve package layering. Refresh them
+3. **Allowlist source.** Store reviewed exact hostnames alongside each version in the
+   agent's spec (`src/agents/claude/claude.go`, `src/agents/codex/codex.go`), backed by vendor
+   documentation and observed traffic for that exact artifact. Pass them through
+   `agents/select.go` to preserve package layering. Refresh them
    with every pin bump. Missing evidence must keep the feature unshipped or explicitly
    off; there is currently no setting to enable it.
 4. **Failure modes.** Token refresh, redirects to new hosts, WebSockets/streaming,

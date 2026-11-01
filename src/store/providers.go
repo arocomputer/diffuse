@@ -1,8 +1,8 @@
 // Providers lists the hosted and local model providers the diffuse reviewer
 // can use. A provider is data, not code: a name, the request URL of one of two protocols
 // (OpenAI-style Chat Completions, which nearly everyone speaks, or Anthropic Messages),
-// the environment variable holding its key, and a default model. The table in
-// providers_table.go is generated from the models.dev catalogue by scripts/providers.
+// the environment variable holding its key, and a default model. The table in table.go
+// is generated from the models.dev catalogue by scripts/providers.
 
 package store
 

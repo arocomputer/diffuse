@@ -69,57 +69,35 @@ func TestEveryBuiltDependencyHasAnAllowedLicense(t *testing.T) {
 	}
 }
 
-func TestLayeringIsReadFromTheREADMEAndEnforced(t *testing.T) {
-	layers := readLayers("| `core` | owns | none |\n| `engine` | owns | `core`, `workspace` |\n| `cli` | owns | all of the above |\n")
-	if len(layers["core"]) != 0 || layers["core"] == nil || len(layers["engine"]) != 2 || layers["cli"] != nil {
-		t.Fatalf("parsed = %#v", layers)
-	}
+func TestImportRulesAreEnforcedBothWays(t *testing.T) {
+	rules := map[string][]string{"core": {}, "engine": {"core", "workspace"}, "cli": nil}
 	actual := map[string][]string{"core": {}, "engine": {"core"}, "cli": {"core", "engine"}}
-	if problems := layerProblems(layers, actual); len(problems) != 0 {
+	if problems := importProblems(rules, actual); len(problems) != 0 {
 		t.Fatalf("a matching layout must pass: %v", problems)
 	}
 	actual["core"] = []string{"engine"}
 	actual["newpkg"] = []string{}
 	delete(actual, "engine")
-	problems := strings.Join(layerProblems(layers, actual), "\n")
-	for _, want := range []string{"src/core imports src/engine", "src/newpkg has no row", "lists engine, which is not a package"} {
+	problems := strings.Join(importProblems(rules, actual), "\n")
+	for _, want := range []string{"src/core imports src/engine", "src/newpkg has no import rule", "list engine, which is not a package"} {
 		if !strings.Contains(problems, want) {
 			t.Errorf("missing %q in:\n%s", want, problems)
 		}
 	}
 }
 
-func TestTheRealLayeringMatchesTheREADME(t *testing.T) {
-	if err := checkLayers(".."); err != nil {
+func TestTheRealImportsFollowTheRules(t *testing.T) {
+	if err := checkImports(".."); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestReviewersMayShareFilesButNotEachOthersIdentifiers(t *testing.T) {
-	dir := t.TempDir()
-	for name, text := range map[string]string{
-		"sandbox.go":       "package agents\n\nfunc shared() {}\n",
-		"diffuse_chat.go":  "package agents\n\nconst reminder = 1\n\nfunc loop() { shared(); helper() }\n\nfunc helper() {}\n",
-		"vendor.go":        "package agents\n\nfunc run() { shared(); var reminder int; _ = reminder }\n",
-		"claude_prompt.go": "package agents\n\nfunc prompt() int { helper(); return reminder }\n",
-		"select.go":        "package agents\n\nfunc Open() { loop(); run(); prompt() }\n",
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
+func TestFileNamesAreOneLowercaseWord(t *testing.T) {
+	problems := nameProblems([]string{"src/a/review.go", "src/a/review_test.go", "src/a/cmd_review.go", "src/a/Review.go", "src/a/tools-json.go"})
+	if strings.Join(problems, " ") != "src/a/Review.go src/a/cmd_review.go src/a/tools-json.go" {
+		t.Fatalf("problems = %v", problems)
 	}
-	problems, err := reviewerProblems(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"claude_prompt.go uses helper, which belongs to the diffuse reviewer", "claude_prompt.go uses reminder, which belongs to the diffuse reviewer"}
-	if strings.Join(problems, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("problems = %q, want %q", problems, want)
-	}
-}
-
-func TestTheRealReviewersAreIndependent(t *testing.T) {
-	if err := checkReviewers(".."); err != nil {
+	if err := checkNames(".."); err != nil {
 		t.Fatal(err)
 	}
 }

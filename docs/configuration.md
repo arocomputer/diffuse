@@ -16,7 +16,7 @@ There are no per-run overrides: a review is reproducible from the config alone.
 The `diffuse` reviewer calls a model provider with your key; `diffuse setup` fills the
 config in. Providers are **data, not code**: a name, a request URL, the variable holding
 its key, and a default model, generated from the [models.dev](https://models.dev)
-catalogue (MIT) and committed in `src/store/providers_table.go`. They all speak one of two protocols
+catalogue (MIT) and committed in `src/store/table.go`. They all speak one of two protocols
 (OpenAI-style Chat Completions, which nearly every provider offers, or Anthropic's
 Messages), so adding one is a table row, not new code.
 
