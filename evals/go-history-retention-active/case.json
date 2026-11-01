@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "runs/history.go",
-      "line": 69
-    }
-  ]
-}

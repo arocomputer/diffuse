@@ -12,13 +12,13 @@ Usage: ./x <command>
   check            everything CI runs on each platform: format, docs and licenses,
                    module tidiness, vet, and the race-enabled tests
   test [args]      race-enabled tests; args go to `go test` and default to ./...
-                   e.g. ./x test ./src/cli -run Setup   or   ./x test -run Setup
+                   e.g. ./x test ./src/cli/manage -run Setup   or   ./x test -run Setup
   build            build bin/diffuse
   smoke            build the binary and exercise it on a disposable repository
   fmt [--check]    format Go code, or only check it
   lint             format, module tidiness, vet, workflow and shell lint
   docs             Markdown links, the Go version pin and dependency licenses
-  providers        regenerate src/store/table.go from the models.dev catalogue
+  providers        regenerate src/store/config/table.go from the models.dev catalogue
                    (needs network; run when releasing)
   evals [flags]    score the configured reviewer against labelled cases; sends their source to the
                    provider, so it is never part of `check`
@@ -40,7 +40,7 @@ need_go() {
 }
 
 check_format() {
-    files=$(gofmt -l src scripts)
+    files=$(gofmt -l src scripts evals)
     if [ -n "$files" ]; then
         printf 'Run ./x fmt to format:\n%s\n' "$files" >&2
         return 1
@@ -67,7 +67,7 @@ esac
 case "$command" in
     check)
         check_format
-        go run ./scripts
+        go run ./scripts/check
         go mod tidy -diff
         go mod verify
         go vet ./...
@@ -78,22 +78,22 @@ case "$command" in
         go mod tidy -diff
         go vet ./...
         actionlint -shellcheck=shellcheck
-        shellcheck x scripts/smoke.sh
+        shellcheck x scripts/smoke/smoke.sh
         ;;
-    docs) go run ./scripts ;;
+    docs) go run ./scripts/check ;;
     test)
         case "${1:-}" in "" | -*) set -- ./... "$@" ;; esac
         go test -race -count=1 "$@"
         ;;
     fmt)
-        if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts; fi
+        if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts evals; fi
         ;;
     build) go build -trimpath -o bin/diffuse ./src/cli ;;
     smoke)
         go build -trimpath -o bin/diffuse ./src/cli
         env -i PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
             GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
-            /bin/sh scripts/smoke.sh "$PWD/bin/diffuse"
+            /bin/sh scripts/smoke/smoke.sh "$PWD/bin/diffuse"
         ;;
     evals) go run ./scripts/evals "$@" ;;
     providers) go run ./scripts/providers ;;
@@ -106,7 +106,7 @@ case "$command" in
         done
         govulncheck ./...
         actionlint -shellcheck=shellcheck
-        shellcheck x scripts/smoke.sh
+        shellcheck x scripts/smoke/smoke.sh
         gitleaks dir . --config .gitleaks.toml --redact --no-banner
         gitleaks git . --log-opts=HEAD --config .gitleaks.toml --redact --no-banner
         ;;

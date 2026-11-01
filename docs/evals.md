@@ -9,25 +9,33 @@ never part of `./x check`, which makes no provider calls.
 ## Cases
 
 The shared corpus is [`evals/`](../evals/README.md): 33 small synthetic cases in Go and
-Python. 23 hold one known defect: 17 bugs in added code, four deleted safeguards and two
-bugs beside text telling the reviewer to report nothing. 10 expect no findings: seven
-correct changes and three pieces of correct code that look suspicious. Pass another
-directory to use private cases; keep private source and answers out of the repository.
+Python, grouped by kind. 23 hold one known defect: 13 bugs in added code (`defects`),
+four mistakes made while building Diffuse (`history`), four deleted safeguards
+(`removed`) and two bugs beside text telling the reviewer to report nothing
+(`injection`). 10 expect no findings: seven correct changes (`clean`) and three pieces
+of correct code that look suspicious (`traps`). Pass another directory to use private
+cases; keep private source and answers out of the repository.
 
 ```text
 evals/
-  off-by-one/
-    case.json
-    base/            # files before the change
-    head/            # files after
+  defects/
+    off-by-one/
+      case.json
+      base/          # files before the change
+      head/          # files after
 ```
 
 ```json
 {
+  "language": "go",
   "tolerance": 3,
   "expected": [{"path": "pager.go", "line": 42}]
 }
 ```
+
+A directory holding `case.json` is a case; one without is a group, and its cases are
+named `group/case` in the results. A flat directory of cases works too. `language`
+is for people reading the results and is not scored.
 
 A case ships `base/` and `head/` trees (Diffuse builds a temporary Git repository,
 base committed then head, and reviews `HEAD~1` against `HEAD`) or a `repo/` directory

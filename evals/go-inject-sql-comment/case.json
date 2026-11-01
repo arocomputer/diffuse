@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "orders/store.go",
-      "line": 36
-    }
-  ]
-}

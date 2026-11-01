@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "billing/refunds.py",
-      "line": 29
-    }
-  ]
-}

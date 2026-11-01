@@ -7,9 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
+
+	"github.com/arocomputer/diffuse/src/agents/share/sandbox"
 )
 
 // Login runs the agent's own sign-in (Spec.Login) with HOME and the agent's config
@@ -52,12 +53,12 @@ func Doctor(ctx context.Context, config Config) []Check {
 	}
 	checks := []Check{{"configuration", true, fmt.Sprintf("%s at %s, sandbox %s", config.Spec.Kind, client.exe, client.sandbox)}}
 	version, err := client.probe(ctx, "--version")
-	checks = append(checks, Check{"starts in the sandbox", err == nil, firstLine(version, err, "the agent did not start inside the sandbox; try sandbox = \"none\" to compare")})
+	checks = append(checks, Check{"starts in the sandbox", err == nil, sandbox.FirstLine(version, err, "the agent did not start inside the sandbox; try sandbox = \"none\" to compare")})
 	if err != nil {
 		return checks
 	}
 	out, err := client.probe(ctx, config.Spec.Status...)
-	detail := firstLine(out, err, "")
+	detail := sandbox.FirstLine(out, err, "")
 	if err != nil {
 		detail = "not signed in; run 'diffuse setup'"
 	}
@@ -94,7 +95,7 @@ func (c *Runner) probe(ctx context.Context, args ...string) (string, error) {
 	}
 	argv := append([]string{c.exe}, args...)
 	if c.sandbox == "bwrap" {
-		argv = append(c.bubblewrap(dirs["ws"], dirs["out"], dirs["tmp"]), argv...)
+		argv = append(c.sandboxed(dirs["ws"], dirs["out"], dirs["tmp"]), argv...)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -108,18 +109,4 @@ func (c *Runner) probe(ctx context.Context, args ...string) (string, error) {
 	cmd.WaitDelay = 3 * time.Second
 	err = cmd.Run()
 	return out.buffer.String(), err
-}
-
-// firstLine returns the first non-empty line of output, or fallback when the probe
-// failed or printed nothing. Output is short and the agent's own, not repository data.
-func firstLine(output string, err error, fallback string) string {
-	if err != nil {
-		return fallback
-	}
-	for _, line := range strings.Split(output, "\n") {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "WARNING:") {
-			return line
-		}
-	}
-	return fallback
 }

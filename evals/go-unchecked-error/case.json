@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "config/load.go",
-      "line": 11
-    }
-  ]
-}

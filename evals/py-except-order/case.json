@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "prefs/settings.py",
-      "line": 20
-    }
-  ]
-}

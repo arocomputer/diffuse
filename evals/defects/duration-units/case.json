@@ -1,0 +1,9 @@
+{
+  "language": "go",
+  "expected": [
+    {
+      "path": "webhook/deliver.go",
+      "line": 36
+    }
+  ]
+}

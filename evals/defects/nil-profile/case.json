@@ -1,0 +1,9 @@
+{
+  "language": "go",
+  "expected": [
+    {
+      "path": "account/name.go",
+      "line": 22
+    }
+  ]
+}

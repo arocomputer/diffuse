@@ -63,7 +63,7 @@ jobs:
           set -eu
           name="diffuse_${VERSION}_${GOOS}_${GOARCH}"
           mkdir -p "dist/${name}"
-          go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/${name}/diffuse" ./src/cli
+          go build -trimpath -ldflags "-s -w -X github.com/arocomputer/diffuse/src/cli/manage.version=${VERSION}" -o "dist/${name}/diffuse" ./src/cli
           cp LICENSE NOTICE TRADEMARKS.md "dist/${name}/"
           tar -C dist -czf "dist/${name}.tar.gz" "${name}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,0 +1,9 @@
+{
+  "language": "go",
+  "expected": [
+    {
+      "path": "menu/keys.go",
+      "line": 24
+    }
+  ]
+}

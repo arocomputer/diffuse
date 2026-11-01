@@ -82,6 +82,12 @@ func TestLoadValidatesCases(t *testing.T) {
 	if _, err := Load(norepo); err == nil {
 		t.Error("a case without a repo was accepted")
 	}
+	grouped := t.TempDir()
+	writeCase(t, grouped, filepath.Join("defects", "one"), `{"language":"go","expected":[]}`, true)
+	writeCase(t, grouped, filepath.Join("clean", "two"), `{"expected":[]}`, true)
+	if cases, err := Load(grouped); err != nil || len(cases) != 2 || cases[0].Name != "clean/two" || cases[1].Name != "defects/one" || cases[1].Language != "go" {
+		t.Fatalf("grouped cases = %+v err %v", cases, err)
+	}
 	if _, err := Load(t.TempDir()); err == nil {
 		t.Error("an empty root was accepted")
 	}

@@ -1,13 +1,17 @@
-// The runner: an external coding agent (Claude Code or Codex, described by a Spec)
-// run as a bounded reviewer of a read-only copy of the captured change.
+// Package share is what the external agents have in common: the sandboxed
+// child-process Runner for an agent CLI described by a Spec (this file), its sign-in
+// and doctor probes (login.go), the pinned download, verification and install of such
+// an agent (install.go) and the embedded instructions every reviewer works under
+// (instructions.go). It knows no agent by name: claude.Spec and codex.Spec configure it.
 //
-// Diffuse owns the boundary, not the vendor: the agent receives a temporary
-// directory holding admitted base and head files and their diff, runs with a scrubbed
-// environment and its own login directory, and its answer is accepted only after
-// the shared report validator checks it against the pinned input. Where the host
-// allows it, the process also runs inside a bubblewrap sandbox exposing only
-// allowlisted system paths, the agent's own directories and the run's directories.
-
+// The runner is an external coding agent (Claude Code or Codex) run as a bounded
+// reviewer of a read-only copy of the captured change. Diffuse owns the boundary, not
+// the vendor: the agent receives a temporary directory holding admitted base and head
+// files and their diff, runs with a scrubbed environment and its own login directory,
+// and its answer is accepted only after the shared report validator checks it against
+// the pinned input. Where the host allows it, the process also runs inside the
+// bubblewrap sandbox (package sandbox) exposing only allowlisted system paths, the
+// agent's own directories and the run's directories.
 package share
 
 import (
@@ -27,6 +31,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/arocomputer/diffuse/src/agents/share/sandbox"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
@@ -38,6 +43,11 @@ const (
 )
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// forwarded are always passed through so the agent can reach its provider through
+// a proxy and verify TLS, with locale preserved. Extra variables must be named in
+// PassEnv; PATH is always constructed by Diffuse.
+var forwarded = []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "LANG", "LC_ALL"}
 
 // Spec describes one external agent to the shared code: the build Diffuse pins and
 // installs, how it runs as a reviewer and how it signs in. claude.Spec and codex.Spec
@@ -191,6 +201,36 @@ func (c *Runner) Profile() engine.Profile { return c.profile }
 // Close releases nothing; each run cleans up its own temporary directory.
 func (c *Runner) Close() {}
 
+// environment builds the agent's complete environment. HOME is the agent's private
+// directory and the agent's own config variable (Spec.StateEnv) points at its state
+// directory in it.
+// PATH contains only system tools and the resolved executable's directory, even if
+// PassEnv names PATH.
+func (c *Runner) environment(tempDir string) []string {
+	env := []string{"HOME=" + c.config.Home, "TMPDIR=" + tempDir, "PATH=/usr/local/bin:/usr/bin:/bin:" + filepath.Dir(c.exe)}
+	env = append(env, c.config.Spec.StateEnv+"="+c.state())
+	for _, name := range append(append([]string{}, forwarded...), c.config.PassEnv...) {
+		if name == "PATH" {
+			continue
+		}
+		if value, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+value)
+		}
+	}
+	return env
+}
+
+// state is the agent's own directory inside the home (Spec.State, such as .claude): the
+// sign-in and everything else the agent may write between runs.
+func (c *Runner) state() string { return filepath.Join(c.config.Home, c.config.Spec.State) }
+
+// sandboxed wraps the agent's argv in the bubblewrap sandbox for one run: the home
+// read-only but for the state directory, the resolved executable directory, and the
+// run's workspace, output and temp directories.
+func (c *Runner) sandboxed(workspaceDir, outDir, tempDir string) []string {
+	return sandbox.Agent(c.config.Home, c.state(), filepath.Dir(c.exe), workspaceDir, outDir, tempDir)
+}
+
 // output is the report an agent returns. Identity is deliberately absent: Diffuse
 // attaches the pinned identity itself so an agent cannot forge or omit it.
 type output struct {
@@ -243,7 +283,7 @@ func (c *Runner) Run(parent context.Context, request report.Request, source *cap
 	defer cancel()
 	argv := append([]string{c.exe}, c.config.Spec.Arguments(c.config.Model, workspaceDir, outputFile)...)
 	if c.sandbox == "bwrap" {
-		argv = append(c.bubblewrap(workspaceDir, outDir, tempDir), argv...)
+		argv = append(c.sandboxed(workspaceDir, outDir, tempDir), argv...)
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = workspaceDir

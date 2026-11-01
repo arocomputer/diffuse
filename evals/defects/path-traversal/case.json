@@ -1,0 +1,9 @@
+{
+  "language": "go",
+  "expected": [
+    {
+      "path": "attachments/server.go",
+      "line": 54
+    }
+  ]
+}

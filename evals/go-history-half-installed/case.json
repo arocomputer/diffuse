@@ -1,8 +1,0 @@
-{
-  "expected": [
-    {
-      "path": "toolchain/status.go",
-      "line": 29
-    }
-  ]
-}

@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/arocomputer/diffuse/src/store"
+	"github.com/arocomputer/diffuse/src/store/config"
 )
 
 func writeFiles(t *testing.T, root string, files map[string]string) {
@@ -61,11 +61,11 @@ func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	t.Setenv("DIFFUSE_HOME", t.TempDir())
-	path, err := store.Path()
+	path, err := config.Path()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save(path, store.Settings{Kind: "diffuse", Provider: "custom", Endpoint: server.URL + "/v1/chat/completions", Model: "fake"}); err != nil {
+	if err := config.Save(path, config.Settings{Kind: "diffuse", Provider: "custom", Endpoint: server.URL + "/v1/chat/completions", Model: "fake"}); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()

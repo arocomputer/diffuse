@@ -31,7 +31,7 @@ func verifyFixture(t *testing.T) (*engine.Prepared, engine.ReviewResult) {
 	}
 	var c Case
 	for _, candidate := range cases {
-		if candidate.Name == "go-page-slice" {
+		if candidate.Name == "defects/page-slice" {
 			c = candidate
 		}
 	}
