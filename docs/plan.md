@@ -4,8 +4,8 @@
 
 An independently operable, self-hosted reviewer for solo developers and teams.
 The operator chooses the agent and credentials. No mandatory Aro endpoint,
-entitlement check, paid tier, telemetry, or second provider is required. V2's
-open-source license remains a maintainer decision; v1 reuse rights still apply.
+entitlement check, paid tier, telemetry, or second provider is required. V2 is
+Apache-2.0 and written fresh, with no v1 code.
 
 Prioritize concrete correctness/security defects, evidence, low noise, and
 honest execution status. A completed review with no findings is not proof that
