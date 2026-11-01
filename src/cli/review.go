@@ -18,6 +18,7 @@ import (
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/github"
 	"github.com/arocomputer/diffuse/src/records"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
@@ -51,6 +52,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	tools := flags.Int("max-tool-calls", 0, "maximum read/search calls (1 to 512; default 64)")
 	tokens := flags.Int("max-completion-tokens", 0, "per-request completion token ceiling (1 to 16384; default 4096)")
 	verify := flags.Bool("verify", false, "re-check each finding with a second independent run and drop those it cannot reproduce (also: verify = true in the profile)")
+	publish := flags.Bool("publish", false, "post the review and a check run to the GitHub pull request this CI job runs for (needs GITHUB_TOKEN; see docs/github.md)")
 	rerun := flags.Bool("rerun", false, "run the review again even if this input was already reviewed with this profile")
 	var allow, deny pathFlags
 	flags.Var(&allow, "allow-path", "explicitly admit an exact captured sensitive/configuration path; repeatable")
@@ -64,6 +66,14 @@ func review(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() != 0 || (*format != "text" && *format != "json") || (*untracked && !*working) || strings.ContainsAny(*keyEnv, "=\x00") || *requests < 0 || *tools < 0 || *tokens < 0 || *timeout < 0 {
 		fmt.Fprintln(stderr, "diffuse review: invalid arguments; use 'diffuse review --help'")
 		return 2
+	}
+	var target github.Target
+	if *publish {
+		var err error
+		if target, err = github.TargetFromEnv(os.Getenv, os.ReadFile); err != nil {
+			fmt.Fprintln(stderr, "diffuse review: --publish:", err)
+			return 2
+		}
 	}
 	client, profile, err := newInvestigator(config.Overrides{Verify: *verify, Profile: *profileName, Endpoint: *endpoint, Model: *model, APIKeyEnv: *keyEnv, Timeout: durationText(*timeout), MaxRequests: *requests, MaxToolCalls: *tools, MaxCompletionTokens: *tokens})
 	if err != nil {
@@ -125,6 +135,20 @@ func review(args []string, stdout, stderr io.Writer) int {
 	if outputErr != nil {
 		fmt.Fprintln(stderr, "diffuse review: output failed")
 		return 3
+	}
+	if *publish && ctx.Err() == nil {
+		publishing, finish := context.WithTimeout(ctx, 2*time.Minute)
+		published, err := github.Publish(publishing, target, id, result)
+		finish()
+		if err != nil {
+			fmt.Fprintln(stderr, "diffuse review: --publish:", err)
+			return 3
+		}
+		if published.Skipped {
+			fmt.Fprintln(stderr, "Review", id, "was already posted to this pull request; nothing new published.")
+		} else {
+			fmt.Fprintf(stderr, "Published to %s#%d: %d inline comment(s), %d in the review body.\n", target.Repo, target.Number, published.Inline, published.InBody)
+		}
 	}
 	return reviewExit(result.Report)
 }

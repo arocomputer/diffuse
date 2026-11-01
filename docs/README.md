@@ -25,6 +25,7 @@ or published. Proposed interfaces are labelled explicitly.
 | [Capture](capture.md) | Current diagnostic command, identity, limits and sensitive-source caveats |
 | [Report contract](contracts.md) | Data model, validation, coverage and outcome semantics |
 | [Preparation](preparation.md) | Shared backend, disclosure rules and limitations |
+| [Pull requests in CI](github.md) | `review --publish`, the workflow, what is posted and its limits |
 | [Evaluating quality](evals.md) | Labelled cases, `diffuse eval`, precision/recall and the agreement check |
 | [Agents](agents.md) | Bring your own Claude Code, Codex or command; environment, sandbox and limits |
 | [Local review](review.md) | Supported API protocol, operator setup, tool boundaries and execution budgets |

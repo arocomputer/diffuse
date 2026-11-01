@@ -70,6 +70,9 @@ executes repository code; read/search tools see captured copies only. See
 review quality require explicit operator validation; no live model run has been
 performed as part of the offline checks.
 
+In CI, `diffuse review --publish` posts the review and a check to the pull request with
+the job's own token, no server needed ([github](docs/github.md)).
+
 `diffuse review --verify` drops findings a second independent run cannot reproduce, and
 `diffuse eval` scores a profile against labelled cases ([evals](docs/evals.md)).
 
@@ -83,6 +86,7 @@ input again reuses the saved result unless you pass `--rerun`. See
 ```text
 src/
   cli/           command-line application
+  github/        publish a review and check to a pull request from CI
   eval/          scoring of findings against labelled cases
   config/        execution profiles in ~/.diffuse/config.toml
   agent/         external agent adapters (Claude Code, Codex, any command)
