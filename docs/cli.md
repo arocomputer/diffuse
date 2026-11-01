@@ -11,7 +11,9 @@ may appear before or after its flags.
 | --- | --- |
 | `diffuse`, `help`, `-h`, `--help` | Print top-level help |
 | `version`, `--version` | Print the development version; not a release identity |
-| `review --endpoint URL --model ID [--base REV]` | Review committed branch changes through the named Chat Completions API |
+| `init [--name NAME] [--endpoint URL] [--model ID] [--api-key-env VAR]` | Write an execution profile to `~/.diffuse/config.toml`, prompting for missing answers |
+| `settings list\|get KEY\|set KEY VALUE\|unset KEY\|path` | Inspect and edit the configuration |
+| `review [--profile NAME] [--base REV]` | Review committed branch changes with the default profile; `--endpoint`, `--model`, `--api-key-env` and budget flags override it |
 | `review --working [--include-untracked]` | Review working-tree changes instead of committed ones |
 | `review --database-env NAME --scope SCOPE --job-key KEY ...` | Opt in to durable execution and history |
 | `review show\|status\|cancel ID [--database-env NAME] [--format text\|json]` | Read or cancel a persisted review; no model call |
@@ -47,6 +49,11 @@ A superseded job without a stored result is a conflict (`3`).
 outcome. `2` for invalid arguments or a missing database URL. `3` for a
 database or lookup failure. `show` returns `4` when the job has no terminal
 report yet.
+
+### `init`, `settings`
+
+`0` success, `1` `settings get` of an unset key, `2` invalid arguments or an
+unusable value, `3` unreadable or invalid configuration.
 
 ### `debug capture`, `database migrate`
 

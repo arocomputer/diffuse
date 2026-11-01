@@ -15,9 +15,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/runner"
 	"github.com/arocomputer/diffuse/src/store"
 	"github.com/arocomputer/diffuse/src/worker"
 	"github.com/arocomputer/diffuse/src/workspace"
@@ -39,17 +39,18 @@ func (p *pathFlags) Set(value string) error {
 func review(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("review", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	endpoint := flags.String("endpoint", "", "required exact Chat Completions URL; HTTPS or literal loopback HTTP")
-	model := flags.String("model", "", "required operator-selected model identifier; no automatic fallback")
-	keyEnv := flags.String("api-key-env", "DIFFUSE_API_KEY", "environment variable containing provider key; unset is allowed for local servers")
+	profileName := flags.String("profile", "", "named profile from config.toml; default: DIFFUSE_PROFILE, then default_profile")
+	endpoint := flags.String("endpoint", "", "override the profile's exact Chat Completions URL; HTTPS or literal loopback HTTP")
+	model := flags.String("model", "", "override the profile's model identifier; no automatic fallback")
+	keyEnv := flags.String("api-key-env", "", "override the environment variable holding the provider key (default DIFFUSE_API_KEY); unset is allowed for local servers")
 	base := flags.String("base", "", "comparison branch; default uses unique locally recorded remote HEAD")
 	working := flags.Bool("working", false, "explicitly review working-tree input instead of committed branch changes")
 	untracked := flags.Bool("include-untracked", false, "include non-ignored untracked input; requires --working")
 	format := flags.String("format", "text", "output format: text or json")
-	timeout := flags.Duration("timeout", 5*time.Minute, "investigation time budget (1s to 1h, whole seconds)")
-	requests := flags.Int("max-requests", 12, "maximum provider requests (1 to 64)")
-	tools := flags.Int("max-tool-calls", 64, "maximum read/search calls (1 to 512)")
-	tokens := flags.Int("max-completion-tokens", 4096, "per-request completion token ceiling (1 to 16384)")
+	timeout := flags.Duration("timeout", 0, "investigation time budget (1s to 1h, whole seconds; default 5m)")
+	requests := flags.Int("max-requests", 0, "maximum provider requests (1 to 64; default 12)")
+	tools := flags.Int("max-tool-calls", 0, "maximum read/search calls (1 to 512; default 64)")
+	tokens := flags.Int("max-completion-tokens", 0, "per-request completion token ceiling (1 to 16384; default 4096)")
 	databaseEnv := flags.String("database-env", "", "optionally persist work in PostgreSQL via this environment variable")
 	scope := flags.String("scope", "", "stable operator-defined review scope; required with --database-env")
 	jobKey := flags.String("job-key", "", "explicit idempotency key; required with --database-env")
@@ -62,7 +63,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || (*format != "text" && *format != "json") || (*untracked && !*working) || *keyEnv == "" || strings.ContainsAny(*keyEnv, "=\x00") || *requests < 1 || *tools < 1 || *tokens < 1 || *timeout <= 0 {
+	if flags.NArg() != 0 || (*format != "text" && *format != "json") || (*untracked && !*working) || strings.ContainsAny(*keyEnv, "=\x00") || *requests < 0 || *tools < 0 || *tokens < 0 || *timeout < 0 {
 		fmt.Fprintln(stderr, "diffuse review: invalid arguments; use 'diffuse review --help'")
 		return 2
 	}
@@ -70,7 +71,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse review: durable mode requires --database-env, --scope and --job-key together")
 		return 2
 	}
-	client, err := runner.New(runner.Config{Endpoint: *endpoint, Model: *model, APIKey: os.Getenv(*keyEnv), MaxRequests: *requests, MaxToolCalls: *tools, MaxCompletionTokens: *tokens, Timeout: *timeout})
+	client, err := newClient(config.Overrides{Profile: *profileName, Endpoint: *endpoint, Model: *model, APIKeyEnv: *keyEnv, Timeout: durationText(*timeout), MaxRequests: *requests, MaxToolCalls: *tools, MaxCompletionTokens: *tokens})
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review:", err)
 		return 2

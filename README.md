@@ -5,7 +5,7 @@ The goal is useful codebase-aware review for solo developers and enterprises,
 with their choice of agents, supported subscriptions, API keys, or local models.
 
 **Status: early local review implementation; quality not yet evaluated.** The
-binary supports `help`, `version`, `review`, `database` and the `debug capture` diagnostic. The shared backend
+binary supports `help`, `version`, `init`, `settings`, `review`, `database` and the `debug capture` diagnostic. The shared backend
 prepares disclosure-filtered input, runs a bounded Chat Completions investigation
 and validates reports. Optional PostgreSQL persistence adds fenced jobs, history,
 status and cancellation. No HTTP service, GitHub integration or external-agent
@@ -44,12 +44,13 @@ including surrounding context. This still produces input, not an agent review.
 
 ## Local review
 
-An explicit endpoint/model is required; there is no chosen default or fallback.
-For a local server implementing the supported Chat Completions protocol:
+An explicit endpoint/model is required once, in a profile; there is no chosen
+default or fallback. For a local server implementing the supported Chat
+Completions protocol:
 
 ```sh
-./bin/diffuse review --base origin/v2 \
-  --endpoint http://127.0.0.1:8000/v1/chat/completions --model YOUR_MODEL
+./bin/diffuse init --endpoint http://127.0.0.1:8000/v1/chat/completions --model YOUR_MODEL
+./bin/diffuse review
 ```
 
 For a remote HTTPS endpoint, set `DIFFUSE_API_KEY` through your secret manager or
@@ -70,6 +71,8 @@ See [durable jobs and history](docs/storage.md); database-free review remains su
 ```text
 src/
   cli/           command-line application
+  config/        execution profiles in ~/.diffuse/config.toml
+  home/          the private ~/.diffuse directory and atomic writes
   core/          change identity, report contracts and validation
   workspace/     bounded capture and disclosure
   engine/        shared preparation, investigation and report acceptance

@@ -1,11 +1,38 @@
 # Implemented configuration
 
-There is no v2 configuration file, settings database, subscription login, server URL,
-repository policy resolver or organization policy yet. Proposed CLI settings in
-[the plan](plan.md#user-configuration) are not currently parsed. Files in a reviewed repository
+Execution is configured by named profiles in `~/.diffuse/config.toml`
+(`DIFFUSE_HOME` relocates the directory; it must be absolute). There is no
+settings database, subscription login, server URL, repository policy resolver or
+organization policy yet. Files in a reviewed repository
 such as `.diffuse/` or instruction documents do not configure execution. Known
 agent instruction/configuration paths are withheld by preparation unless the
 operator explicitly allows them. They never gain privileged instruction status.
+
+## Profiles
+
+`diffuse init` writes a profile; `diffuse settings list|get|set|unset|path` edits
+the file. The directory is created `0700` and the file `0600`, written atomically.
+Unknown keys are errors, so a typo cannot silently change how a review runs.
+Saving rewrites the file and drops comments.
+
+```toml
+default_profile = "local"
+
+[profile.local]
+kind = "api"                 # the only kind today
+endpoint = "http://127.0.0.1:8000/v1/chat/completions"
+model = "my-model"
+api_key_env = "DIFFUSE_API_KEY"   # the variable's name, never the key
+timeout = "5m"               # optional budgets; see review.md
+max_requests = 12
+```
+
+Precedence, highest first: command-line flag, `DIFFUSE_*` environment variable,
+selected profile, built-in default. The profile is chosen by `--profile`, then
+`DIFFUSE_PROFILE`, then `default_profile`. `DIFFUSE_ENDPOINT` and `DIFFUSE_MODEL`
+override the profile's values. With no profile, `review` fails and points at
+`diffuse init`; passing a complete `--endpoint` and `--model` works without a file.
+Profile names are 1-32 lowercase letters, digits, `-` or `_`.
 
 ## CLI
 
@@ -23,8 +50,8 @@ See [capture](capture.md) for input semantics, limits and source disclosure.
 
 ## Environment and secrets
 
-The CLI never loads `.env`. Only `review` reads the named provider-key environment
-variable (`DIFFUSE_API_KEY` by default, selected with `--api-key-env`). Missing keys
+The CLI never loads `.env`. Only `review` reads the profile's provider-key environment
+variable (`DIFFUSE_API_KEY` by default, selected with `api_key_env` or `--api-key-env`). Missing keys
 are allowed for local/unauthenticated endpoints; there is no ambient login or
 provider fallback. Keys go only into the endpoint's Authorization header, never
 the model prompt, subprocess environment or result. `PATH` locates the Git
