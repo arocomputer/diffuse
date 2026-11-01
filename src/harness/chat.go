@@ -1,5 +1,5 @@
-// Package runner executes bounded model investigations without granting host tools.
-package runner
+// Package harness executes bounded model investigations without granting host tools.
+package harness
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/arocomputer/diffuse/src/engine"
 	"io"
 	"net"
 	"net/http"
@@ -40,42 +41,10 @@ type Config struct {
 	Transport http.RoundTripper
 }
 
-// Profile identifies the execution protocol and effective limits, excluding secrets.
-type Profile struct {
-	Adapter             string `json:"adapter"`
-	Endpoint            string `json:"endpoint"`
-	Model               string `json:"model"`
-	MaxRequests         int    `json:"max_requests"`
-	MaxToolCalls        int    `json:"max_tool_calls"`
-	MaxCompletionTokens int    `json:"max_completion_tokens"`
-	TimeoutSeconds      int    `json:"timeout_seconds"`
-	Digest              string `json:"digest"`
-}
-
-// Stats counts local work and optional provider-reported token usage, not money.
-type Stats struct {
-	Requests         int    `json:"requests"`
-	ToolCalls        int    `json:"tool_calls"`
-	ReceivedBytes    int    `json:"received_bytes"`
-	PromptTokens     int64  `json:"prompt_tokens"`
-	CompletionTokens int64  `json:"completion_tokens"`
-	UsageKnown       bool   `json:"usage_known"`
-	ReportedModel    string `json:"reported_model,omitempty"`
-	ElapsedMillis    int64  `json:"elapsed_millis"`
-}
-
-// Result always carries honest terminal status, including invalid-output failures.
-// Raw transcripts/provider errors are deliberately not retained or returned.
-type Result struct {
-	Report  core.ReviewReport `json:"report"`
-	Profile Profile           `json:"profile"`
-	Stats   Stats             `json:"stats"`
-}
-
 // Client is a single explicitly selected endpoint; there are no retries/fallbacks.
 type Client struct {
 	config  Config
-	profile Profile
+	profile engine.Profile
 	http    *http.Client
 }
 
@@ -121,9 +90,9 @@ func New(config Config) (*Client, error) {
 	if config.MaxRequests < 1 || config.MaxRequests > 64 || config.MaxToolCalls < 1 || config.MaxToolCalls > 512 || config.MaxCompletionTokens < 1 || config.MaxCompletionTokens > 16384 || config.Timeout < time.Second || config.Timeout > time.Hour || config.Timeout%time.Second != 0 {
 		return nil, fmt.Errorf("execution limits are outside supported bounds")
 	}
-	profile := Profile{Adapter: config.Protocol + "-v1", Endpoint: config.Endpoint, Model: config.Model, MaxRequests: config.MaxRequests, MaxToolCalls: config.MaxToolCalls, MaxCompletionTokens: config.MaxCompletionTokens, TimeoutSeconds: int(config.Timeout / time.Second)}
+	profile := engine.Profile{Adapter: config.Protocol + "-v1", Endpoint: config.Endpoint, Model: config.Model, MaxRequests: config.MaxRequests, MaxToolCalls: config.MaxToolCalls, MaxCompletionTokens: config.MaxCompletionTokens, TimeoutSeconds: int(config.Timeout / time.Second)}
 	data, _ := json.Marshal(struct {
-		Profile                                    Profile
+		Profile                                    engine.Profile
 		Prompt, Tools                              string
 		RequestBytes, ResponseBytes, ReceivedBytes int
 	}{profile, reviewPrompt, toolSchema, maxRequestBytes, maxResponseBytes, maxReceivedBytes})
@@ -138,7 +107,7 @@ func New(config Config) (*Client, error) {
 
 // Run gives the model only admitted context and bounded read/search capabilities.
 // The caller must independently validate its report before any publication.
-func (c *Client) Run(parent context.Context, request core.ReviewRequest, source *workspace.Source, exclusions []workspace.Exclusion) (result Result) {
+func (c *Client) Run(parent context.Context, request core.ReviewRequest, source *workspace.Source, exclusions []workspace.Exclusion) (result engine.Result) {
 	started := time.Now()
 	result.Profile = c.profile
 	result.Stats.UsageKnown = true
@@ -146,7 +115,7 @@ func (c *Client) Run(parent context.Context, request core.ReviewRequest, source 
 	ctx, cancel := context.WithTimeout(parent, c.config.Timeout)
 	defer cancel()
 	defer func() { result.Stats.ElapsedMillis = time.Since(started).Milliseconds() }()
-	fail := func(reason string) Result {
+	fail := func(reason string) engine.Result {
 		result.Report = core.ReviewReport{Identity: request.Identity, Outcome: core.Failed, Reason: reason}
 		if parent.Err() != nil {
 			result.Report.Outcome, result.Report.Reason = core.Cancelled, "Review cancelled"
@@ -251,8 +220,8 @@ func (c *Client) Run(parent context.Context, request core.ReviewRequest, source 
 // Close releases idle provider connections; it does not cancel an active Run.
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 
-// Profile returns credential-free effective execution identity for durable jobs.
-func (c *Client) Profile() Profile { return c.profile }
+// engine.Profile returns credential-free effective execution identity for durable jobs.
+func (c *Client) Profile() engine.Profile { return c.profile }
 
 // Wire types intentionally implement only the documented nonstreaming text protocol.
 type message struct {
@@ -288,17 +257,4 @@ type chatResponse struct {
 		PromptTokens     *int64 `json:"prompt_tokens"`
 		CompletionTokens *int64 `json:"completion_tokens"`
 	} `json:"usage"`
-}
-
-// AddStats sums two executions' work counters, for a review plus its verification.
-// Token totals stay known only if both are known.
-func AddStats(a, b Stats) Stats {
-	a.Requests += b.Requests
-	a.ToolCalls += b.ToolCalls
-	a.ReceivedBytes += b.ReceivedBytes
-	a.PromptTokens += b.PromptTokens
-	a.CompletionTokens += b.CompletionTokens
-	a.UsageKnown = a.UsageKnown && b.UsageKnown
-	a.ElapsedMillis += b.ElapsedMillis
-	return a
 }

@@ -16,7 +16,7 @@ Base work on `v2` (the default branch; `v1` is a preserved snapshot) and see
 
 | Command | Behavior |
 | --- | --- |
-| `./x` / `./x check` | Formatting, docs/pins/dependency-license checks, module tidy diff, vet, race-enabled uncached tests |
+| `./x` / `./x check` | Formatting, docs/pins/dependency-license checks, package layering against [src/README.md](../src/README.md), module tidy diff, vet, race-enabled uncached tests |
 | `./x test [args]` | Race-enabled tests; args go to `go test` and default to `./...` (`./x test ./src/cli -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` / `./x fmt [--check]` | Formatting, tidy diff and vet / rewrite or check formatting |
@@ -39,14 +39,14 @@ remotes; they read no `.env`, call no provider and fetch nothing.
 - `core`, `workspace`, `engine`: identity, evidence and coverage; captured bytes, dirty
   edits, committed-context isolation, base discovery, hostile paths, limits,
   cancellation; both-revision exclusions and overrides.
-- `runner`: all three API protocols over fake transports (tool boundaries, credentials,
+- `harness`: both API protocols over fake transports (tool boundaries, credentials,
   redirects, truncation, budgets, cancellation, fail-closed cases).
 - `agent`: the environment is scrubbed, output is bounded and killed with its process
   group, and a real bubblewrap run hides a secret in a fake home while keeping the
   change copy read-only (skipped where namespaces are unavailable).
 - `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
   `--publish` against a fake GitHub, agent and hosted-provider reviewers, `doctor`).
-- `config`, `records`, `github`, `backend`: strict parsing, record lifecycle, idempotent
+- `config`, `records`, `github`: strict parsing, record lifecycle, idempotent
   publication, stale-head refusal, text neutralization.
 - `scripts/evals`: scoring, the verification experiment, and that every shipped corpus
   label points at a real added line.

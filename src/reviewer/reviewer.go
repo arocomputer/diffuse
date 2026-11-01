@@ -1,8 +1,8 @@
-// Package backend turns the reviewer chosen in ~/.diffuse/config.toml into something
+// Package reviewer turns the reviewer chosen in ~/.diffuse/config.toml into something
 // that can run a review: an API client or a sandboxed agent. The command line and the
 // evaluation tooling both build their reviewer here, so the settings mean the same
 // thing everywhere.
-package backend
+package reviewer
 
 import (
 	"fmt"
@@ -14,8 +14,8 @@ import (
 	"github.com/arocomputer/diffuse/src/agent"
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/harness"
 	"github.com/arocomputer/diffuse/src/managed"
-	"github.com/arocomputer/diffuse/src/runner"
 )
 
 // Resolve loads the configuration and returns the reviewer's settings with defaults
@@ -43,12 +43,12 @@ func Open() (engine.Investigator, config.Settings, error) {
 	if err != nil {
 		return nil, settings, err
 	}
-	if protocol, isAPI := map[string]string{"api": runner.Chat, "anthropic": runner.Messages}[settings.Kind]; isAPI {
+	if protocol, isAPI := map[string]string{"api": harness.Chat, "anthropic": harness.Messages}[settings.Kind]; isAPI {
 		key := os.Getenv(settings.APIKeyEnv)
 		if key == "" && NeedsKey(settings) {
 			return nil, settings, fmt.Errorf("%s is not set; export your API key", settings.APIKeyEnv)
 		}
-		client, err := runner.New(runner.Config{Protocol: protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key, MaxRequests: settings.MaxRequests, MaxToolCalls: settings.MaxToolCalls, MaxCompletionTokens: settings.MaxCompletionTokens, Timeout: timeout})
+		client, err := harness.New(harness.Config{Protocol: protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key, MaxRequests: settings.MaxRequests, MaxToolCalls: settings.MaxToolCalls, MaxCompletionTokens: settings.MaxCompletionTokens, Timeout: timeout})
 		if err != nil {
 			return nil, settings, err
 		}

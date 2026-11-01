@@ -6,7 +6,6 @@ import (
 
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/runner"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
@@ -16,11 +15,11 @@ type stub struct {
 	reply    func(request core.ReviewRequest) core.ReviewReport
 }
 
-func (s *stub) Profile() runner.Profile { return runner.Profile{} }
+func (s *stub) Profile() engine.Profile { return engine.Profile{} }
 func (s *stub) Close()                  {}
-func (s *stub) Run(_ context.Context, request core.ReviewRequest, _ *workspace.Source, _ []workspace.Exclusion) runner.Result {
+func (s *stub) Run(_ context.Context, request core.ReviewRequest, _ *workspace.Source, _ []workspace.Exclusion) engine.Result {
 	s.requests = append(s.requests, request)
-	return runner.Result{Report: s.reply(request), Stats: runner.Stats{Requests: 1, UsageKnown: true}}
+	return engine.Result{Report: s.reply(request), Stats: engine.Stats{Requests: 1, UsageKnown: true}}
 }
 
 // verifyFixture prepares a shipped corpus case and a first-pass result with one finding.
@@ -48,7 +47,7 @@ func verifyFixture(t *testing.T) (*engine.Prepared, engine.ReviewResult) {
 	line := prepared.Request().Lines[0]
 	var result engine.ReviewResult
 	result.Report = core.ReviewReport{Identity: prepared.Request().Identity, Outcome: core.Completed, ReviewedFiles: prepared.Request().ChangedFiles, Findings: []core.Finding{{Path: line.Path, Line: line.Line, Title: "Defect", Body: "Why", Evidence: line.Text}}}
-	result.Stats = runner.Stats{Requests: 1, UsageKnown: true}
+	result.Stats = engine.Stats{Requests: 1, UsageKnown: true}
 	return prepared, result
 }
 

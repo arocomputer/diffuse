@@ -11,10 +11,10 @@ import (
 	"syscall"
 
 	"github.com/arocomputer/diffuse/src/agent"
-	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
+	"github.com/arocomputer/diffuse/src/harness"
 	"github.com/arocomputer/diffuse/src/managed"
-	"github.com/arocomputer/diffuse/src/runner"
+	"github.com/arocomputer/diffuse/src/reviewer"
 	"github.com/arocomputer/diffuse/src/ui"
 )
 
@@ -38,7 +38,7 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse doctor: invalid arguments; use 'diffuse doctor --help'")
 		return 2
 	}
-	profile, err := backend.Resolve()
+	profile, err := reviewer.Resolve()
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse doctor:", err)
 		return 2
@@ -64,18 +64,18 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 				break
 			}
 		}
-		settings, err := backend.AgentConfig(profile, 0)
+		settings, err := reviewer.AgentConfig(profile, 0)
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse doctor:", err)
 			return 3
 		}
 		checks = append(checks, agent.Doctor(ctx, settings)...)
 	default:
-		protocol := map[string]string{"api": runner.Chat, "anthropic": runner.Messages}[profile.Kind]
-		_, err := runner.New(runner.Config{Protocol: protocol, Endpoint: profile.Endpoint, Model: profile.Model})
+		protocol := map[string]string{"api": harness.Chat, "anthropic": harness.Messages}[profile.Kind]
+		_, err := harness.New(harness.Config{Protocol: protocol, Endpoint: profile.Endpoint, Model: profile.Model})
 		checks = append(checks, agent.Check{Name: "endpoint and model", OK: err == nil, Detail: firstNonEmpty(errorText(err), terminalText(profile.Endpoint)+", model "+terminalText(profile.Model))})
 		key := os.Getenv(profile.APIKeyEnv) != ""
-		required := backend.NeedsKey(profile)
+		required := reviewer.NeedsKey(profile)
 		detail := profile.APIKeyEnv + " is set"
 		if !key {
 			detail = profile.APIKeyEnv + " is not set"

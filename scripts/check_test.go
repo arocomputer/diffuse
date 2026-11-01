@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -64,6 +65,32 @@ func TestClassifyLicenseRecognizesPermissiveTextsAndRejectsOthers(t *testing.T) 
 
 func TestEveryBuiltDependencyHasAnAllowedLicense(t *testing.T) {
 	if err := checkLicenses(".."); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLayeringIsReadFromTheREADMEAndEnforced(t *testing.T) {
+	layers := readLayers("| `core` | owns | none |\n| `engine` | owns | `core`, `workspace` |\n| `cli` | owns | all of the above |\n")
+	if len(layers["core"]) != 0 || layers["core"] == nil || len(layers["engine"]) != 2 || layers["cli"] != nil {
+		t.Fatalf("parsed = %#v", layers)
+	}
+	actual := map[string][]string{"core": {}, "engine": {"core"}, "cli": {"core", "engine"}}
+	if problems := layerProblems(layers, actual); len(problems) != 0 {
+		t.Fatalf("a matching layout must pass: %v", problems)
+	}
+	actual["core"] = []string{"engine"}
+	actual["newpkg"] = []string{}
+	delete(actual, "engine")
+	problems := strings.Join(layerProblems(layers, actual), "\n")
+	for _, want := range []string{"src/core imports src/engine", "src/newpkg has no row", "lists engine, which is not a package"} {
+		if !strings.Contains(problems, want) {
+			t.Errorf("missing %q in:\n%s", want, problems)
+		}
+	}
+}
+
+func TestTheRealLayeringMatchesTheREADME(t *testing.T) {
+	if err := checkLayers(".."); err != nil {
 		t.Fatal(err)
 	}
 }

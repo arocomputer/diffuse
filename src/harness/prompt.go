@@ -1,4 +1,4 @@
-package runner
+package harness
 
 // reviewPrompt defines the original v2 investigation contract, not provider policy.
 const reviewPrompt = `You are Diffuse, a code reviewer investigating a captured change.

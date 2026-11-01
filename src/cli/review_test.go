@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/reviewer"
 )
 
 // isolatedHome points configuration at an empty directory and clears overrides so a
@@ -53,7 +53,7 @@ func TestSetupWritesTheReviewerThatReviewUsesWithoutFlags(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("config.toml: %v %v", info, err)
 	}
-	client, _, err := backend.Open()
+	client, _, err := reviewer.Open()
 	if err != nil {
 		t.Fatal(err)
 	}

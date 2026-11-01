@@ -1,4 +1,5 @@
-// Command check checks local documentation links and shared toolchain pins.
+// Command check checks local documentation links, shared toolchain pins, dependency
+// licenses and the package layering described in src/README.md.
 // It uses only the standard library and never fetches documentation URLs.
 package main
 
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -135,9 +137,98 @@ func checkLicenses(root string) error {
 	return nil
 }
 
+// layerRow matches a package row of the table in src/README.md: | `name` | owns | imports |.
+var layerRow = regexp.MustCompile("(?m)^\\| `([a-z]+)` \\|[^|]*\\|([^|]*)\\|\\s*$")
+
+// readLayers returns, for each package in the src/README.md table, the packages it may
+// import. A nil entry means "any" (the cli wires everything together).
+func readLayers(readme string) map[string][]string {
+	layers := map[string][]string{}
+	for _, row := range layerRow.FindAllStringSubmatch(readme, -1) {
+		cell := strings.TrimSpace(row[2])
+		switch {
+		case cell == "none":
+			layers[row[1]] = []string{}
+		case strings.HasPrefix(cell, "all of"):
+			layers[row[1]] = nil
+		default:
+			allowed := []string{}
+			for _, name := range regexp.MustCompile("`([a-z]+)`").FindAllStringSubmatch(cell, -1) {
+				allowed = append(allowed, name[1])
+			}
+			layers[row[1]] = allowed
+		}
+	}
+	return layers
+}
+
+// layerProblems compares the documented layering with the real imports. actual maps each
+// package to the src packages it imports; every package needs a row, every row a package,
+// and no package may import beyond its row.
+func layerProblems(layers, actual map[string][]string) []string {
+	var problems []string
+	for pkg, imports := range actual {
+		allowed, documented := layers[pkg]
+		if !documented {
+			problems = append(problems, fmt.Sprintf("src/%s has no row in src/README.md", pkg))
+			continue
+		}
+		if allowed == nil {
+			continue
+		}
+		for _, imp := range imports {
+			ok := false
+			for _, a := range allowed {
+				ok = ok || a == imp
+			}
+			if !ok {
+				problems = append(problems, fmt.Sprintf("src/%s imports src/%s, which src/README.md does not allow", pkg, imp))
+			}
+		}
+	}
+	for pkg := range layers {
+		if _, exists := actual[pkg]; !exists {
+			problems = append(problems, fmt.Sprintf("src/README.md lists %s, which is not a package", pkg))
+		}
+	}
+	sort.Strings(problems)
+	return problems
+}
+
+// checkLayers keeps src/README.md true: the packages and the imports it documents are the
+// packages and imports that exist.
+func checkLayers(root string) error {
+	readme, err := os.ReadFile(filepath.Join(root, "src", "README.md"))
+	if err != nil {
+		return err
+	}
+	list := exec.Command("go", "list", "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./src/...")
+	list.Dir = root
+	out, err := list.Output()
+	if err != nil {
+		return fmt.Errorf("go list: %w", err)
+	}
+	prefix := "github.com/arocomputer/diffuse/src/"
+	actual := map[string][]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		fields := strings.Fields(line)
+		pkg := strings.TrimPrefix(fields[0], prefix)
+		actual[pkg] = []string{}
+		for _, imp := range fields[1:] {
+			if strings.HasPrefix(imp, prefix) {
+				actual[pkg] = append(actual[pkg], strings.TrimPrefix(imp, prefix))
+			}
+		}
+	}
+	if problems := layerProblems(readLayers(string(readme)), actual); len(problems) > 0 {
+		return fmt.Errorf("package layering differs from src/README.md:\n  %s", strings.Join(problems, "\n  "))
+	}
+	return nil
+}
+
 // main runs the check from the repository root supplied by ./x.
 func main() {
-	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses} {
+	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkLayers} {
 		if err := check("."); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

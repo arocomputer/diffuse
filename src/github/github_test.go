@@ -11,7 +11,6 @@ import (
 
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/runner"
 )
 
 var head = strings.Repeat("b", 40)
@@ -76,7 +75,7 @@ func setup(t *testing.T, api *fakeAPI) Target {
 
 func result(outcome core.Outcome, findings ...core.Finding) engine.ReviewResult {
 	var r engine.ReviewResult
-	r.Result = runner.Result{Report: core.ReviewReport{Identity: core.ChangeIdentity{HeadSHA: head}, Outcome: outcome, Reason: "why", Findings: findings}}
+	r.Result = engine.Result{Report: core.ReviewReport{Identity: core.ChangeIdentity{HeadSHA: head}, Outcome: outcome, Reason: "why", Findings: findings}}
 	return r
 }
 
