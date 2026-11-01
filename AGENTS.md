@@ -27,8 +27,8 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 
 - Preserve unrelated edits and untracked files. Never reset, stash, discard,
   force-push, or remove broad paths to make a check pass.
-- Work on `<type>/<slug>` branches targeting `v2`. Do not push implementation
-  changes directly to `v1` or `v2`. Every published change goes through a PR.
+- Work on `<type>/<slug>` branches targeting `main`. Do not push implementation
+  changes directly to `v1` or `main`. Every published change goes through a PR.
 - Do not commit or publish unless the user asks. Stage explicit changed paths;
   never use `git add .` or `git add -A`. Never bypass hooks or branch protection.
 - V2 is Apache-2.0. Do not copy or translate v1 implementation (a different

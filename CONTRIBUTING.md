@@ -15,10 +15,10 @@ security channel described below.
 
 ## Set up a development checkout
 
-`v2` is the default branch (`v1` is a preserved snapshot). Clone it:
+`main` is the default branch (`v1` is a preserved snapshot). Clone it:
 
 ```sh
-git clone --branch v2 https://github.com/arocomputer/diffuse.git
+git clone --branch main https://github.com/arocomputer/diffuse.git
 cd diffuse
 git switch -c feat/short-description
 ./x check
@@ -65,7 +65,7 @@ not rewrite source. All new documentation file links and toolchain pins are
 checked by `./x docs`, which is included in check. See [development](docs/development.md)
 for what the checks do and do not prove.
 
-Open a focused PR targeting **`v2`**. Use a conventional
+Open a focused PR targeting **`main`**. Use a conventional
 title such as `fix: reject ambiguous capture inputs`. State the problem, solution,
 validation, and known limitations. Link the issue when there is one. Explain
 checks you could not run; a green unit suite is not a real review.

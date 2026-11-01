@@ -11,7 +11,7 @@ provider credentials, `.env`, database or model calls are needed.
 
 ## Commands
 
-Base work on `v2` (the default branch; `v1` is a preserved snapshot) and see
+Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 [CONTRIBUTING](../CONTRIBUTING.md) for the branch and PR workflow.
 
 | Command | Behavior |
@@ -68,7 +68,7 @@ bubblewrap, not Docker.
 
 ## Repository policy
 
-`v2` is the default branch; `v1` is the preserved Python snapshot, and v2 contains no v1
+`main` is the default branch; `v1` is the preserved Python snapshot, and v2 contains no v1
 code. Work goes through a `<type>/<slug>` branch and a PR. The server enforces: required
 PR, the `v2-ci` check, resolved conversations, linear history, squash-only merges, no
 force pushes and no branch deletion, with the approval count currently zero. Settings
@@ -109,7 +109,7 @@ A release is static `diffuse` binaries (`CGO_ENABLED=0`, `-trimpath`) for linux 
 darwin on amd64 and arm64, each archive carrying `LICENSE`, `NOTICE` and `TRADEMARKS.md`,
 plus `SHA256SUMS` and a CycloneDX SBOM (`go run ./scripts/sbom VERSION`). Cutting one:
 
-1. Merge to `v2` and let CI pass on both architectures.
+1. Merge to `main` and let CI pass on both architectures.
 2. Tag the commit: `git tag -s v0.1.0 && git push origin v0.1.0`.
 3. The workflow runs `./x check`, builds the four binaries with the version stamped in
    (`diffuse version`), checksums them, attests build provenance and the SBOM, and stages
