@@ -320,3 +320,24 @@ func TestGuidanceIsReadFromTheBaseRevisionWithinItsBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestExcludedGuidanceNeverReachesTheRequest(t *testing.T) {
+	dir := fixture(t)
+	if err := os.MkdirAll(filepath.Join(dir, ".diffuse"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, ".diffuse/review.md", "Private conventions.\n")
+	fixtureGit(t, dir, "add", ".diffuse/review.md")
+	fixtureGit(t, dir, "commit", "-qm", "guidance")
+	snapshot, err := Capture(context.Background(), dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admitted, _, err := Disclose(snapshot, Policy{Deny: []string{GuidancePath}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if admitted.Request.Guidance != "" || admitted.GuidanceIgnored != "withheld by --exclude-path" {
+		t.Fatalf("guidance = %q (%q)", admitted.Request.Guidance, admitted.GuidanceIgnored)
+	}
+}

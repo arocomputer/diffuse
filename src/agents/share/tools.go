@@ -89,6 +89,7 @@ type Session struct {
 	fingerprints map[string]int // fingerprint to finding number
 	rejected     string         // the last report attempt, if rejected and unresolved
 	finished     bool
+	assessedAll  bool // the reviewer finished claiming every changed file was assessed
 	outcome      report.Outcome
 	reason       string
 	summary      string
@@ -223,16 +224,22 @@ func (s *Session) Withdraw() {
 
 // Report assembles the review from what was accepted: the request's identity, findings
 // in the order recorded, coverage computed from reads (with bash, declared by finish:
-// every changed file that was not withheld, or only the files with findings while the
-// session is unfinished), and the finish outcome. A session that never finished is
+// every changed file that was not withheld when finish claimed completion, otherwise only
+// the files with findings), and the finish outcome. A session that never finished is
 // partial with the reason "the reviewer did not finish", keeping the findings accepted
 // so far; it is never a clean completion.
 func (s *Session) Report() report.Report {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := report.Report{Identity: s.request.Identity, ReviewedFiles: []string{}, Findings: append([]report.Finding{}, s.findings...), Summary: s.summary}
+	found := map[string]bool{}
+	for _, f := range s.findings {
+		found[f.Path] = true
+	}
 	for _, name := range s.changed {
-		if s.reads[name] || (s.shell != nil && s.finished) {
+		// With bash, reads are not tracked: only a finish that claims completion vouches
+		// for every file; otherwise just the files with findings are claimed.
+		if s.reads[name] || (s.shell != nil && (found[name] || (s.finished && s.assessedAll))) {
 			out.ReviewedFiles = append(out.ReviewedFiles, name)
 		}
 	}
@@ -422,6 +429,7 @@ func (s *Session) finish(arguments []byte) Result {
 		return refuse("%s", strings.Join(problems, "; "))
 	}
 	reason := args.Reason
+	s.assessedAll = outcome == report.Completed
 	if outcome == report.Completed {
 		reason = ""
 		if len(s.request.ExcludedFiles) > 0 {

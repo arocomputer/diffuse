@@ -217,10 +217,10 @@ automatic repairs or retries, so a failed request is never silently resent.
 
 Diffuse trusts the operator's config and the capture path; it distrusts repository
 content, model output and agent output. Repository content cannot configure execution,
-cannot be executed, and reaches the model only after the withholding rules; the one
+is never executed by Diffuse, and reaches the model only after the withholding rules; the one
 repository file read as trusted advice, `.diffuse/review.md`, comes from the base
 revision and cannot change those rules either. A command the model runs through `bash`
-runs in a sandbox that holds only a copy of the admitted source. Model and
+runs in a sandbox that holds only a copy of the admitted source; it can run what that copy contains (a script in the change can be started with `sh`), but only with no network, no secrets and nothing writable beyond a scratch directory. Model and
 agent output reach a human or GitHub only after validation, with terminal control
 characters escaped and GitHub mentions, images and HTML comments neutralized. Reporting
 vulnerabilities: [SECURITY.md](../SECURITY.md).

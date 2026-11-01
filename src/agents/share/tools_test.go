@@ -350,6 +350,19 @@ func TestBashModeDeclaresCoverageByFinishAndDropsReadAndSearch(t *testing.T) {
 	}
 }
 
+// With bash, reads are not tracked, so a partial finish vouches only for files with findings.
+func TestBashPartialFinishClaimsOnlyFilesWithFindings(t *testing.T) {
+	request, source := toolsChange()
+	s := NewSession(source, request, nil, Limits{}, nil)
+	s.UseBash(&Shell{}, t.TempDir())
+	accept(t, s, "report", finding)
+	accept(t, s, "finish", `{"outcome":"partial","reason":"gone.go not assessed","summary":"Changes add."}`)
+	rep := s.Report()
+	if strings.Join(rep.ReviewedFiles, ",") != "code.go" || report.Validate(request, rep) != nil {
+		t.Fatalf("report = %+v", rep)
+	}
+}
+
 func toolNames(s *Session) string {
 	var names []string
 	for _, d := range s.Definitions() {

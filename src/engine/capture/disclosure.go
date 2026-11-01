@@ -66,6 +66,10 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	out.Request.ChangedFiles = append([]string(nil), input.Request.ChangedFiles...)
 	out.Request.Lines = nil
 	out.Request.ExcludedFiles = nil
+	if deny[GuidancePath] && out.Request.Guidance != "" {
+		// --exclude-path withholds the guidance file like any other file.
+		out.Request.Guidance, out.GuidanceIgnored = "", "withheld by --exclude-path"
+	}
 	changed := map[string]bool{}
 	for _, name := range input.Request.ChangedFiles {
 		changed[name] = true
