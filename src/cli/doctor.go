@@ -14,6 +14,7 @@ import (
 	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/managed"
 	"github.com/arocomputer/diffuse/src/runner"
+	"github.com/arocomputer/diffuse/src/ui"
 )
 
 // doctorCommand checks that a profile can run, without calling a model or sending any
@@ -95,13 +96,22 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 			return 3
 		}
 	} else {
+		term := ui.New(stdout)
+		term.Heading("Diffuse doctor")
 		for _, check := range checks {
-			status := "ok  "
-			if !check.OK {
-				status = "FAIL"
+			if check.OK {
+				term.OK(check.Name, terminalText(check.Detail))
+			} else {
+				term.Fail(check.Name, terminalText(check.Detail))
 			}
-			fmt.Fprintf(stdout, "%s %s: %s\n", status, check.Name, terminalText(check.Detail))
 		}
+		term.Blank()
+		if failed {
+			term.Say("Something needs attention (see above).")
+		} else {
+			term.Say("Everything is ready.")
+		}
+		term.Blank()
 	}
 	if failed {
 		return 1

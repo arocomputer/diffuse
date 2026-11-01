@@ -8,13 +8,14 @@ import (
 
 	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
+	"github.com/arocomputer/diffuse/src/ui"
 )
 
 func TestSetupWritesAnAPIReviewerWithoutPrompting(t *testing.T) {
 	isolatedHome(t)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	code, out, diagnostic := invoke(t, "setup", "--reviewer", "anthropic", "--model", "some-model")
-	if code != 0 || !strings.Contains(out, "Ready: reviewing with the Anthropic API, model some-model") || !strings.Contains(out, "Export your API key as ANTHROPIC_API_KEY") {
+	if code != 0 || !strings.Contains(out, "ok Ready  Anthropic API, model some-model") || !strings.Contains(out, "warn ANTHROPIC_API_KEY is not set") || !strings.Contains(out, "diffuse review --dry-run") {
 		t.Fatalf("anthropic: %d %q %q", code, out, diagnostic)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
@@ -60,14 +61,14 @@ func TestTheMenuMarksWhatTheMachineHasAndRepeatsUntilValid(t *testing.T) {
 	answers := []string{"9", "x", "4"}
 	ask := func(string) string { a := answers[0]; answers = answers[1:]; return a }
 	var shown bytes.Buffer
-	if got := chooseReviewer(ask, &shown); got != "openai" {
+	if got := chooseReviewer(ui.With(&shown, false, false), ask); got != "openai" {
 		t.Fatalf("picked %q", got)
 	}
 	menu := shown.String()
-	if !strings.Contains(menu, "never touches yours") || !strings.Contains(menu, "OPENAI_API_KEY is set") || strings.Contains(menu, "ANTHROPIC_API_KEY is set") || strings.Count(menu, "Please enter 1-5") != 2 {
+	if !strings.Contains(menu, "yours is left alone") || !strings.Contains(menu, "OPENAI_API_KEY found") || strings.Contains(menu, "ANTHROPIC_API_KEY found") || strings.Count(menu, "Please enter 1 to 5") != 2 {
 		t.Fatalf("menu = %q", menu)
 	}
-	if got := chooseReviewer(func(string) string { return "" }, &shown); got != "claude" {
+	if got := chooseReviewer(ui.With(&shown, false, false), func(string) string { return "" }); got != "claude" {
 		t.Fatalf("the default must be Claude Code, got %q", got)
 	}
 }
@@ -90,7 +91,7 @@ func TestHeadlessDetection(t *testing.T) {
 func TestUpdateReportsEachManagedAgentWithoutInstallingUnrequestedOnes(t *testing.T) {
 	isolatedHome(t)
 	code, out, _ := invoke(t, "update")
-	if code != 0 || !strings.Contains(out, "Claude Code: not installed") || !strings.Contains(out, "Codex: not installed") || !strings.Contains(out, "no release channel yet") {
+	if code != 0 || !strings.Contains(out, "Claude Code  not installed") || !strings.Contains(out, "Codex  not installed") || !strings.Contains(out, "no release channel yet") {
 		t.Fatalf("update: %d %s", code, out)
 	}
 	if code, _, _ := invoke(t, "update", "now"); code != 2 {
@@ -102,7 +103,7 @@ func TestDoctorSaysWhenTheManagedAgentIsNotInstalled(t *testing.T) {
 	isolatedHome(t)
 	invoke(t, "init", "--kind", "claude")
 	code, out, _ := invoke(t, "doctor")
-	if code != 1 || !strings.Contains(out, "FAIL installed: Claude Code is not installed; run 'diffuse setup'") || strings.Contains(out, "starts in the sandbox") {
+	if code != 1 || !strings.Contains(out, "FAIL installed  Claude Code is not installed; run 'diffuse setup'") || strings.Contains(out, "starts in the sandbox") || !strings.Contains(out, "Something needs attention") {
 		t.Fatalf("doctor: %d %s", code, out)
 	}
 	if _, _, err := backend.Open(""); err == nil || !strings.Contains(err.Error(), "diffuse setup") {
@@ -111,3 +112,21 @@ func TestDoctorSaysWhenTheManagedAgentIsNotInstalled(t *testing.T) {
 }
 
 var errNotFound = errors.New("not found")
+
+func TestSignInOutputIsShownCalmlyWithTheLinkAndCodeIntact(t *testing.T) {
+	var out bytes.Buffer
+	quote := &quoteWriter{term: ui.With(&out, false, false)}
+	quote.Write([]byte("Opening browser to sign in…\nIf the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&state=abc\nPaste code here if prompted > "))
+	quote.Flush()
+	got := out.String()
+	if strings.Contains(got, "Opening browser") || strings.Contains(got, "Paste code here") || !strings.Contains(got, "https://claude.com/cai/oauth/authorize?code=true&state=abc") || !strings.Contains(got, "Open this link to sign in") {
+		t.Fatalf("got %q", got)
+	}
+	out.Reset()
+	device := &quoteWriter{term: ui.With(&out, false, false)}
+	device.Write([]byte("Enter this one-time code: ABCD-EFGH\n"))
+	device.Flush()
+	if !strings.Contains(out.String(), "ABCD-EFGH") {
+		t.Fatalf("a device code must never be hidden: %q", out.String())
+	}
+}

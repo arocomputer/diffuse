@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/managed"
 	"github.com/arocomputer/diffuse/src/runner"
+	"github.com/arocomputer/diffuse/src/ui"
 )
 
 // interactive reports whether a person can answer prompts; tests replace it.
@@ -38,8 +40,8 @@ func headless() bool {
 // setupCommand chooses how Diffuse reviews and gets it ready: for Claude Code or
 // Codex it installs Diffuse's own pinned copy and signs it in; for an API it records
 // the provider and model. Questions are asked only when a person is at the terminal;
-// otherwise --reviewer says everything.
-func setupCommand(args []string, stdout, stderr io.Writer) int {
+// otherwise --reviewer says everything. All of its output goes to out.
+func setupCommand(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("setup", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	reviewer := flags.String("reviewer", "", "claude, codex, anthropic, openai or api (an OpenAI-compatible endpoint)")
@@ -55,9 +57,10 @@ func setupCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse setup: unexpected argument")
 		return 2
 	}
+	term := ui.New(out)
 	reader := bufio.NewReader(input)
-	ask := func(prompt string) string {
-		fmt.Fprintf(stderr, "%s", prompt)
+	ask := func(question string) string {
+		term.Prompt(question)
 		line, _ := reader.ReadString('\n')
 		return strings.TrimSpace(line)
 	}
@@ -66,26 +69,29 @@ func setupCommand(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "diffuse setup: run it in a terminal, or pass --reviewer claude|codex|anthropic|openai|api")
 			return 2
 		}
-		*reviewer = chooseReviewer(ask, stderr)
+		term.Heading("Diffuse setup")
+		*reviewer = chooseReviewer(term, ask)
+		term.Blank()
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	profile := config.Profile{Kind: *reviewer}
 	switch *reviewer {
 	case "claude", "codex":
-		sandbox, err := setupAgent(ctx, *reviewer, ask, stderr)
+		sandbox, err := setupAgent(ctx, term, *reviewer, ask)
 		if err != nil {
-			fmt.Fprintln(stderr, "diffuse setup:", err)
+			term.Blank()
+			term.Fail("Setup stopped", err.Error())
 			return 1
 		}
 		profile.Sandbox, profile.Model = sandbox, *model
 	case "anthropic", "openai", "api":
 		profile.Model, profile.Endpoint = *model, *endpoint
 		if *reviewer == "api" && profile.Endpoint == "" && interactive() {
-			profile.Endpoint = ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions): ")
+			profile.Endpoint = ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
 		}
 		if profile.Model == "" && interactive() {
-			profile.Model = ask("Model identifier: ")
+			profile.Model = ask("Model name:")
 		}
 		if _, err := runner.New(runner.Config{Endpoint: firstNonEmpty(profile.Endpoint, "https://example.invalid/x"), Model: profile.Model}); err != nil || profile.Model == "" || (*reviewer == "api" && profile.Endpoint == "") {
 			fmt.Fprintln(stderr, "diffuse setup: the API reviewers need --model (and --endpoint for api)")
@@ -113,74 +119,90 @@ func setupCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse setup:", err)
 		return 2
 	}
-	fmt.Fprintf(stdout, "Ready: reviewing with %s.\n", describe(profile))
-	switch profile.Kind {
-	case "anthropic", "openai":
+	if profile.Kind == "anthropic" || profile.Kind == "openai" {
 		_, resolved, _ := file.Resolve(os.Getenv, "default")
 		if os.Getenv(resolved.APIKeyEnv) == "" {
-			fmt.Fprintf(stdout, "Export your API key as %s before reviewing.\n", resolved.APIKeyEnv)
+			term.Warn(resolved.APIKeyEnv+" is not set", "export your API key before reviewing")
+		} else {
+			term.OK(resolved.APIKeyEnv+" found", "")
 		}
 	}
-	fmt.Fprintln(stdout, "Next: 'diffuse review --dry-run' shows what a review would send; 'diffuse review' runs one.")
+	term.Blank()
+	term.OK("Ready", describe(profile))
+	term.Blank()
+	term.Say("%s", term.Bold("Next"))
+	term.Say("  %s  %s", term.Code("diffuse review --dry-run"), term.Dim("see what a review would send, and to whom"))
+	term.Say("  %s            %s", term.Code("diffuse review"), term.Dim("review your changes"))
+	term.Blank()
 	return 0
 }
 
 func describe(p config.Profile) string {
 	switch p.Kind {
 	case "claude", "codex":
-		return managed.Label(p.Kind) + " (Diffuse's own contained copy)"
+		return managed.Label(p.Kind) + ", Diffuse's own copy"
 	case "anthropic":
-		return "the Anthropic API, model " + p.Model
+		return "Anthropic API, model " + p.Model
 	case "openai":
-		return "the OpenAI API, model " + p.Model
+		return "OpenAI API, model " + p.Model
 	}
 	return p.Endpoint + ", model " + p.Model
 }
 
-// chooseReviewer shows the menu, marking what the machine already has.
-func chooseReviewer(ask func(string) string, stderr io.Writer) string {
+// chooseReviewer shows the menu, marking what the machine already has, and returns the
+// reviewer key. An empty answer picks the first.
+func chooseReviewer(term *ui.Term, ask func(string) string) string {
 	local := func(command string) string {
 		if path, err := lookPath(command); err == nil && path != "" {
-			return "  (you have one installed; Diffuse uses its own copy and never touches yours)"
+			return "yours is left alone"
 		}
 		return ""
 	}
 	key := func(name string) string {
 		if os.Getenv(name) != "" {
-			return "  (" + name + " is set)"
+			return name + " found"
 		}
 		return ""
 	}
-	fmt.Fprintln(stderr, "How should Diffuse review your code?")
-	fmt.Fprintln(stderr, "  1) Claude Code   contained copy, sign in with your Claude account"+local("claude"))
-	fmt.Fprintln(stderr, "  2) Codex         contained copy, sign in with your ChatGPT account"+local("codex"))
-	fmt.Fprintln(stderr, "  3) Anthropic API uses ANTHROPIC_API_KEY"+key("ANTHROPIC_API_KEY"))
-	fmt.Fprintln(stderr, "  4) OpenAI API    uses OPENAI_API_KEY"+key("OPENAI_API_KEY"))
-	fmt.Fprintln(stderr, "  5) Another OpenAI-compatible endpoint, such as a local model")
+	term.Say("How should Diffuse review your code?")
+	term.Blank()
+	term.Option(1, "Claude Code", "its own copy, your Claude account", local("claude"), true)
+	term.Option(2, "Codex", "its own copy, your ChatGPT account", local("codex"), false)
+	term.Option(3, "Anthropic API", "needs ANTHROPIC_API_KEY", key("ANTHROPIC_API_KEY"), false)
+	term.Option(4, "OpenAI API", "needs OPENAI_API_KEY", key("OPENAI_API_KEY"), false)
+	term.Option(5, "Other", "any OpenAI-compatible endpoint, such as a local model", "", false)
+	term.Blank()
 	choice := map[string]string{"": "claude", "1": "claude", "2": "codex", "3": "anthropic", "4": "openai", "5": "api"}
 	for {
-		if picked, ok := choice[ask("Choose [1]: ")]; ok {
+		if picked, ok := choice[ask("Choose a number [1]:")]; ok {
 			return picked
 		}
-		fmt.Fprintln(stderr, "Please enter 1-5.")
+		term.Say("Please enter 1 to 5.")
 	}
 }
 
-// setupAgent installs the pinned managed copy and signs it in. It returns the sandbox
-// setting to record: "" for the default isolation, or "none" if the person accepted
-// running without one.
-func setupAgent(ctx context.Context, name string, ask func(string) string, stderr io.Writer) (string, error) {
+// setupAgent installs the pinned managed copy and signs it in, narrating each step. It
+// returns the sandbox setting to record: "" for default isolation, or "none" if the
+// person accepted running without one.
+func setupAgent(ctx context.Context, term *ui.Term, name string, ask func(string) string) (string, error) {
+	label := managed.Label(name)
 	if !managed.Supported(name) {
-		return "", fmt.Errorf("there is no managed %s build for this platform", managed.Label(name))
+		return "", fmt.Errorf("there is no managed %s build for this platform", label)
 	}
-	if !managed.Current(name) {
-		if err := managed.Install(ctx, name, stderr); err != nil {
+	if managed.Current(name) {
+		term.OK(label+" "+managed.Version(name), "installed")
+	} else {
+		bar := term.Progress("Downloading "+label+" "+managed.Version(name), label+" "+managed.Version(name))
+		var total int64
+		err := managed.Install(ctx, name, func(done, size int64) { total = size; bar.Update(done, size) })
+		if err != nil {
+			bar.Fail(err.Error())
 			return "", err
 		}
+		bar.Done("downloaded, " + ui.Size(total) + ", checksum verified")
 	}
 	sandbox := ""
-	probe := config.Profile{Kind: name}
-	settings, err := backend.AgentConfig("default", probe, 0)
+	settings, err := backend.AgentConfig("default", config.Profile{Kind: name}, 0)
 	if err != nil {
 		return "", err
 	}
@@ -188,60 +210,119 @@ func setupAgent(ctx context.Context, name string, ask func(string) string, stder
 		if !interactive() || !strings.Contains(err.Error(), "no sandbox available") {
 			return "", err
 		}
-		fmt.Fprintln(stderr, "No sandbox (bubblewrap) is available, so the agent could read any file your user can.")
-		if !strings.HasPrefix(strings.ToLower(ask("Continue without isolation? [y/N]: ")), "y") {
-			return "", fmt.Errorf("install bubblewrap and run 'diffuse setup' again")
+		term.Warn("No sandbox available", "the agent could read any file your user can")
+		if !strings.HasPrefix(strings.ToLower(ask("Continue without isolation? [y/N]")), "y") {
+			return "", fmt.Errorf("install bubblewrap, then run 'diffuse setup' again")
 		}
-		sandbox = "none"
-		settings.Sandbox = "none"
+		sandbox, settings.Sandbox = "none", "none"
+	} else {
+		term.OK("Sandbox ready", sandboxName())
 	}
 	if ok, _ := agent.SignedIn(ctx, settings); ok {
-		fmt.Fprintf(stderr, "%s is already signed in.\n", managed.Label(name))
+		term.OK("Signed in to "+label, "")
 		return sandbox, nil
 	}
 	var extra []string
-	if name == "codex" && headless() {
+	switch {
+	case name == "codex" && headless():
 		extra = []string{"--device-auth"}
-		fmt.Fprintln(stderr, "This looks like a machine without a browser; using a device code you can enter from another device.")
-	} else if headless() {
-		fmt.Fprintln(stderr, "This looks like a machine without a browser: open the printed link on another device and paste the code back here.")
+		term.Say("No browser here, so sign-in uses a code you enter from another device.")
+	case headless():
+		term.Say("No browser here: open the link below on any device, then paste the code back.")
 	}
-	fmt.Fprintf(stderr, "Signing in to %s (this is separate from any %s you use yourself)...\n", managed.Label(name), managed.Label(name))
-	if err := agent.Login(ctx, settings, extra, input, os.Stderr, os.Stderr); err != nil {
-		return "", fmt.Errorf("sign-in did not complete: %w", err)
+	term.Ask("Sign in to "+label, "separate from any "+label+" you use yourself")
+	quote := &quoteWriter{term: term}
+	err = agent.Login(ctx, settings, extra, input, quote, quote)
+	quote.Flush()
+	if err != nil {
+		return "", fmt.Errorf("sign-in did not finish: %w", err)
 	}
 	if ok, _ := agent.SignedIn(ctx, settings); !ok {
-		return "", fmt.Errorf("sign-in did not complete; run 'diffuse setup' to try again")
+		return "", fmt.Errorf("sign-in did not finish; run 'diffuse setup' to try again")
 	}
+	term.OK("Signed in to "+label, "")
 	return sandbox, nil
+}
+
+func sandboxName() string {
+	if runtime.GOOS == "linux" {
+		return "bubblewrap"
+	}
+	return "isolated"
+}
+
+// quoteWriter shows a vendor tool's sign-in output calmly: indented and quiet, without
+// its own "opening browser" and prompt chatter, but with every link and code intact.
+type quoteWriter struct {
+	term *ui.Term
+	buf  []byte
+}
+
+func (q *quoteWriter) Write(p []byte) (int, error) {
+	q.buf = append(q.buf, p...)
+	for {
+		i := bytes.IndexByte(q.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		q.emit(string(q.buf[:i]))
+		q.buf = q.buf[i+1:]
+	}
+}
+
+// Flush emits a final line that had no newline.
+func (q *quoteWriter) Flush() {
+	q.emit(string(q.buf))
+	q.buf = nil
+}
+
+func (q *quoteWriter) emit(line string) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" || strings.HasPrefix(trimmed, "Opening browser") || strings.HasPrefix(trimmed, "Paste code") {
+		return
+	}
+	if i := strings.Index(trimmed, "https://"); i >= 0 {
+		q.term.Say("    Open this link to sign in:")
+		q.term.Quote(trimmed[i:])
+		q.term.Say("    If you are asked for a code, paste it here and press Enter.")
+		return
+	}
+	q.term.Quote(trimmed)
 }
 
 // updateCommand brings the managed agents to the versions this Diffuse is pinned to.
 // Diffuse itself will update here too once releases are published; until then it is
 // updated by installing a newer build.
-func updateCommand(args []string, stdout, stderr io.Writer) int {
+func updateCommand(args []string, out, stderr io.Writer) int {
 	if len(args) != 0 {
 		fmt.Fprintln(stderr, "diffuse update: takes no arguments")
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	term := ui.New(out)
+	term.Blank()
 	failed := false
 	for _, name := range managed.Names() {
+		label := managed.Label(name)
 		switch installed := managed.Installed(name); {
 		case installed == "":
-			fmt.Fprintf(stdout, "%s: not installed (run 'diffuse setup' to choose it)\n", managed.Label(name))
+			term.Say("%s  %s", label, term.Dim("not installed (run 'diffuse setup' to choose it)"))
 		case managed.Current(name):
-			fmt.Fprintf(stdout, "%s: up to date (%s)\n", managed.Label(name), installed)
+			term.OK(label+" "+installed, "up to date")
 		default:
-			fmt.Fprintf(stdout, "%s: updating %s to %s\n", managed.Label(name), installed, managed.Version(name))
-			if err := managed.Install(ctx, name, stdout); err != nil {
-				fmt.Fprintf(stderr, "diffuse update: %s: %v\n", managed.Label(name), err)
+			bar := term.Progress("Updating "+label+" to "+managed.Version(name), label+" "+managed.Version(name))
+			var total int64
+			if err := managed.Install(ctx, name, func(done, size int64) { total = size; bar.Update(done, size) }); err != nil {
+				bar.Fail(err.Error())
 				failed = true
+				continue
 			}
+			bar.Done(ui.Size(total) + ", checksum verified, still signed in")
 		}
 	}
-	fmt.Fprintln(stdout, "Diffuse: no release channel yet; update by installing a newer build.")
+	term.Say("Diffuse  %s", term.Dim("no release channel yet; update by installing a newer build"))
+	term.Blank()
 	if failed {
 		return 1
 	}
