@@ -1,8 +1,0 @@
-# Allowlist the build context so operator secrets and v1 worktrees cannot enter it.
-*
-!go.mod
-!go.sum
-!src/
-!src/**
-!evals/
-!evals/**

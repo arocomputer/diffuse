@@ -1,10 +1,10 @@
 name: Bug report
-description: Report a reproducible problem in v2 capture or infrastructure.
+description: Report a reproducible problem.
 body:
   - type: markdown
     attributes:
       value: |
-        V2 does not run reviews yet. Report vulnerabilities privately to
+        Report vulnerabilities privately to
         security@aro.computer. Do not attach secrets, .env files, private capture
         manifests, or proprietary source. Use a minimal synthetic reproduction.
   - type: textarea

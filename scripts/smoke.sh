@@ -1,16 +1,12 @@
 #!/bin/sh
 # Test the actual CLI against private, disposable input; no operator repo or model.
-# Pass the absolute binary path, optionally followed by 'container' for UID/CA checks.
+# Pass the absolute binary path.
 set -eu
 umask 077
-[ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = container ]; } || exit 2
+[ "$#" -eq 1 ] || exit 2
 binary=$1
 case "$binary" in /*) ;; *) echo 'Expected an absolute binary path.' >&2; exit 2 ;; esac
 test -x "$binary"
-if [ "$#" -eq 2 ]; then
-    test "$(id -u)" = 10001
-    test -s /etc/ssl/certs/ca-certificates.crt
-fi
 "$binary" version
 "$binary" help > /dev/null
 "$binary" review --help > /dev/null 2>&1

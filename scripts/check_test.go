@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -29,7 +28,6 @@ func TestToolchainPinDriftFails(t *testing.T) {
 	for name, text := range map[string]string{
 		"go.mod":      "module example.invalid/fixture\n\ngo 1.27.3\n",
 		".go-version": "1.27.3\n",
-		"Dockerfile":  "FROM golang:1.27.3-trixie@sha256:" + strings.Repeat("a", 64) + " AS build\n",
 	} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
 			t.Fatal(err)

@@ -1,4 +1,4 @@
-name: V2 CI
+name: CI
 
 on:
   push:
@@ -11,13 +11,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: v2-ci-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  test:
+    name: test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-amd64, runner: ubuntu-24.04}
+          - {name: linux-arm64, runner: ubuntu-24.04-arm}
+          - {name: macos-arm64, runner: macos-15}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,15 +33,27 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache: false # Keep the native build independent of a restored module cache.
-      - name: Check Go
+          cache: false # Keep the build independent of a restored module cache.
+      - name: Check
         run: ./x check
-      - name: Check build and CLI
+      - name: Smoke-test the built binary
         run: |
           ./x smoke
           git diff --exit-code
           git diff --check
-      - name: Lint workflow and shell
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Lint workflows and shell
         run: |
           GOTOOLCHAIN=local go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           actionlint -shellcheck=shellcheck
@@ -66,42 +86,26 @@ jobs:
             --output "$RUNNER_TEMP/$archive"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
           tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/$archive" gitleaks
-      - name: Scan source and reachable v2 history
+      - name: Scan source and reachable history
         run: |
           "$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --redact --no-banner
           "$RUNNER_TEMP/gitleaks" git . --log-opts=HEAD --config .gitleaks.toml --redact --no-banner
 
-  container:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - architecture: amd64
-            runner: ubuntu-24.04
-          - architecture: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build and check the native runtime
-        run: ./x container
-
   gate:
+    # The branch protection rule requires this exact check name; renaming it means
+    # changing that server-side setting first.
     name: v2-ci
     if: always()
-    needs: [check, security, container]
+    needs: [test, lint, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require every check, including both runtime architectures
+      - name: Require every job, on every platform
         env:
-          CHECK: ${{ needs.check.result }}
+          TEST: ${{ needs.test.result }}
+          LINT: ${{ needs.lint.result }}
           SECURITY: ${{ needs.security.result }}
-          CONTAINER: ${{ needs.container.result }}
         run: |
-          test "$CHECK" = success
+          test "$TEST" = success
+          test "$LINT" = success
           test "$SECURITY" = success
-          test "$CONTAINER" = success

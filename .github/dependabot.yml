@@ -1,5 +1,4 @@
-# GitHub reads this from the default branch. It is dormant until installed there;
-# do not replace v1's dependency automation during the v2 bootstrap.
+# GitHub reads this from the default branch.
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -9,14 +8,6 @@ updates:
       interval: weekly
     groups:
       go:
-        patterns: ["*"]
-  - package-ecosystem: docker
-    directory: /
-    target-branch: v2
-    schedule:
-      interval: weekly
-    groups:
-      images:
         patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /

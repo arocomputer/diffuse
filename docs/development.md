@@ -2,12 +2,12 @@
 
 ## Prerequisites
 
-Go **1.27.3** (`go.mod` is authoritative; `.go-version` and the container builder must
-match, and `./x` sets `GOTOOLCHAIN=local` so an old install fails instead of downloading
-another compiler), Git, and a C compiler (race tests). Linux or macOS; native amd64 and
-arm64 Linux run in CI, and the agent sandbox needs Linux with
-[bubblewrap](https://github.com/containers/bubblewrap). Docker is only for the container
-check. No provider credentials, `.env`, database or model calls are needed.
+Go **1.27.3** (`go.mod` is authoritative and `.go-version` must match; `./x` sets
+`GOTOOLCHAIN=local` and checks the version first, so an old install fails with a clear
+message instead of downloading another compiler), Git, and a C compiler (race tests).
+Linux or macOS: CI runs Linux amd64, Linux arm64 and macOS (Apple silicon), and the agent
+sandbox needs Linux with [bubblewrap](https://github.com/containers/bubblewrap). No
+provider credentials, `.env`, database or model calls are needed.
 
 ## Commands
 
@@ -17,14 +17,14 @@ Base work on `v2` (the default branch; `v1` is a preserved snapshot) and see
 | Command | Behavior |
 | --- | --- |
 | `./x` / `./x check` | Formatting, docs/pins/dependency-license checks, module tidy diff, vet, race-enabled uncached tests |
-| `./x test [args]` | Race-enabled tests; arguments are forwarded to `go test` |
+| `./x test [args]` | Race-enabled tests; args go to `go test` and default to `./...` (`./x test ./src/cli -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` / `./x fmt [--check]` | Formatting, tidy diff and vet / rewrite or check formatting |
 | `./x build` | Build `bin/diffuse` |
-| `./x smoke` | Build the binary and test it against a disposable local repository; no Docker, no model |
+| `./x smoke` | Build the binary and test it against a disposable local repository; no model |
 | `./x evals [flags] [DIR]` | Score a profile against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
 | `./x audit` | Workflow and shell lint, advisory and secret scans with tools already on `PATH` |
-| `./x container` | Build the image and run the CLI under a read-only, no-network, non-root runtime |
+| `./x help` | The command list |
 
 Other extra arguments are rejected. Checks write normal Go caches and build artifacts but
 never rewrite source, and they do not load an operator `.env`.
@@ -55,19 +55,15 @@ untracked inclusion, byte-for-byte index preservation and a missing-base failure
 
 ## CI
 
-The required `v2-ci` check depends on `check`, `security` (advisories and secret scans of
-source and reachable history) and the native container jobs on amd64 and arm64;
-failure, cancellation or a skip fails the aggregate. Do not add path filters or a merge
+The required `v2-ci` check is an aggregate that depends on `test` (`./x check` and
+`./x smoke` on Linux amd64, Linux arm64 and macOS), `lint` (workflows and shell) and
+`security` (advisories and secret scans of source and reachable history); failure,
+cancellation or a skip in any of them fails it. The aggregate keeps its name because the
+branch protection rule requires that exact string. Do not add path filters or a merge
 queue that would leave it pending. Runners and actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
-provider secret.
-
-The container check builds the image (the builder runs `go vet` and the race tests with
-networking off), then runs the CLI as UID 10001 with a read-only root, no network, all
-capabilities dropped and `no-new-privileges`, capturing a synthetic edit in a tmpfs
-repository. It is a packaging regression test, not an agent sandbox; base image digests
-are pinned but later apt downloads are not. Use `./x smoke` natively if Docker is
-unavailable, and report the container check as not run.
+provider secret. There is no container image: Diffuse is a CLI, and the agent sandbox is
+bubblewrap, not Docker.
 
 ## Repository policy
 
@@ -121,8 +117,7 @@ plus `SHA256SUMS` and a CycloneDX SBOM (`go run ./scripts/sbom VERSION`). Cuttin
    `gh attestation verify FILE --repo arocomputer/diffuse`, run one real review, then
    publish the draft by hand.
 
-Undecided: a container registry and image name, a support policy, package managers, and a
-documentation site. The action versions pinned in the workflow were looked up when it was
+Undecided: a support policy, package managers, and a documentation site. The action versions pinned in the workflow were looked up when it was
 written and have not been exercised.
 
 ## Troubleshooting
