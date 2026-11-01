@@ -8,6 +8,7 @@ import (
 
 	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
+	"github.com/arocomputer/diffuse/src/providers"
 	"github.com/arocomputer/diffuse/src/ui"
 )
 
@@ -15,7 +16,7 @@ func TestSetupWritesAnAPIReviewerWithoutPrompting(t *testing.T) {
 	isolatedHome(t)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	code, out, diagnostic := invoke(t, "setup", "--reviewer", "anthropic", "--model", "some-model")
-	if code != 0 || !strings.Contains(out, "ok Ready  Anthropic API, model some-model") || !strings.Contains(out, "warn ANTHROPIC_API_KEY is not set") || !strings.Contains(out, "diffuse review --dry-run") {
+	if code != 0 || !strings.Contains(out, "ok Ready  Anthropic, model some-model") || !strings.Contains(out, "warn ANTHROPIC_API_KEY is not set") || !strings.Contains(out, "diffuse review --dry-run") {
 		t.Fatalf("anthropic: %d %q %q", code, out, diagnostic)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
@@ -30,9 +31,39 @@ func TestSetupWritesAnAPIReviewerWithoutPrompting(t *testing.T) {
 	}
 }
 
+func TestEveryProviderPresetSetsUpWithItsOwnEndpointKeyAndDefaultModel(t *testing.T) {
+	for _, preset := range providers.All() {
+		isolatedHome(t)
+		args := []string{"setup", "--reviewer", preset.ID}
+		if preset.Model == "" {
+			args = append(args, "--model", "local-model")
+		}
+		if code, out, diagnostic := invoke(t, args...); code != 0 {
+			t.Fatalf("%s: %d %s %s", preset.ID, code, out, diagnostic)
+		}
+		_, profile, err := backendResolveFor()
+		if err != nil {
+			t.Fatalf("%s: %v", preset.ID, err)
+		}
+		wantKind := "api"
+		if preset.Protocol == "messages" {
+			wantKind = "anthropic"
+		}
+		endpoint := profile.Endpoint
+		if endpoint != preset.Endpoint {
+			t.Errorf("%s: endpoint %q, want %q", preset.ID, endpoint, preset.Endpoint)
+		}
+		if profile.Kind != wantKind || (preset.Model != "" && profile.Model != preset.Model) || (preset.KeyEnv != "" && profile.APIKeyEnv != preset.KeyEnv) {
+			t.Errorf("%s: profile %+v does not match its preset %+v", preset.ID, profile, preset)
+		}
+	}
+}
+
+func backendResolveFor() (string, config.Profile, error) { return backend.Resolve("") }
+
 func TestSetupRejectsIncompleteOrUnknownChoicesWithoutWriting(t *testing.T) {
 	isolatedHome(t)
-	for _, args := range [][]string{{}, {"--reviewer", "gpt"}, {"--reviewer", "anthropic"}, {"--reviewer", "api", "--model", "m"}, {"--reviewer", "api", "--endpoint", "http://unsafe.example/x", "--model", "m"}, {"stray"}} {
+	for _, args := range [][]string{{}, {"--reviewer", "gpt"}, {"--reviewer", "ollama"}, {"--reviewer", "api", "--model", "m"}, {"--reviewer", "api", "--endpoint", "http://unsafe.example/x", "--model", "m"}, {"stray"}} {
 		if code, _, _ := invoke(t, append([]string{"setup"}, args...)...); code != 2 {
 			t.Errorf("setup %v: exit %d, want 2", args, code)
 		}
@@ -61,15 +92,31 @@ func TestTheMenuMarksWhatTheMachineHasAndRepeatsUntilValid(t *testing.T) {
 	answers := []string{"9", "x", "4"}
 	ask := func(string) string { a := answers[0]; answers = answers[1:]; return a }
 	var shown bytes.Buffer
-	if got := chooseReviewer(ui.With(&shown, false, false), ask); got != "openai" {
+	if got, _ := chooseReviewer(ui.With(&shown, false, false), ask); got != "openai" {
 		t.Fatalf("picked %q", got)
 	}
 	menu := shown.String()
-	if !strings.Contains(menu, "yours is left alone") || !strings.Contains(menu, "OPENAI_API_KEY found") || strings.Contains(menu, "ANTHROPIC_API_KEY found") || strings.Count(menu, "Please enter 1 to 5") != 2 {
+	if !strings.Contains(menu, "yours is left alone") || !strings.Contains(menu, "OPENAI_API_KEY found") || strings.Contains(menu, "ANTHROPIC_API_KEY found") || strings.Count(menu, "Please enter 1 to 7") != 2 {
 		t.Fatalf("menu = %q", menu)
 	}
-	if got := chooseReviewer(ui.With(&shown, false, false), func(string) string { return "" }); got != "claude" {
+	if got, _ := chooseReviewer(ui.With(&shown, false, false), func(string) string { return "" }); got != "claude" {
 		t.Fatalf("the default must be Claude Code, got %q", got)
+	}
+}
+
+func TestOptionSevenAcceptsAPresetNameOrAURL(t *testing.T) {
+	var shown bytes.Buffer
+	answers := []string{"7", "nonsense", "GROQ?", "Mistral"}
+	ask := func(string) string { a := answers[0]; answers = answers[1:]; return a }
+	if got, endpoint := chooseReviewer(ui.With(&shown, false, false), ask); got != "mistral" || endpoint != "" {
+		t.Fatalf("a provider name: %q %q", got, endpoint)
+	}
+	answers = []string{"7", "http://127.0.0.1:8000/v1/chat/completions"}
+	if got, endpoint := chooseReviewer(ui.With(&shown, false, false), ask); got != "api" || endpoint != "http://127.0.0.1:8000/v1/chat/completions" {
+		t.Fatalf("a URL: %q %q", got, endpoint)
+	}
+	if strings.Count(shown.String(), "Please enter one of the names above, or a URL") != 2 {
+		t.Fatalf("bad entries must be re-asked: %q", shown.String())
 	}
 }
 

@@ -18,6 +18,8 @@ Usage: ./x <command>
   fmt [--check]    format Go code, or only check it
   lint             format, module tidiness and vet only (fast)
   docs             Markdown links, the Go version pin and dependency licenses
+  providers        regenerate src/providers/table.go from the models.dev catalogue
+                   (needs network; run when releasing)
   evals [flags]    score a profile against labelled cases; sends their source to the
                    provider, so it is never part of `check`
   audit            advisory, secret, workflow and shell scans (needs govulncheck,
@@ -55,7 +57,7 @@ case "$command" in
             usage >&2; exit 2
         fi
         ;;
-    check|lint|docs|build|smoke|audit)
+    check|lint|docs|build|smoke|audit|providers)
         [ "$#" -eq 0 ] || { usage >&2; exit 2; }
         ;;
     *) usage >&2; exit 2 ;;
@@ -92,6 +94,7 @@ case "$command" in
             /bin/sh scripts/smoke.sh "$PWD/bin/diffuse"
         ;;
     evals) go run ./scripts/evals "$@" ;;
+    providers) go run ./scripts/providers ;;
     audit)
         for tool in govulncheck actionlint shellcheck gitleaks; do
             command -v "$tool" >/dev/null 2>&1 || {

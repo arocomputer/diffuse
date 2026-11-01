@@ -21,9 +21,9 @@ import (
 )
 
 // Profile selects how a review executes. Zero budget fields mean "use the default".
-// Kind "api" calls a Chat Completions endpoint; "anthropic" and "openai" call those
-// providers' Messages and Responses APIs with your key; "claude", "codex" and
-// "command" run an external agent that signs in with its own login or key.
+// Kind "api" calls an OpenAI-style Chat Completions endpoint (which almost every
+// provider offers); "anthropic" calls Anthropic's Messages API with your key; "claude",
+// "codex" and "command" run an external agent that signs in with its own login or key.
 type Profile struct {
 	Kind                string   `toml:"kind,omitempty"`
 	Endpoint            string   `toml:"endpoint,omitempty"`
@@ -55,7 +55,6 @@ const DefaultAPIKeyEnv = "DIFFUSE_API_KEY"
 // the provider itself, so a profile only needs a model.
 var hosted = map[string]struct{ endpoint, keyEnv string }{
 	"anthropic": {"https://api.anthropic.com/v1/messages", "ANTHROPIC_API_KEY"},
-	"openai":    {"https://api.openai.com/v1/responses", "OPENAI_API_KEY"},
 }
 
 var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
@@ -112,7 +111,7 @@ func (f File) validate() error {
 			return fmt.Errorf("profile name %q must be 1-32 lowercase letters, digits, '-' or '_'", name)
 		}
 		switch profile.Kind {
-		case "", "api", "anthropic", "openai", "claude", "codex", "command":
+		case "", "api", "anthropic", "claude", "codex", "command":
 		default:
 			return fmt.Errorf("profile %s: unsupported kind %q", name, profile.Kind)
 		}
@@ -157,7 +156,7 @@ func (f File) Resolve(getenv func(string) string, selected string) (string, Prof
 		if profile.Endpoint == "" || profile.Model == "" {
 			return "", Profile{}, fmt.Errorf("profile %q needs an endpoint and a model", name)
 		}
-	case "anthropic", "openai":
+	case "anthropic":
 		if profile.Model == "" {
 			return "", Profile{}, fmt.Errorf("profile %q needs a model", name)
 		}

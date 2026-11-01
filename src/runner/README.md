@@ -11,7 +11,7 @@ adapters in `src/agent` do, with a bubblewrap sandbox on Linux (see
 [agents](../../docs/agents.md)).
 
 `chat.go` drives an explicitly configured investigation over one of three protocols
-(Chat Completions, Anthropic Messages, OpenAI Responses).
+(Chat Completions and Anthropic Messages).
 Only bounded read/search functions over frozen admitted bytes are exposed; no
 shell, live filesystem, network tool, plugin or repository build is available.
 The HTTP transport has no automatic redirects, proxies, retries or fallbacks.

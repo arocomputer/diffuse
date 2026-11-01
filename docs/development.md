@@ -22,6 +22,7 @@ Base work on `v2` (the default branch; `v1` is a preserved snapshot) and see
 | `./x lint` / `./x fmt [--check]` | Formatting, tidy diff and vet / rewrite or check formatting |
 | `./x build` | Build `bin/diffuse` |
 | `./x smoke` | Build the binary and test it against a disposable local repository; no model |
+| `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
 | `./x evals [flags] [DIR]` | Score a profile against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
 | `./x audit` | Workflow and shell lint, advisory and secret scans with tools already on `PATH` |
 | `./x help` | The command list |

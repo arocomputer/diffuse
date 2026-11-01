@@ -6,6 +6,8 @@ package backend
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -43,10 +45,10 @@ func Open(selected string) (engine.Investigator, config.Profile, error) {
 	if err != nil {
 		return nil, profile, err
 	}
-	if protocol, isAPI := map[string]string{"api": runner.Chat, "anthropic": runner.Messages, "openai": runner.Responses}[profile.Kind]; isAPI {
+	if protocol, isAPI := map[string]string{"api": runner.Chat, "anthropic": runner.Messages}[profile.Kind]; isAPI {
 		key := os.Getenv(profile.APIKeyEnv)
-		if key == "" && (profile.Kind == "anthropic" || profile.Kind == "openai") {
-			return nil, profile, fmt.Errorf("%s is not set; export your %s API key", profile.APIKeyEnv, profile.Kind)
+		if key == "" && NeedsKey(profile) {
+			return nil, profile, fmt.Errorf("%s is not set; export your API key", profile.APIKeyEnv)
 		}
 		client, err := runner.New(runner.Config{Protocol: protocol, Endpoint: profile.Endpoint, Model: profile.Model, APIKey: key, MaxRequests: profile.MaxRequests, MaxToolCalls: profile.MaxToolCalls, MaxCompletionTokens: profile.MaxCompletionTokens, Timeout: timeout})
 		if err != nil {
@@ -66,6 +68,17 @@ func Open(selected string) (engine.Investigator, config.Profile, error) {
 		return nil, profile, err
 	}
 	return client, profile, nil
+}
+
+// NeedsKey reports whether a model-API profile must have its key variable set: any
+// hosted endpoint does; a local server on a loopback address does not.
+func NeedsKey(profile config.Profile) bool {
+	u, err := url.Parse(profile.Endpoint)
+	if err != nil {
+		return true
+	}
+	ip := net.ParseIP(u.Hostname())
+	return profile.Kind == "anthropic" || ip == nil || !ip.IsLoopback()
 }
 
 // Timeout parses the profile's optional time budget; zero means the adapter default.

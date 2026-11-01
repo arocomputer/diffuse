@@ -14,13 +14,36 @@ A review uses the profile named by `--profile`, else `DIFFUSE_PROFILE`, else
 `default_profile`. There are no per-run overrides, so a review is reproducible from its
 profile. Names are 1-32 lowercase letters, digits, `-` or `_`.
 
-## Profile kinds
+## Providers and kinds
+
+You normally don't write a profile: `diffuse setup` does. Providers are **data, not code**:
+a name, a request URL, the variable holding its key, and a default model, generated from
+the [models.dev](https://models.dev) catalogue (MIT) and committed in `src/providers`. They
+all speak one of two protocols (OpenAI-style Chat Completions, which nearly every provider
+offers, or Anthropic's Messages), so adding one is a table row, not new code.
+
+| Provider (`--reviewer`) | Key variable | Default model |
+| --- | --- | --- |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
+| `openai` | `OPENAI_API_KEY` | `gpt-6.1-sol` |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-5.5` |
+| `opencode`, `opencode-go` | `OPENCODE_API_KEY` | `claude-sonnet-5-5`, `kimi-k3.1-pro` |
+| `google`, `xai`, `deepseek`, `mistral` | `GOOGLE_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY` | `gemini-4-argon`, `grok-4.7`, `deepseek-v4-pro`, `mistral-large-4` |
+| `ollama`, `lmstudio` | none (a local server on `127.0.0.1`) | name the model you have loaded |
+| `api` | `api_key_env` in the profile | name it, with `--endpoint` |
+
+Defaults are mid-priced flagship models chosen by hand, not "the newest": the newest tool
+calling model is often the cheapest tier, a free preview or an experiment. The generator
+checks each default still exists and can call tools, and prints newer models for a person
+to consider. Any model the provider offers works: pass `--model`, or edit the profile. The
+table is a snapshot (`providers.Snapshot`); refresh it with `./x providers` when releasing.
+
+A profile stores the result in one of these kinds:
 
 | Kind | Runs | Needs |
 | --- | --- | --- |
-| `api` | An OpenAI-compatible Chat Completions endpoint (Ollama, vLLM, OpenRouter, Azure chat, Gemini's compatibility endpoint) | `endpoint`, `model`; key in `api_key_env` (default `DIFFUSE_API_KEY`) if the server wants one |
+| `api` | An OpenAI-style Chat Completions endpoint (every provider above except Anthropic, plus vLLM, Azure chat and anything compatible) | `endpoint`, `model`; key in `api_key_env`, required unless the endpoint is on `127.0.0.1` |
 | `anthropic` | Anthropic's Messages API | `model`; key in `ANTHROPIC_API_KEY` |
-| `openai` | OpenAI's Responses API, stateless | `model`; key in `OPENAI_API_KEY` |
 | `claude` | Diffuse's own copy of Claude Code, in a sandbox ([agents](agents.md)) | signed in by `diffuse setup` |
 | `codex` | Diffuse's own copy of Codex, in a sandbox | signed in by `diffuse setup` |
 | `command` | Any program: prompt on stdin, JSON report on stdout | `command` |
@@ -35,7 +58,7 @@ pass_env = ["ANTHROPIC_API_KEY"]  # optional: variables forwarded to the agent
 sandbox = "bwrap"                 # bwrap (default when installed) or none
 
 [profile.sonnet]
-kind = "anthropic"                # or "openai"
+kind = "anthropic"
 model = "your-model-id"
 
 [profile.local]
@@ -59,25 +82,24 @@ subprocess environment, the result or saved history.
 
 ## API protocols
 
-The three API kinds share one bounded loop, the same two captured-source tools and the
+The two API protocols share one bounded loop, the same two captured-source tools and the
 same report validation. Endpoints must be HTTPS (or literal loopback HTTP); URL
 credentials, queries and fragments are rejected; there are no redirects, proxies,
-retries or fallbacks. A missing key for `anthropic` or `openai` fails before any source
-is captured.
+retries or fallbacks. A missing key for a hosted endpoint fails before any source is
+captured.
 
 - **Chat Completions** needs function tools, JSON-object output, `max_completion_tokens`
   and `store:false` together; a model-specific restriction is an error, not a reason to
   silently change parameters.
 - **Anthropic Messages** sends `x-api-key` and `anthropic-version: 2023-06-01` with
   client tools; assistant content is replayed verbatim.
-- **OpenAI Responses** runs with `store:false` and replays reasoning items with their
-  encrypted content between tool turns.
 
 The final message may be wrapped in a Markdown fence or short prose; the JSON inside is
 still decoded strictly and validated. Not supported: streaming, Gemini's native API,
-Azure OpenAI's `api-key` header, Bedrock and Vertex request signing. The Anthropic and
-OpenAI protocols were implemented from the providers' documentation and tested against
-fakes; no live request has been made.
+Azure OpenAI's `api-key` header, OpenAI's Responses API (Chat Completions covers OpenAI),
+Bedrock and Vertex request signing. The provider endpoints were taken from the
+catalogue and the providers' documentation and tested against fakes; no live request has
+been made to any of them.
 
 | Profile field | Default | Allowed |
 | --- | --- | --- |

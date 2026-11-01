@@ -13,8 +13,6 @@ const (
 	Chat = "chat"
 	// Messages is the Anthropic Messages API.
 	Messages = "messages"
-	// Responses is the OpenAI Responses API, used statelessly (store=false).
-	Responses = "responses"
 )
 
 // turn is one assistant reply in a protocol-neutral shape.
@@ -60,8 +58,6 @@ func (c *Client) newProtocol() protocol {
 	switch c.config.Protocol {
 	case Messages:
 		return &messagesProtocol{}
-	case Responses:
-		return &responsesProtocol{}
 	default:
 		return &chatProtocol{}
 	}
