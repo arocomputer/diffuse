@@ -1,9 +1,10 @@
 // Package publish owns posting a validated review to a GitHub pull request from a CI
 // job over the REST API with the job's own token: one summary comment edited in place,
-// each finding inline once (found again by its fingerprint marker on a bot-authored
-// comment) and a check run. It must not post unless the reviewed commit is still the
-// pull request's head, approve or request changes, write model text with mentions,
-// images or HTML comments intact, or name the product.
+// each finding inline once (found again by its fingerprint marker on a comment written
+// by the publisher's own bot login) and a check run. It must not post unless the
+// reviewed commit is still the pull request's head, approve or request changes, write
+// model text with mentions, images, media or iframe tags or HTML comments intact, or
+// name the product.
 package publish
 
 import (
@@ -36,7 +37,13 @@ const (
 var (
 	findingMarker = regexp.MustCompile(`<!-- diffuse:finding:([a-f0-9]{12}) -->`)
 	reviewsMarker = regexp.MustCompile(`<!-- diffuse:reviews:([0-9]+) -->`)
+	// remoteTag opens an HTML element GitHub would render with remote content.
+	remoteTag = regexp.MustCompile(`(?i)<(img|picture|source|iframe|video|audio)\b`)
 )
+
+// DefaultBotLogin is the login GitHub Actions' own token posts as. Only comments by
+// the publisher's login carry markers Diffuse trusts.
+const DefaultBotLogin = "github-actions[bot]"
 
 var (
 	repoName  = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
@@ -50,14 +57,18 @@ type Target struct {
 	Number  int
 	HeadSHA string
 	Token   string
+	// BotLogin is the login the token posts as; markers on any other author's comment
+	// are ignored. Empty means DefaultBotLogin.
+	BotLogin string
 }
 
 // TargetFromEnv reads a GitHub Actions pull_request job: GITHUB_REPOSITORY,
 // GITHUB_TOKEN, GITHUB_API_URL and the event payload at GITHUB_EVENT_PATH. The
 // pull request number and head may instead come from DIFFUSE_GITHUB_PR and
-// DIFFUSE_GITHUB_SHA for other CI systems.
+// DIFFUSE_GITHUB_SHA for other CI systems, and DIFFUSE_BOT_LOGIN names the login a
+// token other than the Actions token posts as, such as an App's <slug>[bot].
 func TargetFromEnv(getenv func(string) string, readFile func(string) ([]byte, error)) (Target, error) {
-	t := Target{API: getenv("GITHUB_API_URL"), Repo: getenv("GITHUB_REPOSITORY"), Token: getenv("GITHUB_TOKEN"), HeadSHA: getenv("DIFFUSE_GITHUB_SHA")}
+	t := Target{API: getenv("GITHUB_API_URL"), Repo: getenv("GITHUB_REPOSITORY"), Token: getenv("GITHUB_TOKEN"), HeadSHA: getenv("DIFFUSE_GITHUB_SHA"), BotLogin: getenv("DIFFUSE_BOT_LOGIN")}
 	if t.API == "" {
 		t.API = "https://api.github.com"
 	}
@@ -131,6 +142,9 @@ func Publish(ctx context.Context, t Target, id string, result engine.ReviewResul
 	}
 	if report.Outcome != engine.Completed && report.Outcome != engine.Partial && report.Outcome != engine.Failed && report.Outcome != engine.Cancelled {
 		return Published{}, errors.New("unknown review outcome")
+	}
+	if t.BotLogin == "" {
+		t.BotLogin = DefaultBotLogin
 	}
 	c := &client{target: t, http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	current, err := c.currentHead(ctx)
@@ -237,14 +251,20 @@ func (c *client) send(ctx context.Context, method, path string, body any) (int, 
 }
 
 // item is what matters about a listed comment or review: who wrote it and its text.
-// Only a Bot author counts for Diffuse's own markers, so a person cannot suppress a
-// finding or hijack the summary by planting one.
+// Only the publisher's own bot login counts for Diffuse's own markers, so neither a
+// person nor another bot can suppress a finding or hijack the summary by planting one.
 type item struct {
 	ID   int64  `json:"id"`
 	Body string `json:"body"`
 	User struct {
-		Type string `json:"type"`
+		Type  string `json:"type"`
+		Login string `json:"login"`
 	} `json:"user"`
+}
+
+// own reports whether the publisher's own bot wrote it.
+func (c *client) own(it item) bool {
+	return it.User.Type == "Bot" && it.User.Login == c.target.BotLogin
 }
 
 // currentHead asks GitHub for the pull request's head commit as it is now.
@@ -296,7 +316,7 @@ func (c *client) list(ctx context.Context, path string) ([]item, error) {
 }
 
 // postedFindings collects the fingerprints of findings already on the pull request,
-// from bot-authored inline review comments and review bodies (the fallback form).
+// from the bot's own inline review comments and review bodies (the fallback form).
 func (c *client) postedFindings(ctx context.Context) (map[string]bool, error) {
 	posted := map[string]bool{}
 	for _, path := range []string{fmt.Sprintf("/repos/%s/pulls/%d/comments", c.target.Repo, c.target.Number), fmt.Sprintf("/repos/%s/pulls/%d/reviews", c.target.Repo, c.target.Number)} {
@@ -305,7 +325,7 @@ func (c *client) postedFindings(ctx context.Context) (map[string]bool, error) {
 			return nil, err
 		}
 		for _, it := range items {
-			if it.User.Type != "Bot" {
+			if !c.own(it) {
 				continue
 			}
 			for _, match := range findingMarker.FindAllStringSubmatch(it.Body, -1) {
@@ -317,22 +337,31 @@ func (c *client) postedFindings(ctx context.Context) (map[string]bool, error) {
 }
 
 // publishSummary creates the pull request's one summary comment or edits it in place,
-// carrying the count of reviews published so far forward.
+// carrying the count of reviews published so far forward. The newest trusted summary
+// (last in list order) is the one edited. A summary GitHub refuses to edit (another
+// identity wrote it under the same login, or the token lost the right) is left alone
+// and a new one is created, so the run still publishes; being newer, that successor
+// is the one every later run edits, so the old one is not retried and multiplied.
 func (c *client) publishSummary(ctx context.Context, result engine.ReviewResult, view engine.View) error {
 	comments, err := c.list(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number))
 	if err != nil {
 		return err
 	}
-	for _, comment := range comments {
-		if comment.User.Type != "Bot" || !strings.Contains(comment.Body, summaryMarker) {
-			continue
+	var newest *item
+	for i := range comments {
+		if c.own(comments[i]) && strings.Contains(comments[i].Body, summaryMarker) {
+			newest = &comments[i]
 		}
+	}
+	if newest != nil {
 		reviews := 0
-		if match := reviewsMarker.FindStringSubmatch(comment.Body); match != nil {
+		if match := reviewsMarker.FindStringSubmatch(newest.Body); match != nil {
 			reviews, _ = strconv.Atoi(match[1])
 		}
-		_, err := c.send(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", c.target.Repo, comment.ID), map[string]any{"body": renderSummary(result, view, reviews+1)})
-		return err
+		status, err := c.send(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", c.target.Repo, newest.ID), map[string]any{"body": renderSummary(result, view, reviews+1)})
+		if err == nil || status < 400 {
+			return err
+		}
 	}
 	_, err = c.post(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number), map[string]any{"body": renderSummary(result, view, 1)})
 	return err
@@ -507,8 +536,9 @@ func count(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
-// safe makes model-written text harmless in GitHub Markdown: no mentions, no
-// remote images, no HTML comments (which could forge a marker).
+// safe makes model-written text harmless in GitHub Markdown: no mentions, no remote
+// images or media (Markdown or raw HTML tags, in any case), no HTML comments (which
+// could forge a marker).
 func safe(text string, limit int) string {
 	if len(text) > limit {
 		text = text[:limit] + "…"
@@ -516,6 +546,7 @@ func safe(text string, limit int) string {
 	text = strings.ReplaceAll(text, "@", "@​")
 	text = strings.ReplaceAll(text, "![", "!​[")
 	text = strings.ReplaceAll(text, "<!--", "<​!--")
+	text = remoteTag.ReplaceAllString(text, "<​$1")
 	return strings.ToValidUTF8(text, "�")
 }
 

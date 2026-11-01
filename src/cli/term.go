@@ -1,8 +1,8 @@
-// Terminal output: a heading, check-marked steps, a download
-// bar, and quiet quoting of a vendor tool's own output. It uses only the standard
-// library. Color and live redraw are used only when the output is a terminal, NO_COLOR
-// is unset and TERM is not "dumb"; anywhere else (a pipe, CI, a log file) the same
-// information prints as plain, stable lines.
+// Terminal output: a heading, check-marked steps, a download bar, and quiet quoting
+// of a vendor tool's own output. Color and live redraw are used only when the output
+// is a terminal (golang.org/x/term reads its size), NO_COLOR is unset and TERM is not
+// "dumb"; anywhere else (a pipe, CI, a log file) the same information prints as plain,
+// stable lines.
 
 package main
 
@@ -50,9 +50,6 @@ func New(out io.Writer) *Term {
 
 // With builds a Term with fixed capabilities, for tests.
 func With(out io.Writer, tty, color bool) *Term { return &Term{out: out, tty: tty, color: color} }
-
-// Live reports whether the stream is an interactive terminal.
-func (t *Term) Live() bool { return t.tty }
 
 // Colored reports whether styles are drawn: a terminal with NO_COLOR unset.
 func (t *Term) Colored() bool { return t.color }

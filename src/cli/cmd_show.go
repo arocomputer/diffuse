@@ -51,16 +51,6 @@ func openHistory(ctx context.Context, stderr io.Writer) *history {
 	return h
 }
 
-// Get returns a saved record and marks the run as recorded.
-func (h *history) Get(id string) (store.Record, error) {
-	if h.store == nil {
-		return store.Record{}, store.ErrNotFound
-	}
-	record, err := h.store.Get(id)
-	h.active = h.active || err == nil
-	return record, err
-}
-
 func (h *history) begin(id, head string) bool {
 	if h.store == nil {
 		return false
@@ -82,7 +72,8 @@ func (h *history) finish(id string, result engine.ReviewResult) {
 	}
 }
 
-func (h *history) recording(string) bool { return h.active }
+// recording reports whether this run's result is being saved.
+func (h *history) recording() bool { return h.active }
 
 // stateExit maps the state of a review that has no result yet to an exit code.
 func stateExit(state store.State) int {

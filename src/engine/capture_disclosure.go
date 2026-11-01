@@ -25,7 +25,10 @@ type Exclusion struct {
 }
 
 // Disclose clones admitted source from both sides and strips withheld diff quotes.
-// Rules are conservative heuristics, not a comprehensive secret detector.
+// Rules are conservative heuristics, not a comprehensive secret detector. A changed
+// file that is binary on the side a review would read (head, or base when the change
+// deleted it) is withheld too, with the reason "binary file": no reviewer can read it
+// as text, so it is never required for, or counted as, coverage.
 func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	allow, deny := map[string]bool{}, map[string]bool{}
 	for i, list := range [][]string{policy.Allow, policy.Deny} {
@@ -63,6 +66,10 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	out.Request.ChangedFiles = append([]string(nil), input.Request.ChangedFiles...)
 	out.Request.Lines = nil
 	out.Request.ExcludedFiles = nil
+	changed := map[string]bool{}
+	for _, name := range input.Request.ChangedFiles {
+		changed[name] = true
+	}
 	var excluded []Exclusion
 	withheld := map[string]bool{}
 	for _, name := range ordered {
@@ -74,6 +81,9 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 			reason = "operator policy"
 		} else if !allow[name] {
 			reason = sensitive(name, input.BaseFiles[name].Content, input.Files[name].Content)
+		}
+		if reason == "" && changed[name] && binaryChange(name, input.BaseFiles, input.Files) {
+			reason = "binary file"
 		}
 		if reason != "" {
 			excluded = append(excluded, Exclusion{name, reason})
@@ -111,6 +121,16 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	sort.Strings(policy.Deny)
 	out.Request.Identity.ContextDigest = contextDigest(out.BaseFiles, out.Files, &policy, excluded)
 	return out, excluded, nil
+}
+
+// binaryChange reports whether the side a review reads of a changed file (head, or
+// base when the change deleted it) is not text.
+func binaryChange(name string, base, head map[string]File) bool {
+	file, ok := head[name]
+	if !ok {
+		file = base[name]
+	}
+	return !textSource(file.Content)
 }
 
 // sensitive examines both revisions so deleting a credential cannot disclose it.

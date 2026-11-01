@@ -93,12 +93,17 @@ on Linux. It starts with an empty filesystem and exposes these host paths only:
   without exposing its containing directory.
 - Read-only `/var/lib/ca-certificates`, when present, so openSUSE's
   `/etc/ssl/ca-bundle.pem` symlink can reach its trust store.
-- The agent's private home, writable for its sign-in and state; the captured workspace,
-  read-only; and this run's output and temp directories, writable.
-- The resolved agent executable's entire directory, read-only, even when it is inside
-  the writable agent home. This supports the `executable` setting and adjacent helpers.
-  An executable symlink is resolved before launch; its launcher directory and unrelated
-  operator `PATH` directories are not exposed.
+- The agent's private home, read-only, with its own state directory in it (`.claude`
+  or `.codex`, holding the sign-in) writable; the captured workspace, read-only; and
+  this run's output and temp directories, writable. Because the home itself is
+  read-only, the agent cannot unlink or rename `bin`, or a symlink standing in for it,
+  and plant an executable that the next run or the unsandboxed sign-in would launch.
+- The resolved agent executable's entire directory, read-only, also when it lies
+  outside the home. This supports the `executable` setting and adjacent helpers.
+  The executable, the home and the run directories are symlink-resolved before launch
+  (a relocated `~/.diffuse` is bound at its real path only), so no writable alias of
+  the home reaches the executable; the launcher directory and unrelated operator
+  `PATH` directories are not exposed.
 
 The sandbox also has its own `/proc` for an isolated PID namespace, a minimal `/dev`
 and a fresh writable `/tmp`. IPC and UTS namespaces are isolated, capabilities are

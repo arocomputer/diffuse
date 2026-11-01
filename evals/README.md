@@ -35,7 +35,7 @@ deleted; **clean**, a correct change; **trap**, correct code that looks suspicio
 | `go-removed-close` | Go | removed | `defer f.Close()` deleted, leaking a file per log counted; anchored on the adjacent added line | 1 |
 | `go-trap-constant-time` | Go | trap | HMAC check with `subtle.ConstantTimeCompare(...) == 1` and an unchecked hash `Write` | 0 |
 | `go-trap-guarded-division` | Go | trap | Divisions guarded against zero and a clamped `rank-1` percentile index | 0 |
-| `go-unchecked-error` | Go | defect | Read and parse errors ignored, returning a zero value as success | 1 |
+| `go-unchecked-error` | Go | defect | The read error is discarded, so a missing or unreadable file fails with the unmarshal error for empty input and the real cause is masked | 1 |
 | `go-version-compare` | Go | defect | Versions compared as strings, so "1.9.0" counts as newer than "1.10.0" | 1 |
 | `py-clean-helper` | Python | clean | A new, correct helper | 0 |
 | `py-clean-reformat` | Python | clean | A formatter pass: quotes, spacing, wrapping and split imports | 0 |

@@ -11,11 +11,13 @@ import (
 
 // Event is one line of a session's event stream: a read that counts toward coverage,
 // an accepted finding, or an accepted finish. The stream is written as it happens, so
-// a run that is killed still leaves what it had accepted.
+// a run that is killed still leaves what it had accepted. The diffuse reviewer passes
+// no writer; the planned stdio tool server for the agents streams it to a file.
 type Event struct {
 	// Type is "read", "finding" or "finish".
 	Type string `json:"type"`
-	// Side, Path, Start and End describe a read: the lines actually returned.
+	// Side, Path, Start and End describe a read: the lines actually returned, none
+	// for an empty file.
 	Side  string `json:"side,omitempty"`
 	Path  string `json:"path,omitempty"`
 	Start int    `json:"start,omitempty"`

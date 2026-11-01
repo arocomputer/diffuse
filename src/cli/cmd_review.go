@@ -121,7 +121,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	history.finish(id, result)
 	var outputErr error
 	switch {
-	case *format == "json" && history.recording(id):
+	case *format == "json" && history.recording():
 		outputErr = json.NewEncoder(stdout).Encode(struct {
 			engine.ReviewResult
 			ReviewID string `json:"review_id"`
@@ -136,7 +136,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 			scope = fmt.Sprintf("%s…HEAD", firstNonEmpty(*base, fmt.Sprintf("%.8s", prepared.Request().Identity.BaseSHA)))
 		}
 		view := reviewView{Scope: scope, Reviewer: headerReviewer(used)}
-		if history.recording(id) {
+		if history.recording() {
 			view.ID = id
 		}
 		term := New(stdout)
@@ -146,15 +146,24 @@ func review(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse review: output failed")
 		return 3
 	}
-	if *post && ctx.Err() == nil {
+	if *post {
+		// A cancelled review still posts its check, so the pull request shows the run
+		// was stopped; that goes out on a fresh short budget since ctx is already done.
 		publishing, finish := context.WithTimeout(ctx, 2*time.Minute)
+		if ctx.Err() != nil {
+			publishing, finish = context.WithTimeout(context.Background(), 15*time.Second)
+		}
 		published, err := publish.Publish(publishing, target, id, result)
 		finish()
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse review: --publish:", err)
 			return 3
 		}
-		fmt.Fprintf(stderr, "Published to %s#%d: %d new inline comment(s), %d in the review body, %d already posted; summary updated.\n", target.Repo, target.Number, published.Inline, published.InBody, published.Repeated)
+		if result.Report.Outcome == engine.Cancelled {
+			fmt.Fprintf(stderr, "Published the cancelled check to %s#%d.\n", target.Repo, target.Number)
+		} else {
+			fmt.Fprintf(stderr, "Published to %s#%d: %d new inline comment(s), %d in the review body, %d already posted; summary updated.\n", target.Repo, target.Number, published.Inline, published.InBody, published.Repeated)
+		}
 	}
 	return reviewExit(result.Report)
 }

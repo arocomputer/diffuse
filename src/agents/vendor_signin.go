@@ -19,7 +19,7 @@ import (
 // never reads or stores the credential itself.
 func Login(ctx context.Context, config VendorConfig, extra []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if config.Kind != Claude && config.Kind != Codex {
-		return fmt.Errorf("%s profiles have no sign-in step", config.Kind)
+		return fmt.Errorf("the %s reviewer has no sign-in step", config.Kind)
 	}
 	config.Sandbox = "none" // Interactive sign-in needs a browser and a terminal.
 	client, err := NewVendor(config)
@@ -50,8 +50,7 @@ type Check struct {
 
 // Doctor verifies, without calling a model, that the configured agent can start the
 // way a review starts it: executable and sandbox present, the agent runs inside the
-// same sandbox and environment, and it is signed in. A command profile has no
-// standard probe, so only its configuration is checked.
+// same sandbox and environment, and it is signed in.
 func Doctor(ctx context.Context, config VendorConfig) []Check {
 	client, err := NewVendor(config)
 	if err != nil {
@@ -97,6 +96,9 @@ func (c *Vendor) probe(ctx context.Context, args ...string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(work)
+	if work, err = filepath.EvalSymlinks(work); err != nil {
+		return "", err
+	}
 	dirs := map[string]string{"ws": "", "out": "", "tmp": ""}
 	for name := range dirs {
 		dirs[name] = filepath.Join(work, name)

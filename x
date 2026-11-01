@@ -20,7 +20,7 @@ Usage: ./x <command>
   docs             Markdown links, the Go version pin and dependency licenses
   providers        regenerate src/store/providers_table.go from the models.dev catalogue
                    (needs network; run when releasing)
-  evals [flags]    score a profile against labelled cases; sends their source to the
+  evals [flags]    score the configured reviewer against labelled cases; sends their source to the
                    provider, so it is never part of `check`
   audit            advisory, secret, workflow and shell scans (needs govulncheck,
                    gitleaks, actionlint and shellcheck on PATH)

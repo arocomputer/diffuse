@@ -134,7 +134,7 @@ diffuse review --dry-run             # show what would be sent, call nothing
 | `--working` | Review uncommitted work against an exact base (default `HEAD`) instead of committed branch work. |
 | `--include-untracked` | With `--working`, include non-ignored untracked files. |
 | `--instructions TEXT` | Extra guidance for this run, at most 4000 bytes. Trusted (it is yours, not the repository's), echoed on stderr, and it cannot override the output format or the withheld files. |
-| `--format text\|json` | Output format. JSON includes the validated report, reviewer digest, statistics, changed files, exclusions and `review_id`. |
+| `--format text\|json` | Output format. JSON includes the validated report, reviewer digest, statistics, changed files and exclusions, plus `review_id` when the result was saved to history. |
 | `--publish` | Post the result to the GitHub pull request this CI job runs for ([github](github.md)). |
 | `--dry-run` | Print the changed files, commentable lines, withheld files and destination, then stop. No model call, no history, and no working profile needed. |
 | `--allow-path P` / `--exclude-path P` | Send one exact withheld file anyway / withhold one exact file. Repeatable. Allowing a sensitive file can disclose credentials. |
@@ -182,7 +182,8 @@ default, at most 100; wide characters count as two columns and a word longer tha
 line is broken), and the quoted line behind its line number. The footer lists what was
 withheld and why, the elapsed time, token usage when the provider reported it, the saved
 review ID and the command that reopens it. Severity and the summary appear only when the
-reviewer reported them, which the current reviewers do not yet do.
+reviewer reported them: the `diffuse` reviewer does through its tools; Claude Code and
+Codex report severity but no summary.
 
 Off a terminal, or with `NO_COLOR` set, the same lines print without colors or dots and
 a rated finding starts `[P0] path:line`, so a log or a coding agent reads it as is:
@@ -229,7 +230,9 @@ The exit code reports the execution, never whether the code is correct.
 `review show`: `0` shown, `1` nothing matched, `2` bad arguments or an ambiguous prefix,
 `3` unreadable history; a review still running (or killed before finishing) exits `3` (or
 `4`) with a message and no result. `doctor`: `0` all checks passed, `1` a check failed,
-`2` no usable reviewer. `setup`: `0` ready, `1` install or sign-in failed, `2` bad
-arguments, `3` unreadable config. `update`: `0` done, no newer release, or manual steps
+`2` no usable reviewer, `3` the agent's configuration or the output could not be
+produced. `setup`: `0` ready, `1` install or sign-in failed, `2` bad arguments or a
+rejected setting, `3` the config location is unavailable, `130` the list was cancelled
+with Esc. `update`: `0` done, no newer release, or manual steps
 printed; `1` a release check, download, verification or installation failed; `2` bad
 arguments. `update --check` exits `0` whether an update exists and `1` if the check fails.

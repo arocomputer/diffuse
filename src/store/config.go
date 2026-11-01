@@ -102,7 +102,8 @@ func Save(name string, s Settings) error {
 }
 
 // validate checks the keys against the kind: diffuse needs a known provider, an endpoint
-// goes only with the custom provider, and the agent keys go only with an agent.
+// goes only with the custom provider, the request and token budgets go only with
+// diffuse, and the agent keys go only with an agent.
 func (s Settings) validate() error {
 	switch s.Kind {
 	case "":
@@ -125,6 +126,9 @@ func (s Settings) validate() error {
 	case "claude", "codex":
 		if s.Provider != "" || s.Endpoint != "" || s.APIKeyEnv != "" {
 			return fmt.Errorf("provider, endpoint and api_key_env apply to kind diffuse, not %s", s.Kind)
+		}
+		if s.MaxRequests != 0 || s.MaxToolCalls != 0 || s.MaxCompletionTokens != 0 {
+			return fmt.Errorf("max_requests, max_tool_calls and max_completion_tokens apply to kind diffuse, not %s", s.Kind)
 		}
 	default:
 		return fmt.Errorf("unsupported kind %q", s.Kind)

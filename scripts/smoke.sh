@@ -7,16 +7,22 @@ umask 077
 binary=$1
 case "$binary" in /*) ;; *) echo 'Expected an absolute binary path.' >&2; exit 2 ;; esac
 test -x "$binary"
-"$binary" version
-"$binary" help > /dev/null
-"$binary" review --help > /dev/null 2>&1
-code=0
-"$binary" review > /dev/null 2>&1 || code=$?
-test "$code" -eq 2
 directory=$(mktemp -d "${TMPDIR:-/tmp}/diffuse-smoke.XXXXXX")
 trap 'rm -rf "$directory"' 0
 trap 'exit 130' INT
 trap 'exit 143' HUP TERM
+# An empty home: nothing is set up, and the operator's own ~/.diffuse is never read.
+mkdir "$directory/home"
+HOME=$directory/home
+export HOME
+"$binary" version
+"$binary" help > /dev/null
+"$binary" review --help > /dev/null 2>&1
+# With no reviewer set up and no terminal to run setup on, review exits 2 and says so.
+code=0
+"$binary" review < /dev/null > /dev/null 2> "$directory/unconfigured.txt" || code=$?
+test "$code" -eq 2
+grep -q 'diffuse setup' "$directory/unconfigured.txt"
 mkdir "$directory/repository"
 cd "$directory/repository"
 git init -q

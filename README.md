@@ -74,8 +74,8 @@ installs use manual updates; a writable archive installation can update itself.
 - **You choose where source goes.** Sensitive files (keys, `.env`, agent
   configuration) are withheld by default, `--dry-run` shows the result, and nothing is
   sent until you run `review`.
-- **Agents run contained.** Claude Code, Codex and custom commands get a read-only
-  copy, a scrubbed environment and a bubblewrap sandbox on Linux.
+- **Agents run contained.** Claude Code and Codex get a read-only copy, a scrubbed
+  environment and a bubblewrap sandbox on Linux.
 
 ## Documentation
 

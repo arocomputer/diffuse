@@ -40,7 +40,7 @@ func TestDoctorRunsTheProbeInsideTheRealSandbox(t *testing.T) {
 		t.Skip("unprivileged namespaces unavailable")
 	}
 	bin := t.TempDir()
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then test -w \"$HOME\" && echo sandboxed-ok; exit 0; fi\nexit 0\n"
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then test -w \"$HOME/.claude\" && ! test -w \"$HOME\" && echo sandboxed-ok; exit 0; fi\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

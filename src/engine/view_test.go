@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"testing"
 )
@@ -28,10 +29,28 @@ func TestViewOrdersFindingsAndMeasuresCoverageAgainstTheChange(t *testing.T) {
 
 func TestViewOfAnOlderRecordWithoutChangedFilesStillLoads(t *testing.T) {
 	var result ReviewResult
-	result.Report.ReviewedFiles = []string{"a.go"}
-	result.Exclusions = []Exclusion{{Path: "x", Reason: "r"}}
+	if err := json.Unmarshal([]byte(`{"report":{"reviewed_files":["a.go"]},"exclusions":[{"path":"x","reason":"r"}]}`), &result); err != nil {
+		t.Fatal(err)
+	}
 	view := NewView(result)
 	if view.Changed != 0 || view.Reviewed != 1 || len(view.Withheld) != 1 {
+		t.Fatalf("view = %+v", view)
+	}
+}
+
+// A clean tree with an excluded unchanged file is a change with no changed file, not
+// an old record: saved and loaded again, it still shows nothing as withheld.
+func TestSavedEmptyChangeIsNotMistakenForAnOlderRecord(t *testing.T) {
+	result := ReviewResult{ChangedFiles: []string{}, Exclusions: []Exclusion{{Path: ".env", Reason: "sensitive path"}}}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded ReviewResult
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	if view := NewView(loaded); len(view.Withheld) != 0 || view.Changed != 0 {
 		t.Fatalf("view = %+v", view)
 	}
 }

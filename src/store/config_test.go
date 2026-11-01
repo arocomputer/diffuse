@@ -60,6 +60,9 @@ func TestInvalidCombinationsAreRejected(t *testing.T) {
 		"an endpoint on a preset":        {Kind: "diffuse", Provider: "openai", Endpoint: "https://x.example/chat"},
 		"an executable on diffuse":       {Kind: "diffuse", Provider: "openai", Executable: "/bin/x"},
 		"a sandbox on diffuse":           {Kind: "diffuse", Provider: "openai", Sandbox: "none"},
+		"a request budget on an agent":   {Kind: "claude", MaxRequests: 3},
+		"a tool budget on an agent":      {Kind: "codex", MaxToolCalls: 9},
+		"a token budget on an agent":     {Kind: "claude", MaxCompletionTokens: 100},
 		"custom without an endpoint":     {Kind: "diffuse", Provider: "custom", Model: "m"},
 		"custom without a model":         {Kind: "diffuse", Provider: "custom", Endpoint: "http://127.0.0.1:1/x"},
 		"a local server without a model": {Kind: "diffuse", Provider: "ollama"},
@@ -100,7 +103,7 @@ func TestLoadIsStrictAndExplainsTheOldFormat(t *testing.T) {
 
 func TestSaveRoundTripsWithPrivatePermissionsAndRefusesInvalidSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "config.toml")
-	want := Settings{Kind: "codex", Model: "m", PassEnv: []string{"HTTPS_PROXY"}, MaxRequests: 5}
+	want := Settings{Kind: "codex", Model: "m", PassEnv: []string{"HTTPS_PROXY"}, Timeout: "5m"}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +112,7 @@ func TestSaveRoundTripsWithPrivatePermissionsAndRefusesInvalidSettings(t *testin
 		t.Fatalf("mode %v err %v", info, err)
 	}
 	got, err := Load(path)
-	if err != nil || got.Model != "m" || got.MaxRequests != 5 || len(got.PassEnv) != 1 {
+	if err != nil || got.Model != "m" || got.Timeout != "5m" || len(got.PassEnv) != 1 {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
 	if err := Save(path, Settings{Kind: "quantum"}); err == nil {

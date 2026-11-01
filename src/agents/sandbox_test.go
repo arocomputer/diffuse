@@ -99,9 +99,10 @@ func TestExtraCertificateEnvironmentRequiresPassEnv(t *testing.T) {
 	}
 }
 
-// TestBubblewrapAllowsOnlyRuntimeAndRunFiles checks the real filesystem boundary,
-// including a home PATH directory and a host directory outside system mounts.
-func TestBubblewrapAllowsOnlyRuntimeAndRunFiles(t *testing.T) {
+// sandboxParent returns a resolved directory beside the checkout, outside every system
+// mount, for a real bubblewrap run; it skips the test where bubblewrap cannot run.
+func sandboxParent(t *testing.T) string {
+	t.Helper()
 	if _, err := exec.LookPath("bwrap"); err != nil {
 		t.Skip("bubblewrap not installed")
 	}
@@ -124,6 +125,13 @@ func TestBubblewrapAllowsOnlyRuntimeAndRunFiles(t *testing.T) {
 	if root := sentinelSystemMount(parent); root != "" {
 		t.Skipf("checkout must be outside system mount %s to test the host allowlist", root)
 	}
+	return parent
+}
+
+// TestBubblewrapAllowsOnlyRuntimeAndRunFiles checks the real filesystem boundary,
+// including a home PATH directory and a host directory outside system mounts.
+func TestBubblewrapAllowsOnlyRuntimeAndRunFiles(t *testing.T) {
+	parent := sandboxParent(t)
 	operatorHome := filepath.Join(parent, "operator")
 	operatorBin := filepath.Join(operatorHome, ".local", "bin")
 	agentHome := filepath.Join(parent, "agent")
@@ -156,7 +164,7 @@ test "$(sh -c 'cat head/a.go')" = after
 test "$(cat base/a.go)" = before
 if (echo x > write-test) 2>/dev/null; then exit 13; fi
 if test -w "$0"; then exit 14; fi
-echo state > "$HOME/state"
+echo state > "$HOME/.claude/state"
 echo scratch > "$TMPDIR/scratch"
 printf '%s' '{"outcome":"partial","reviewed_files":[],"reason":"allowlist-ok","findings":[]}'
 `
@@ -176,6 +184,94 @@ printf '%s' '{"outcome":"partial","reviewed_files":[],"reason":"allowlist-ok","f
 	request, source := agentChange()
 	if report := client.Run(context.Background(), request, source, nil).Report; report.Reason != "allowlist-ok" {
 		t.Fatalf("sandbox report = %+v", report)
+	}
+}
+
+// TestSymlinkedHomeCannotReachTheExecutableWritable runs the agent with a home that
+// is a symlink, the way a relocated ~/.diffuse is. The home is bound at its real path
+// only, read-only but for the state directory; it must not be bound again, writable,
+// under the symlink's name, or the agent could replace its own binary.
+func TestSymlinkedHomeCannotReachTheExecutableWritable(t *testing.T) {
+	parent := sandboxParent(t)
+	realHome := filepath.Join(parent, "state")
+	linkHome := filepath.Join(parent, "agent")
+	if err := os.MkdirAll(filepath.Join(realHome, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realHome, linkHome); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DIFFUSE_TEST_LINK_HOME", linkHome)
+	t.Setenv("DIFFUSE_TEST_REAL_HOME", realHome)
+	body := `#!/bin/sh
+set -eu
+for home in "$HOME" "$DIFFUSE_TEST_LINK_HOME" "$DIFFUSE_TEST_REAL_HOME"; do
+  if (echo x > "$home/bin/claude") 2>/dev/null; then exit 21; fi
+  if (rm "$home/bin/claude") 2>/dev/null; then exit 22; fi
+done
+echo state > "$HOME/.claude/state"
+printf '%s' '{"outcome":"partial","reviewed_files":[],"reason":"executable-ok","findings":[]}'
+`
+	if err := os.WriteFile(filepath.Join(realHome, "bin", "claude"), []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client, err := NewVendor(VendorConfig{Kind: Claude, Executable: filepath.Join(linkHome, "bin", "claude"), Home: linkHome, Sandbox: "bwrap",
+		PassEnv: []string{"DIFFUSE_TEST_LINK_HOME", "DIFFUSE_TEST_REAL_HOME"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, source := agentChange()
+	if report := client.Run(context.Background(), request, source, nil).Report; report.Reason != "executable-ok" {
+		t.Fatalf("sandbox report = %+v", report)
+	}
+	if data, err := os.ReadFile(filepath.Join(realHome, "bin", "claude")); err != nil || string(data) != body {
+		t.Fatal("the agent replaced its executable")
+	}
+}
+
+// TestLauncherSymlinkInTheHomeIsImmutable relocates the home's bin to another
+// directory and leaves a symlink in its place, so the launcher Diffuse resolves on the
+// next run (including the unsandboxed sign-in) is that symlink. The resolved directory
+// is read-only, but the symlink lives in the home: the agent must not be able to unlink
+// or rename it and plant a directory and executable of its own there, while its own
+// state directory stays writable.
+func TestLauncherSymlinkInTheHomeIsImmutable(t *testing.T) {
+	parent := sandboxParent(t)
+	home := filepath.Join(parent, "agent")
+	relocated := filepath.Join(parent, "relocated-bin")
+	if err := os.MkdirAll(relocated, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(relocated, filepath.Join(home, "bin")); err != nil {
+		t.Fatal(err)
+	}
+	body := `#!/bin/sh
+set -eu
+if (rm "$HOME/bin") 2>/dev/null; then exit 31; fi
+if (mv "$HOME/bin" "$HOME/bin.old") 2>/dev/null; then exit 32; fi
+if (mkdir "$HOME/planted") 2>/dev/null; then exit 33; fi
+echo state > "$HOME/.claude/state"
+printf '%s' '{"outcome":"partial","reviewed_files":[],"reason":"launcher-ok","findings":[]}'
+`
+	if err := os.WriteFile(filepath.Join(relocated, "claude"), []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client, err := NewVendor(VendorConfig{Kind: Claude, Executable: filepath.Join(home, "bin", "claude"), Home: home, Sandbox: "bwrap"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, source := agentChange()
+	if report := client.Run(context.Background(), request, source, nil).Report; report.Reason != "launcher-ok" {
+		t.Fatalf("sandbox report = %+v", report)
+	}
+	if target, err := os.Readlink(filepath.Join(home, "bin")); err != nil || target != relocated {
+		t.Fatalf("the launcher symlink was replaced: %q %v", target, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".claude", "state")); err != nil || string(data) != "state\n" {
+		t.Fatalf("the state directory was not writable: %q %v", data, err)
 	}
 }
 

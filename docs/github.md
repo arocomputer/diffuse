@@ -11,7 +11,7 @@ workflow is the way to publish today.
 
 - One **summary comment** per pull request, created on the first run and edited in
   place on every later one, found by a hidden `<!-- diffuse:summary -->` marker on a
-  bot-authored comment. It holds a verdict line with counts by severity (`🔴 1 P0`,
+  comment by the publisher's own bot login. It holds a verdict line with counts by severity (`🔴 1 P0`,
   `🟠 2 P1`, `🟡 1 P2`, as text, never images) that follows the review's outcome (a
   partial review starts "Partial review ·" and gives its reason), "What this PR does"
   when the reviewer wrote a summary, a table of findings (severity, `path:line`, title),
@@ -31,12 +31,17 @@ workflow is the way to publish today.
   review is partial, with the reason in the check's summary: `success` only for a
   completed review with no findings, `neutral` for findings or a partial review,
   `failure` when the review could not complete, `cancelled` when cancelled. Findings
-  never fail the check by themselves. A cancelled run posts only the check.
+  never fail the check by themselves. A cancelled run (Ctrl-C or a job stop while the
+  model works) posts only the check, on a fresh 15-second budget.
 
 Before posting, Diffuse lists every page of the pull request's existing review comments
 and reviews and skips every finding whose fingerprint marker is already there. Only a
-marker on a comment whose author is a bot counts, so a person cannot suppress a finding
-by pasting one; the same rule finds the summary comment. The fingerprint ignores the
+marker on a comment written by the publisher's own bot login counts (`github-actions[bot]`
+for the Actions token; set `DIFFUSE_BOT_LOGIN` to an App's `<slug>[bot]` when publishing
+with its token), so neither a person nor another bot can suppress a finding by pasting
+one; the same rule finds the summary comment: the newest one is edited, and one this
+login cannot edit is left alone and a new one created, which later runs edit in its
+place. The fingerprint ignores the
 line number (see [how it works](how-it-works.md#the-report-contract)), so a re-run on
 the same head, or a later run after unrelated edits above the line, does not repeat an
 open finding. A pull request with more than 10,000 comments or reviews of one kind is
@@ -46,8 +51,10 @@ refused rather than deduplicated against part of its history. There is no
 It refuses to publish unless the reviewed commit is the pull request's current head,
 both as the job's event or `DIFFUSE_GITHUB_SHA` names it and as GitHub reports it at
 publish time, so a push during the review posts nothing; check out the head commit, not
-the merge commit. Model-written text has `@` mentions, remote images and HTML comments
-neutralized before it is posted, and every body is bounded below GitHub's size limit.
+the merge commit. Model-written text has `@` mentions, Markdown images, raw `img`,
+`picture`, `source`, `iframe`, `video` and `audio` tags and HTML comments neutralized
+before it is posted, so no remote content is fetched from a comment, and every body is
+bounded below GitHub's size limit.
 
 ## Workflow
 
@@ -101,8 +108,9 @@ because the reviewed code is untrusted input to the model.
 
 Set `GITHUB_TOKEN`, `GITHUB_REPOSITORY` (`owner/name`), `DIFFUSE_GITHUB_PR` (the pull
 request number), `DIFFUSE_GITHUB_SHA` (its head commit) and optionally `GITHUB_API_URL`
-(GitHub Enterprise; must be HTTPS). The token needs permission to write pull request
-reviews and, optionally, checks. Without checks permission the review still posts.
+(GitHub Enterprise; must be HTTPS) and `DIFFUSE_BOT_LOGIN` (the login the token posts
+as, when it is not `github-actions[bot]`). The token needs permission to write pull
+request reviews and, optionally, checks. Without checks permission the review still posts.
 
 ## Limits
 

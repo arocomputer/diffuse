@@ -16,13 +16,13 @@ import (
 
 	"github.com/arocomputer/diffuse/src/agents"
 	"github.com/arocomputer/diffuse/src/store"
+	"golang.org/x/term"
 )
 
-// interactive reports whether a person can answer prompts; tests replace it.
-var interactive = func() bool {
-	info, err := os.Stdin.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
+// interactive reports whether a person can answer prompts: stdin is a terminal, not a
+// pipe, a file or /dev/null (a character device too, but nobody is behind it). Tests
+// replace it.
+var interactive = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 
 // headless reports a machine with no way to open a browser, where a sign-in must be
 // completed from another device (a pasted code, or a device code).

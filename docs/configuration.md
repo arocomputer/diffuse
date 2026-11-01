@@ -34,7 +34,7 @@ Defaults are mid-priced flagship models chosen by hand, not "the newest": the ne
 calling model is often the cheapest tier, a free preview or an experiment. The generator
 checks each default still exists and can call tools, and prints newer models for a person
 to consider. Any model the provider offers works: pass `--model` to `setup`, or edit the
-file. The table is a snapshot (`providers.Snapshot`); refresh it with `./x providers` when
+file. The table is a snapshot (`store.Snapshot`); refresh it with `./x providers` when
 releasing.
 
 ## The config file
@@ -122,9 +122,14 @@ been made to any of them.
 
 ## Environment and secrets
 
-The CLI never loads `.env`. `DIFFUSE_HOME` is the only variable Diffuse itself reads, apart
-from the key variable the config names and, for `--publish`,
-the GitHub variables in [github](github.md). `PATH` locates Git; `TMPDIR` affects where
+The CLI never loads `.env`. Diffuse itself reads these variables, and no others:
+`DIFFUSE_HOME` (where its directory is); the key variable the config names; for
+`--publish`, the GitHub variables in [github](github.md) and `DIFFUSE_BOT_LOGIN`, the
+login the token posts as when it is not `github-actions[bot]`; `DIFFUSE_RELEASE_URL`,
+the release API base `diffuse update` checks ([update](usage.md#update)); `NO_COLOR`,
+`TERM` and `COLUMNS` for terminal output; and, during `setup`, `SSH_CONNECTION`,
+`SSH_TTY`, `DISPLAY` and `WAYLAND_DISPLAY` to tell whether a browser can open for an
+agent's sign-in. `PATH` locates Git; `TMPDIR` affects where
 captured source is briefly written for diffing (removed on normal exit; a crash can leave
 files behind, so restrict access to your temporary storage). Git runs with an allowlisted
 environment, an isolated temporary `HOME`, no global or system configuration and no

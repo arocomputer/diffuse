@@ -224,6 +224,7 @@ func (c *DiffuseClient) Run(parent context.Context, request engine.ReviewRequest
 			}
 			ids := map[string]bool{}
 			outputs := make([]toolResult, 0, len(reply.calls))
+			refused := false
 			for _, tool := range reply.calls {
 				if ctx.Err() != nil {
 					return conclude("Review stopped")
@@ -235,6 +236,17 @@ func (c *DiffuseClient) Run(parent context.Context, request engine.ReviewRequest
 				result.Stats.ToolCalls++
 				answer := session.Call(ctx, tool.name, []byte(tool.arguments))
 				outputs = append(outputs, toolResult{id: tool.id, output: answer.Text, isError: answer.IsError})
+				refused = refused || tool.name == "report" && answer.IsError
+			}
+			if refused {
+				// The run never ends on a refusal the model has not seen: a finish in
+				// this response is withdrawn, whether it came before or after.
+				session.Withdraw()
+				for i, tool := range reply.calls {
+					if tool.name == "finish" && !outputs[i].isError {
+						outputs[i] = toolResult{id: tool.id, output: "finish withdrawn: a report in this response was refused; correct or abandon it, then call finish again", isError: true}
+					}
+				}
 			}
 			proto.results(outputs)
 			if session.Finished() {

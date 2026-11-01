@@ -226,3 +226,89 @@ func TestReadAndSearchKeepTheirBoundsAndSayHowToContinue(t *testing.T) {
 		t.Fatalf("definitions = %+v", definitions)
 	}
 }
+
+func TestOversizedReportIsAnUnresolvedRefusalLikeAnyOther(t *testing.T) {
+	request, source := toolsChange()
+	s := NewSession(source, request, nil, Limits{}, nil)
+	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
+	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":1}`)
+	reject(t, s, "report", strings.Replace(finding, "add subtracts", strings.Repeat("x", maxArgumentBytes), 1), "exceed")
+	reject(t, s, "finish", `{"outcome":"completed","reason":"","summary":"Changes add."}`, "report with oversized arguments was refused and not retried")
+	accept(t, s, "finish", `{"outcome":"completed","reason":"","summary":"Changes add."}`)
+}
+
+// A report refused after finish was accepted in the same response withdraws the finish,
+// so the model sees the refusal and finishes again instead of losing the report silently.
+func TestRefusedReportAfterFinishWithdrawsTheFinish(t *testing.T) {
+	request, source := toolsChange()
+	s := NewSession(source, request, nil, Limits{}, nil)
+	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
+	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":1}`)
+	accept(t, s, "finish", `{"outcome":"completed","reason":"","summary":"Changes add."}`)
+	reject(t, s, "report", strings.Replace(finding, "return a - b", "return a + b", 1), "evidence does not match")
+	if s.Finished() || s.Report().Outcome != engine.Partial {
+		t.Fatal("finish stood over a refused report")
+	}
+	accept(t, s, "report", finding)
+	accept(t, s, "finish", `{"outcome":"completed","reason":"","summary":"Changes add."}`)
+	if report := s.Report(); !s.Finished() || report.Outcome != engine.Completed || len(report.Findings) != 1 {
+		t.Fatalf("report = %+v", report)
+	}
+}
+
+func TestBlankAddedLineIsRefusedAsAnAnchor(t *testing.T) {
+	request, source := toolsChange()
+	request.Lines = append(request.Lines, engine.ChangedLine{Path: "code.go", Line: 3, Text: "   "})
+	source = engine.NewSource(engine.Snapshot{Files: map[string]engine.File{"code.go": {Mode: "100644", Content: []byte("func add(a, b int) int {\n\treturn a - b\n   \n}\n")}}})
+	s := NewSession(source, request, nil, Limits{}, nil)
+	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
+	reject(t, s, "report", strings.Replace(strings.Replace(finding, `"line":2`, `"line":3`, 1), `"return a - b"`, `""`, 1), "line 3 is blank; anchor on the nearest non-blank added line")
+	accept(t, s, "report", finding)
+	if report := s.Report(); len(report.Findings) != 1 || engine.ValidateReport(request, report) != nil {
+		t.Fatalf("report = %+v", report)
+	}
+}
+
+// A nonempty file whose line cannot be returned is never reviewed: the read of that
+// line is refused and the end-of-file after it counts for nothing, so completed is
+// refused and the review ends partial with a reason.
+func TestEndOfFileAfterAnUnreturnableLineIsNotCoverage(t *testing.T) {
+	request, _ := toolsChange()
+	request.ChangedFiles = []string{"code.go", "long.go"}
+	source := engine.NewSource(engine.Snapshot{Files: map[string]engine.File{"code.go": {Mode: "100644", Content: []byte("x\n")}, "long.go": {Mode: "100644", Content: []byte(strings.Repeat("x", 65<<10) + "\n")}}})
+	var events bytes.Buffer
+	s := NewSession(source, request, nil, Limits{}, &events)
+	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
+	reject(t, s, "read", `{"side":"head","path":"long.go","start":1,"count":200}`, "continue at start=2")
+	if text := accept(t, s, "read", `{"side":"head","path":"long.go","start":2,"count":200}`); text != "[end of file]" {
+		t.Fatalf("read = %q", text)
+	}
+	reject(t, s, "finish", `{"outcome":"completed","reason":"","summary":"Adds long.go."}`, "still unread: long.go")
+	accept(t, s, "finish", `{"outcome":"partial","reason":"long.go has a line too long to read.","summary":"Adds long.go."}`)
+	if report := s.Report(); strings.Join(report.ReviewedFiles, ",") != "code.go" || report.Outcome != engine.Partial || engine.ValidateReport(request, report) != nil {
+		t.Fatalf("report = %+v", report)
+	}
+	if recorded, err := ReadEvents(&events); err != nil || len(recorded) != 2 || recorded[0].Path != "code.go" || recorded[1].Type != "finish" {
+		t.Fatalf("events = %+v %v", recorded, err)
+	}
+}
+
+func TestEmptyChangedFileCountsAsReadAtEndOfFile(t *testing.T) {
+	request, _ := toolsChange()
+	request.ChangedFiles = []string{"code.go", "empty.go"}
+	source := engine.NewSource(engine.Snapshot{Files: map[string]engine.File{"code.go": {Mode: "100644", Content: []byte("x\n")}, "empty.go": {Mode: "100644"}}})
+	var events bytes.Buffer
+	s := NewSession(source, request, nil, Limits{}, &events)
+	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
+	reject(t, s, "finish", `{"outcome":"completed","reason":"","summary":"Adds empty.go."}`, "still unread: empty.go")
+	if text := accept(t, s, "read", `{"side":"head","path":"empty.go","start":1,"count":1}`); text != "[end of file]" {
+		t.Fatalf("read = %q", text)
+	}
+	accept(t, s, "finish", `{"outcome":"completed","reason":"","summary":"Adds empty.go."}`)
+	if report := s.Report(); strings.Join(report.ReviewedFiles, ",") != "code.go,empty.go" || engine.ValidateReport(request, report) != nil {
+		t.Fatalf("report = %+v", report)
+	}
+	if recorded, err := ReadEvents(&events); err != nil || len(recorded) != 3 || recorded[1].Path != "empty.go" || recorded[1].End != 0 {
+		t.Fatalf("events = %+v %v", recorded, err)
+	}
+}

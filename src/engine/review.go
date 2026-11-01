@@ -16,11 +16,12 @@ type Investigator interface {
 
 // ReviewResult combines validated execution output, the captured changed files and all
 // visible exclusions, so coverage can be stated against the change rather than the
-// reviewer's claim alone. ChangedFiles is absent in records saved before it existed.
+// reviewer's claim alone. ChangedFiles is always written, empty for a change with no
+// changed file, and nil only in records saved before it existed.
 // No full source trees, provider transcript or credential is stored in this value.
 type ReviewResult struct {
 	Result
-	ChangedFiles []string    `json:"changed_files,omitempty"`
+	ChangedFiles []string    `json:"changed_files"`
 	Exclusions   []Exclusion `json:"exclusions"`
 }
 
@@ -41,7 +42,7 @@ func Review(ctx context.Context, directory string, preparation Preparation, clie
 // Review investigates only cloned admitted bytes, never host paths, and accepts a
 // report only if it validates against the pinned input.
 func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult {
-	result := ReviewResult{ChangedFiles: p.Request().ChangedFiles, Exclusions: p.Exclusions()}
+	result := ReviewResult{ChangedFiles: append([]string{}, p.snapshot.Request.ChangedFiles...), Exclusions: p.Exclusions()}
 	fail := func(reason string) ReviewResult {
 		result.Report = ReviewReport{Identity: p.snapshot.Request.Identity, Outcome: Failed, Reason: reason}
 		if ctx.Err() != nil {

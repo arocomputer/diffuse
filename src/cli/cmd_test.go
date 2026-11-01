@@ -12,10 +12,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/arocomputer/diffuse/src/agents"
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/publish"
 	"github.com/arocomputer/diffuse/src/store"
 )
 
@@ -240,7 +243,7 @@ func TestReviewPublishPostsOnceToThePullRequest(t *testing.T) {
 				source = nil
 			}
 			for i, text := range source {
-				list = append(list, map[string]any{"id": i + 1, "body": text, "user": map[string]string{"type": "Bot"}})
+				list = append(list, map[string]any{"id": i + 1, "body": text, "user": map[string]string{"type": "Bot", "login": publish.DefaultBotLogin}})
 			}
 			json.NewEncoder(w).Encode(list)
 			return
@@ -279,6 +282,53 @@ func TestReviewPublishPostsOnceToThePullRequest(t *testing.T) {
 	t.Setenv("DIFFUSE_GITHUB_SHA", strings.Repeat("a", 40))
 	if code, _, diagnostic := invoke(t, review...); code != 3 || !strings.Contains(diagnostic, "not the pull request head") {
 		t.Fatalf("a stale head must not publish: %d %s", code, diagnostic)
+	}
+}
+
+// A review interrupted while the model works still publishes its check, so the pull
+// request shows the run was cancelled rather than nothing at all.
+func TestCancelledReviewStillPublishesItsCheck(t *testing.T) {
+	isolatedHome(t)
+	directory := fixture(t)
+	t.Chdir(directory)
+	head, err := exec.Command("git", "-C", directory, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The model interrupts the review the way Ctrl-C would, once review is listening.
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(model.Close)
+	var posted []string
+	var conclusion string
+	githubAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Write([]byte(`{"number":9,"head":{"sha":"` + strings.TrimSpace(string(head)) + `"}}`))
+			return
+		}
+		var body struct {
+			Conclusion string `json:"conclusion"`
+		}
+		data, _ := io.ReadAll(r.Body)
+		json.Unmarshal(data, &body)
+		conclusion = body.Conclusion
+		posted = append(posted, r.Method+" "+r.URL.Path)
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte("{}"))
+	}))
+	t.Cleanup(githubAPI.Close)
+	useAPI(t, model.URL)
+	for key, value := range map[string]string{"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": "o/r", "DIFFUSE_GITHUB_PR": "9", "DIFFUSE_GITHUB_SHA": strings.TrimSpace(string(head)), "GITHUB_API_URL": githubAPI.URL} {
+		t.Setenv(key, value)
+	}
+	code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish")
+	if code != 130 || strings.Join(posted, ",") != "POST /repos/o/r/check-runs" || conclusion != "cancelled" || !strings.Contains(diagnostic, "Published the cancelled check to o/r#9") {
+		t.Fatalf("code %d, posted %v, conclusion %q, diagnostic %s", code, posted, conclusion, diagnostic)
 	}
 }
 

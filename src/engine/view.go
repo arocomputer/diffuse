@@ -14,7 +14,8 @@ type View struct {
 	// many the capture found, or 0 when the saved result predates changed_files.
 	Reviewed, Changed int
 	// Withheld lists changed files kept from the reviewer, with reasons. For a result
-	// without changed_files it lists every exclusion, since the two cannot be told apart.
+	// saved before changed_files existed (nil, not empty) it lists every exclusion,
+	// since the two cannot be told apart.
 	Withheld []Exclusion
 }
 

@@ -43,7 +43,7 @@ func TestNoColorAndDumbTerminalsAreHonored(t *testing.T) {
 		t.Fatal("NO_COLOR ignored")
 	}
 	// A non-file writer is never treated as a terminal.
-	if New(&bytes.Buffer{}).Live() {
+	if New(&bytes.Buffer{}).tty {
 		t.Fatal("a buffer is not a terminal")
 	}
 }

@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	// Kinds an agent profile can name.
+	// Kinds an agent reviewer can be.
 	Claude = "claude"
 	Codex  = "codex"
 
@@ -47,8 +47,9 @@ type VendorConfig struct {
 	// Executable is the agent binary; Diffuse points it at its own managed copy.
 	Executable string
 	Model      string
-	// Home is the agent's private state directory holding its login. It is the
-	// agent's HOME; other host directories require an explicit sandbox mount.
+	// Home is the agent's private directory and its HOME. The sandbox lets the agent
+	// write only its own state directory in it (.claude or .codex), where the login
+	// lives; other host directories require an explicit sandbox mount.
 	Home string
 	// PassEnv names extra variables to forward, such as an API key; PATH is fixed.
 	PassEnv []string
@@ -76,11 +77,14 @@ type Vendor struct {
 	profile engine.Profile
 }
 
-// NewVendor validates configuration and resolves the executable before any source is
-// captured or disclosed. Resolving symlinks lets the sandbox bind just its actual
-// directory without exposing launcher directories or intermediate symlink targets.
+// NewVendor validates configuration and resolves the executable and the home before any
+// source is captured or disclosed. Resolving symlinks lets the sandbox bind just the
+// actual directories, without exposing launcher directories or intermediate symlink
+// targets, and keeps the read-only executable directory from reappearing writable
+// under an alias of the home.
 func NewVendor(config VendorConfig) (*Vendor, error) {
 	c := &Vendor{config: config}
+	var err error
 	switch config.Kind {
 	case Claude, Codex:
 		name := config.Executable
@@ -118,7 +122,7 @@ func NewVendor(config VendorConfig) (*Vendor, error) {
 		c.sandbox = "none"
 	case "", "bwrap":
 		if _, err := exec.LookPath("bwrap"); err != nil {
-			return nil, errors.New("no sandbox available: install bubblewrap, or set sandbox = \"none\" in the profile to run the agent without isolation (it can then read any file your user can)")
+			return nil, errors.New("no sandbox available: install bubblewrap, or set sandbox = \"none\" in the config to run the agent without isolation (it can then read any file your user can)")
 		}
 		c.sandbox = "bwrap"
 	default:
@@ -136,6 +140,12 @@ func NewVendor(config VendorConfig) (*Vendor, error) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
+	}
+	// The home is resolved like the executable: the sandbox binds real paths only, so a
+	// symlinked ~/.diffuse cannot expose the read-only executable directory a second
+	// time, writable, under its alias.
+	if c.config.Home, err = filepath.EvalSymlinks(config.Home); err != nil {
+		return nil, fmt.Errorf("resolve agent home: %w", err)
 	}
 	c.profile = engine.Profile{Adapter: config.Kind + "-agent-v1", Model: config.Model, TimeoutSeconds: int(c.config.Timeout / time.Second)}
 	data, _ := json.Marshal(struct {
@@ -204,6 +214,9 @@ func (c *Vendor) Run(parent context.Context, request engine.ReviewRequest, sourc
 		return finish(engine.Failed, "Could not create the agent workspace", nil, nil)
 	}
 	defer os.RemoveAll(work)
+	if work, err = filepath.EvalSymlinks(work); err != nil {
+		return finish(engine.Failed, "Could not create the agent workspace", nil, nil)
+	}
 	workspaceDir := filepath.Join(work, "ws")
 	outDir := filepath.Join(work, "out")
 	tempDir := filepath.Join(work, "tmp")
@@ -246,7 +259,7 @@ func (c *Vendor) Run(parent context.Context, request engine.ReviewRequest, sourc
 		return finish(engine.Failed, "The agent produced more output than allowed", nil, nil)
 	}
 	if err != nil {
-		return finish(engine.Failed, "The agent exited with an error; check that it is signed in (diffuse login)", nil, nil)
+		return finish(engine.Failed, "The agent exited with an error; check that it is signed in (diffuse setup)", nil, nil)
 	}
 	text := stdout.buffer.Bytes()
 	if c.config.Kind == Codex {

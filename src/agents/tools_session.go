@@ -31,7 +31,8 @@ type Limits struct {
 
 // Definition describes one tool to whatever transport presents it: the name the model
 // calls, the contract in plain words, a JSON Schema for the arguments object, and
-// whether the call changes nothing.
+// whether the call changes nothing. ReadOnly is unused by the diffuse reviewer; the
+// planned stdio tool server for the agents reports it as the MCP read-only hint.
 type Definition struct {
 	Name        string
 	Description string
@@ -121,7 +122,7 @@ func (s *Session) Definitions() []Definition {
 var definitions = []Definition{
 	{
 		Name:        "read",
-		Description: "Read lines of one captured file. side is base (before the change) or head (after); start is the first line and count how many (at most 200, and at most 64 KiB). Lines come back as number<TAB>text; a final line [truncated: continue at start=N] means more remains. A changed file counts as reviewed once read from head, or from base if the change deleted it.",
+		Description: "Read lines of one captured file. side is base (before the change) or head (after); start is the first line and count how many (at most 200, and at most 64 KiB). Lines come back as number<TAB>text; a final line [truncated: continue at start=N] means more remains. A changed file counts as reviewed once a read from head (from base if the change deleted it) returned a line of it, or end-of-file at start=1 because it is empty; a file whose lines cannot be returned stays unread.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"side":{"type":"string","enum":["base","head"]},"path":{"type":"string"},"start":{"type":"integer","minimum":1},"count":{"type":"integer","minimum":1,"maximum":200}},"required":["side","path","start","count"],"additionalProperties":false}`),
 		ReadOnly:    true,
 	},
@@ -133,7 +134,7 @@ var definitions = []Definition{
 	},
 	{
 		Name:        "report",
-		Description: "Record one confirmed finding; call it as soon as reading the code has confirmed a defect, once per defect. path is a changed file and line one of its commentable added lines (listed in the request), which you must have read from head; evidence quotes that line exactly as read shows it. A removed behavior has no added line: anchor it on the nearest added line of the same change and say in body what was removed. severity is P0 (wrong on a normal path, data loss or a security flaw), P1 (wrong on a realistic edge case) or P2 (real but minor or unlikely). title is one line of 1 to 120 characters; body (1 to 4000) names the input or situation that triggers the defect and what goes wrong. A refused call says what is wrong and how to fix it; correct it and call report again.",
+		Description: "Record one confirmed finding; call it as soon as reading the code has confirmed a defect, once per defect. path is a changed file and line one of its commentable added lines (listed in the request), which you must have read from head; a blank line is refused, so anchor on the nearest non-blank added line. evidence quotes that line exactly as read shows it. A removed behavior has no added line: anchor it on the nearest added line of the same change and say in body what was removed. severity is P0 (wrong on a normal path, data loss or a security flaw), P1 (wrong on a realistic edge case) or P2 (real but minor or unlikely). title is one line of 1 to 120 characters; body (1 to 4000) names the input or situation that triggers the defect and what goes wrong. A refused call says what is wrong and how to fix it; correct it and call report again.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"title":{"type":"string"},"body":{"type":"string"},"severity":{"type":"string","enum":["P0","P1","P2"]},"evidence":{"type":"string"}},"required":["path","line","title","body","severity","evidence"],"additionalProperties":false}`),
 	},
 	{
@@ -149,6 +150,9 @@ func (s *Session) Call(ctx context.Context, name string, arguments []byte) Resul
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(arguments) > maxArgumentBytes {
+		if name == "report" {
+			s.reject("report with oversized arguments")
+		}
 		return refuse("tool arguments exceed %d bytes", maxArgumentBytes)
 	}
 	if name != "finish" {
@@ -170,11 +174,20 @@ func (s *Session) Call(ctx context.Context, name string, arguments []byte) Resul
 	return refuse("unknown tool %q; the tools are read, search, report and finish", name)
 }
 
-// Finished reports whether finish has been accepted.
+// Finished reports whether finish has been accepted and not withdrawn since.
 func (s *Session) Finished() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.finished
+}
+
+// Withdraw takes back an accepted finish. The transport calls it when a report in the
+// same response was refused, whatever the order of the two: the review must not end
+// on a refusal the model has not seen, so it gets every result back and finishes again.
+func (s *Session) Withdraw() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.finished = false
 }
 
 // Report assembles the review from what was accepted: the request's identity, findings
@@ -212,7 +225,17 @@ func (s *Session) read(ctx context.Context, arguments []byte) Result {
 	if err != nil {
 		return refuse("%v", err)
 	}
+	// A read counts only when it returned a line, or answered end-of-file at line 1,
+	// which only an empty file does. End-of-file after lines that could not be
+	// returned (over the byte limit) proves nothing was reviewed.
+	counts := (args.Side == "head" || s.deleted[args.Path]) && !s.withheld[args.Path] && (len(result.Lines) > 0 || args.Start == 1)
+	if counts {
+		s.reads[args.Path] = true
+	}
 	if len(result.Lines) == 0 {
+		if counts {
+			s.write(Event{Type: "read", Side: args.Side, Path: args.Path})
+		}
 		return Result{Text: "[end of file]"}
 	}
 	var text strings.Builder
@@ -222,9 +245,6 @@ func (s *Session) read(ctx context.Context, arguments []byte) Result {
 	last := result.Lines[len(result.Lines)-1].Line
 	if result.Truncated {
 		fmt.Fprintf(&text, "[truncated: continue at start=%d]", last+1)
-	}
-	if (args.Side == "head" || s.deleted[args.Path]) && !s.withheld[args.Path] {
-		s.reads[args.Path] = true
 	}
 	s.write(Event{Type: "read", Side: args.Side, Path: args.Path, Start: result.Lines[0].Line, End: last})
 	return Result{Text: strings.TrimSuffix(text.String(), "\n")}
@@ -256,6 +276,14 @@ func (s *Session) search(ctx context.Context, arguments []byte) Result {
 	return Result{Text: strings.TrimSuffix(text.String(), "\n")}
 }
 
+// reject remembers a refused report as unresolved and withdraws a finish accepted
+// before it, so the model gets to correct or abandon the report and finish again; a
+// transport that batches calls also withdraws a finish accepted after it (Withdraw).
+func (s *Session) reject(what string) {
+	s.rejected = what
+	s.finished = false
+}
+
 // report validates one finding completely before recording it. Every refusal states
 // the problem and the fix, and the evidence stored is the true line text.
 func (s *Session) report(arguments []byte) Result {
@@ -268,11 +296,11 @@ func (s *Session) report(arguments []byte) Result {
 		Evidence string `json:"evidence"`
 	}
 	if err := DecodeStrict(arguments, &args); err != nil {
-		s.rejected = "report with invalid arguments"
+		s.reject("report with invalid arguments")
 		return refuse("report takes path, line, title, body, severity and evidence: %v", err)
 	}
 	reject := func(format string, a ...any) Result {
-		s.rejected = fmt.Sprintf("report on %s:%d", args.Path, args.Line)
+		s.reject(fmt.Sprintf("report on %s:%d", args.Path, args.Line))
 		return refuse(format, a...)
 	}
 	switch {
@@ -284,6 +312,9 @@ func (s *Session) report(arguments []byte) Result {
 	text, commentable := s.lines[args.Path][args.Line]
 	if !commentable {
 		return reject("line %d of %s is not commentable; %s. A removed behavior is reported on the nearest added line, saying in body what was removed", args.Line, args.Path, s.commentable(args.Path))
+	}
+	if strings.TrimSpace(text) == "" {
+		return reject("line %d is blank; anchor on the nearest non-blank added line", args.Line)
 	}
 	if strings.TrimSpace(args.Evidence) != strings.TrimSpace(text) {
 		return reject("evidence does not match; line %d is: %s", args.Line, text)

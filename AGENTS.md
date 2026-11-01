@@ -1,7 +1,7 @@
 # Working on Diffuse v2
 
 Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
-Implemented: capture and disclosure filtering, three model-API protocols, sandboxed
+Implemented: capture and disclosure filtering, two model-API protocols, sandboxed
 agent adapters (Claude Code, Codex), report validation, a one-reviewer config,
 local review history and CI publishing. Model quality is not evaluated; there is no
 server, UI or MCP yet.
@@ -51,8 +51,8 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 
 ## Required checks
 
-`go.mod` is authoritative. `.go-version` and the digest-pinned Go builder must
-match it. Git, a C compiler, and Linux/POSIX filesystem support are required
+`go.mod` is authoritative and `.go-version` must match it (there is no container
+image). Git, a C compiler, and Linux/POSIX filesystem support are required
 for the current capture/race tests. `./x help` lists commands.
 
 ```sh

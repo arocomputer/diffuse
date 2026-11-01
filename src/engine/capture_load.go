@@ -31,7 +31,8 @@ func WriteChange(dir string, request ReviewRequest, exclusions []Exclusion) erro
 }
 
 // LoadChange reads change.json below dir back into a request (with an empty identity)
-// and the exclusions. Unknown fields and oversized files are errors.
+// and the exclusions. Unknown fields and oversized files are errors. No command calls
+// it yet: the planned stdio tool server for the agents does.
 func LoadChange(dir string) (ReviewRequest, []Exclusion, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -54,7 +55,8 @@ func LoadChange(dir string) (ReviewRequest, []Exclusion, error) {
 // LoadSource is the inverse of Materialize: it reads base/ and head/ below dir into a
 // Source. Only regular files reached without a symlink count; anything else, a path
 // outside the directory, and files or totals over the capture limits are errors. The
-// executable bit is not preserved, since Materialize writes every file read-only.
+// executable bit is not preserved, since Materialize writes every file read-only. Like
+// LoadChange it waits for the planned tool server; no command calls it yet.
 func LoadSource(dir string) (*Source, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {

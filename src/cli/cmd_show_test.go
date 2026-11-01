@@ -32,11 +32,3 @@ func TestShowRejectsBadArgumentsAndHasOwnHelp(t *testing.T) {
 		t.Fatalf("help: code %d, %q", code, diagnostic.String())
 	}
 }
-func TestDebugCommandRequiresCaptureSubcommand(t *testing.T) {
-	var out, diagnostic bytes.Buffer
-	for _, args := range [][]string{{"debug"}, {"debug", "other"}, {"capture"}} {
-		if code := run(args, &out, &diagnostic); code != 2 || out.Len() != 0 {
-			t.Fatalf("args %v: code %d", args, code)
-		}
-	}
-}

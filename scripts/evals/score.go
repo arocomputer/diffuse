@@ -163,7 +163,7 @@ func Load(root string) ([]Case, error) {
 		cases = append(cases, c)
 	}
 	if len(cases) == 0 {
-		return nil, fmt.Errorf("%s holds no cases (each needs case.json and a repo directory)", root)
+		return nil, fmt.Errorf("%s holds no cases (each needs case.json and a repo directory, or base and head directories)", root)
 	}
 	sort.Slice(cases, func(i, j int) bool { return cases[i].Name < cases[j].Name })
 	return cases, nil

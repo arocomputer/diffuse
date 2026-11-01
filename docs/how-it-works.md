@@ -24,8 +24,9 @@ environment with no hooks, filters, filesystem monitors, lazy fetches or externa
 - **Limits.** 2,000 files per side, 4 MiB per file or Git output, 64 MiB of captured
   bytes, one minute. Over-limit input fails; it is never truncated. Symlinks,
   submodules, sparse and skip-worktree entries and conflicts fail rather than being
-  guessed at. Binary and deletion-only changes count as changed files but offer no text
-  anchors. Renames appear as a removal and an addition.
+  guessed at. Deletion-only changes count as changed files but offer no text anchors;
+  binary changed files are withheld (below). Renames appear as a removal and an
+  addition.
 - Capture is not an atomic filesystem transaction: it fails on per-file changes and
   `HEAD`/index movement it observes, but stop writers during capture when cross-file
   consistency matters. It targets Linux/POSIX.
@@ -42,7 +43,11 @@ controls, never the repository:
 
 - `.env` and `.env.*`, credential filenames, private-key files, and common agent
   instruction and configuration paths;
-- content with private-key markers or selected GitHub and AWS credential formats.
+- content with private-key markers or selected GitHub and AWS credential formats;
+- a changed file that is binary (not valid UTF-8, or holding a NUL byte) on the side a
+  review would read: head, or base when the change deleted it. No reviewer can read it
+  as text, so it is listed with the reason "binary file", never required for
+  `completed` and never counted as reviewed. An unchanged binary file stays admitted.
 
 If either revision trips a rule, both sides of the path are withheld, and the quoted
 added lines are stripped. Reasons never quote content. `--exclude-path` and
@@ -63,16 +68,26 @@ then the four review tools over private in-memory copies:
 - `read(side, path, start, count)` (at most 200 lines and 64 KiB) and
   `search(side, query, path_prefix)` (literal, case-sensitive, at most 50 matches).
   Paths are exact map lookups, never host paths. A changed file counts as reviewed once
-  `read` returned a line of it from `head` (from `base` if the change deleted it).
+  a `read` from `head` (from `base` if the change deleted it) returned at least one of
+  its lines; an empty file is read once `read` answers end-of-file at line 1. A read of
+  a line over 64 KiB is refused, and the end-of-file after it counts for nothing, so a
+  nonempty file whose lines cannot be returned stays unread: `completed` is refused
+  and the model finishes `partial` with that reason.
 - `report(path, line, title, body, severity, evidence)` records one finding. It is
   accepted only when the path is a changed, non-withheld file the model has read, the
-  line is a commentable added line, the quote matches that line ignoring surrounding
-  whitespace, the severity is `P0`, `P1` or `P2`, and no finding with the same
-  fingerprint exists. A refusal says what is wrong and how to fix it: the commentable
-  lines of that file, or the true text of the line. The finding keeps the true text.
+  line is a commentable, non-blank added line, the quote matches that line ignoring
+  surrounding whitespace, the severity is `P0`, `P1` or `P2`, and no finding with the
+  same fingerprint exists. A refusal says what is wrong and how to fix it: the
+  commentable lines of that file, the nearest non-blank line to anchor on, or the true
+  text of the line. The finding keeps the true text. Every refusal, including oversized
+  arguments, leaves the report unresolved until it is retried or abandoned.
 - `finish(outcome, reason, summary)` ends the review. `completed` is refused, naming
   them, while a changed file is unread or the last `report` was refused and not retried;
-  it becomes `partial` on its own when a changed file was withheld.
+  it becomes `partial` on its own when a changed file was withheld. A `report` refused
+  in the same response as a `finish`, before or after it and even if a later `report`
+  in that response was accepted, withdraws that finish and answers it as withdrawn: the
+  review never ends on a refusal the model has not seen, so it corrects or abandons the
+  report and finishes again.
 
 The instructions the model works under are the product's review judgment
 (`src/engine/diffuse-instructions.md`); the output contract lives in the tool
@@ -103,8 +118,9 @@ most 1000 bytes. A report is accepted only if:
   exactly, with a non-blank title and explanation;
 - any severity is exactly `P0`, `P1` or `P2` and any summary fits the bound.
 
-The `diffuse` reviewer reports both through its tools; the agent reviewers do not yet
-(the fields are accepted so saved reviews and renderers are ready for them).
+The `diffuse` reviewer reports both through its tools. An agent reviewer may give each
+finding a severity in the same field; it has no summary, and one in its output is
+rejected as an unknown field.
 
 An invalid report fails as a whole; findings are never quietly dropped to look clean.
 Exact duplicates are rejected; semantic duplicates are not reconciled.

@@ -71,3 +71,24 @@ func TestDisclosureWithholdsAgentConfigurationAndHonorsOperatorDeny(t *testing.T
 		t.Fatal("agent configuration or operator-denied source admitted")
 	}
 }
+
+// A binary changed file is withheld as "binary file": no reviewer reads it as text, so
+// completed can never hinge on it. An unchanged binary and a text file with a binary
+// past are admitted.
+func TestDisclosureWithholdsBinaryChangedFiles(t *testing.T) {
+	input := Snapshot{
+		Files:     map[string]File{"logo.png": {Mode: "100644", Content: []byte("\x89PNG\x00")}, "lib.bin": {Mode: "100644", Content: []byte("\x00same")}, "was.bin": {Mode: "100644", Content: []byte("text now")}},
+		BaseFiles: map[string]File{"old.png": {Mode: "100644", Content: []byte("\x89PNG\x00")}, "lib.bin": {Mode: "100644", Content: []byte("\x00same")}, "was.bin": {Mode: "100644", Content: []byte("\x00")}},
+		Request:   ReviewRequest{ChangedFiles: []string{"logo.png", "old.png", "was.bin"}},
+	}
+	out, excluded, err := Disclose(input, Policy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(excluded) != 2 || excluded[0] != (Exclusion{"logo.png", "binary file"}) || excluded[1] != (Exclusion{"old.png", "binary file"}) || strings.Join(out.Request.ExcludedFiles, ",") != "logo.png,old.png" {
+		t.Fatalf("excluded = %+v, request %+v", excluded, out.Request)
+	}
+	if _, ok := out.Files["lib.bin"]; !ok || len(out.Files) != 2 || len(out.BaseFiles) != 2 {
+		t.Fatalf("admitted head %v base %v", out.Files, out.BaseFiles)
+	}
+}

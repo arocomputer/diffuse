@@ -12,10 +12,13 @@ the real bugs in it.
 
 - **Review only.** `diffuse` reports findings.
 - **Bring your own reviewer.** Three kinds, one config line:
-  - `diffuse`, the built-in reviewer, using a model provider and your key. It has only
-    read and search tools over the captured source: no shell, no network tool.
+  - `diffuse`, the built-in reviewer, using a model provider and your key. It has the
+    four review tools over the captured source (`read`, `search`, `report`, `finish`)
+    and no network tool. It will get a sandboxed `bash` tool next (decided; its effect
+    on quality is to be measured).
   - `claude` and `codex`, Diffuse's own pinned copies of those agents with their own
-    sign-in, kept apart from any copy you installed yourself.
+    sign-in, kept apart from any copy you installed yourself. They keep their native
+    tools; only `report` and `finish` are attached to them (decided; to be measured).
 - **The CLI never phones home**, never falls back silently to another provider, and
   works with no Diffuse service at all.
 - **One minimal hosted piece: the Diffuse GitHub App** at `api.aro.computer/diffuse`
@@ -45,82 +48,79 @@ the real bugs in it.
 
 ## Built
 
-Capture of committed or uncommitted changes with sensitive files withheld; a pinned
-change identity; validated reports; the built-in model loop over Chat Completions and
-Anthropic Messages with providers as data; sandboxed Claude Code and Codex on Linux
-(bubblewrap); one flat config written by `diffuse setup` with an arrow-key list; `doctor`,
-`update`, `uninstall`, `paths`, completions; local review history; publishing a review
-and a check to a pull request from CI; an evaluation tool and a small corpus; a layering
-check that keeps [src/README.md](src/README.md) true.
+Capture of committed or uncommitted changes with sensitive and binary files withheld; a
+pinned change identity; validated reports with optional severity, summary and a
+per-finding fingerprint; one view of a result rendered three ways (terminal, pull
+request, JSON); the `diffuse` reviewer, a bounded model loop over Chat Completions and
+Anthropic Messages with providers as data, working through the review tools `read`,
+`search`, `report` and `finish` with coverage measured from reads; sandboxed Claude Code
+and Codex on Linux (bubblewrap, on an allowlist of mounts proven by sentinel tests);
+one flat config written by `diffuse setup` with an arrow-key list; `doctor`, `update`,
+`uninstall`, `paths`, completions; local review history; publishing a review and a
+check to a pull request from CI; a release workflow and self-update (no release
+published yet); an evaluation tool and a small corpus; a layering check that keeps
+[src/README.md](src/README.md) true. The five packages are `engine`, `store`,
+`agents`, `publish` and `cli`.
 
 ## Next, in order
 
-### 1. Report model and renderers — not started
+### 1. Report model and renderers — built
 
-Add optional `severity` (P0, P1, P2), `summary`, a per-finding fingerprint and
-verified coverage to the report. Build:
+Optional `severity` (P0, P1, P2), `summary`, a per-finding fingerprint and measured
+coverage are in the report. The terminal renderer puts the verdict first, sorts
+findings by severity, wraps text behind a line-number gutter and prints `[P1]` labels
+without color; the GitHub renderers edit one summary comment in place with no product
+name in it, post inline comments with a severity label and a hidden fingerprint so a
+re-run never repeats an open finding, and post a check with a one-line title.
+Golden-file tests cover all three on saved reviews, including one without severity.
 
-- the terminal renderer: verdict first, findings sorted by severity, wrapped text, a
-  line-number gutter, `[P1]` labels without color, no header that repeats the command,
-  and a live progress line;
-- the GitHub renderers: one summary comment edited in place, with no product name in its
-  text; inline comments with a severity label and a hidden fingerprint, so a re-run never
-  repeats an open finding; and a check with a one-line title.
+### 2. The `diffuse` reviewer kind — built
 
-*Done when:* golden-file tests pass for all three renderers on saved reviews, a re-run
-posts no duplicate comments, and a review with no severity still renders cleanly.
+`kind = "diffuse"` plus a provider replaced the `api` and `anthropic` kinds; an old
+config says to run `diffuse setup`. Setup asks which reviewer, then which provider.
+Every name the CLI prints is lowercase `diffuse`, as `claude` and `codex` are.
 
-### 2. The `diffuse` reviewer kind — not started
+### 3. Sandbox hardening — built, network allowlist later
 
-Replace the `api` and `anthropic` kinds with `kind = "diffuse"` plus a provider. Setup
-asks which reviewer, then which provider. Every name the CLI prints is lowercase
-`diffuse`, as `claude` and `codex` are. Documentation keeps "Diffuse".
+The agent sandbox exposes an allowlist of mounts instead of a read-only root, with a
+minimal PATH, and sentinel tests prove that a secret outside the allowlist cannot be
+read and that the agent cannot replace its own executable through its home. Network
+stays shared; a network allowlist limited to the reviewer's provider, with a live check
+per pinned agent because vendors change their hostnames, is a separate later step
+([agents](docs/agents.md#not-built-yet-provider-only-network-access)).
 
-*Done when:* an old config says to run `diffuse setup`, and the CLI's output contains no
-capitalized product name.
+### 4. The review tools — tools and the `diffuse` reviewer built, agents next
 
-### 3. Sandbox hardening — not started
+Built: the four tools `read`, `search`, `report` and `finish` in `agents` (`tools_*.go`),
+transport-agnostic; a short `diffuse-instructions.md` about judgment only, with the
+output contract in the tool descriptions and schemas; `report` validates the anchor and
+the quote at once and answers with the true line text on a mismatch; `finish` refuses
+to finish while a refused report is unresolved and a refusal withdraws a finish
+accepted in the same response; a run that never finishes is `partial`, never a clean
+pass; coverage is computed from what was actually read. The `diffuse` reviewer uses
+them as provider function tools.
 
-Today the agent sandbox shares the network, can read most of the filesystem, and
-re-exposes PATH directories that live in your home.
+Next: a hidden `diffuse` subcommand that speaks stdio MCP to the agents and attaches
+`report` and `finish` to them, while they keep their native tools for reading and
+searching; the event stream the session already writes then goes to a file, so a
+timeout keeps what was already reported. Agents are trimmed: our own system prompt,
+unneeded features off, built-in shell off. Measured on Codex, this removes about half
+of its fixed token overhead. The `diffuse` reviewer gets a sandboxed `bash` tool
+(decided; its effect on quality is to be measured).
 
-- Filesystem allowlist instead of a read-only root, and a minimal PATH.
-- A sentinel test that proves a secret outside the allowlist cannot be read.
-- Then, as a separate step, a network allowlist limited to the reviewer's provider, with
-  a live check per pinned agent because vendors change their hostnames.
+*Done when:* all three reviewers report through `report` and `finish`, the agents'
+free-text JSON path is deleted, and coverage in every report is measured, not claimed.
 
-*Done when:* the sentinel test passes on both pinned agents and the network allowlist
-has a live check.
+### 5. Review quality — corpus built, comparison not started
 
-### 4. The review tool server — not started
+Built: `./x evals` and a corpus of about 30 labelled cases from real defects, including
+removed-check, trap and clean cases, with a verification experiment.
 
-A hidden `diffuse` subcommand speaks stdio MCP to the agents and exposes `read`,
-`search`, `report_finding` and `finish_review`. The `diffuse` reviewer gets the same
-functions as native tools.
+Not started: an old-versus-new instruction comparison, three runs each, where a change
+ships only if precision does not drop and recall rises; a fresh-context verify pass per
+finding; and sharding for large pull requests so every file is examined.
 
-- A short `diffuse-instructions.md` about judgment only; the output contract lives in
-  the tool descriptions and schemas, so local and pull request reviews share it.
-- `report_finding` validates the anchor and the quote at once and answers with the true
-  line text on a mismatch; `finish_review` refuses to finish while a rejected report is
-  unresolved; a run that never finishes is `partial`, never a clean pass.
-- Findings stream to a file, so a timeout keeps what was already reported.
-- Coverage is computed from what was actually read.
-- Agents are trimmed: our own system prompt, unneeded features off, built-in shell off.
-  Measured on Codex, this removes about half of its fixed token overhead.
-
-*Done when:* all three reviewers report through the same tools, the free-text JSON path
-is deleted, and coverage in the report is measured, not claimed.
-
-### 5. Review quality — not started
-
-- About 25 evaluation cases from real defects, including removed-check and clean cases.
-- An old-versus-new instruction comparison, three runs each. A change ships only if
-  precision does not drop and recall rises.
-- A fresh-context verify pass per finding, and sharding for large pull requests so every
-  file is examined.
-
-*Done when:* `./x evals` reports precision and recall over the corpus and the shipped
-instructions beat the previous ones on it.
+*Done when:* the shipped instructions beat the previous ones on the corpus.
 
 ### 6. The hosted GitHub App — endpoints live, App not registered
 
@@ -146,10 +146,11 @@ instructions beat the previous ones on it.
 *Done when:* installing the App on a test repository produces a review under the App's
 identity with no hand-made token, and a replayed delivery does nothing twice.
 
-### 7. Release — not started
+### 7. Release — built, nothing published yet
 
-A first tagged release, signed binaries with checksums, and a way for `diffuse` to
-update itself. Nothing has been released yet.
+The release workflow (signed binaries with checksums and an SBOM, a draft release) and
+`diffuse update` exist ([releasing](docs/development.md#releasing)). No tag has been
+pushed: the cosign pins and the artifact policy must be agreed first.
 
 ## Later, not scheduled
 

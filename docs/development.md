@@ -39,19 +39,25 @@ remotes; they read no `.env`, call no provider and fetch nothing.
 - `engine`: identity, evidence and coverage; captured bytes, dirty
   edits, committed-context isolation, base discovery, hostile paths, limits,
   cancellation; both-revision exclusions and overrides.
+- `engine` (`capture_load`): the loader that reads a materialized directory back
+  (round trip, symlinks and special files refused).
 - `agents` (`tools_*`): each rule of the review tools (a wrong quote refused with the true line and the
-  retry stored with it, non-commentable lines, duplicates, `completed` refused while a file
-  is unread, withheld files forcing `partial`, an unfinished session partial, the event
-  stream surviving a kill) and the loader that reads a materialized directory back.
+  retry stored with it, non-commentable and blank lines, duplicates, `completed` refused while a file
+  is unread, an empty file read at end-of-file but not a file whose line is too long to
+  return, withheld files forcing `partial`, a refusal withdrawing a finish accepted in the
+  same response, an unfinished session partial, the event stream surviving a kill).
 - `agents` (`diffuse_*`): the `diffuse` reviewer's two provider protocols over fake transports speaking
   tool calls (a read-report-finish run with measured coverage, refusals as error results,
-  prose answered by one reminder, credentials, redirects, truncation, budgets,
-  cancellation, fail-closed cases).
+  a refused report keeping any finish of its response from ending the run, prose answered
+  by one reminder, credentials, redirects, truncation, budgets, cancellation, fail-closed
+  cases).
 - `agents` (`vendor_*`, `sandbox`): the environment is scrubbed, output is bounded and killed with its process
   group, and a real bubblewrap run hides sentinels in a fake home PATH directory and
-  another host directory outside the allowlist while keeping the change copy read-only.
+  another host directory outside the allowlist while keeping the change copy read-only,
+  and cannot replace its executable through a symlinked agent home or by swapping out
+  the launcher symlink in its read-only home.
   Doctor also runs a stand-in inside the sandbox (skipped where namespaces are
-  unavailable; the outside-host sentinel needs a checkout outside `/tmp`).
+  unavailable; the host sentinels need a checkout outside `/tmp`).
 - `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
   `--publish` against a fake GitHub, agent reviewers and the `diffuse` reviewer with hosted
   and local providers, `doctor`),
@@ -60,8 +66,9 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   (checksums, atomic replacement, read-only checks, manual fallbacks and rejected HTTP
   redirects).
 - `store`, `publish`: strict parsing, record lifecycle, the summary comment
-  created then edited in place, findings never posted twice (only a bot's marker
-  counts), stale-head refusal, text neutralization, golden files for each body.
+  created then edited in place (or replaced when it cannot be edited), findings never
+  posted twice (only a marker by the publisher's own bot login counts), stale-head
+  refusal, text neutralization, golden files for each body.
 
 Golden files live in a `testdata` directory beside the renderer; after an intended
 output change run `go test ./src/cli ./src/publish -update` and review the diff.
@@ -94,11 +101,11 @@ configured.
 
 ## Dependencies and toolchain
 
-The only third-party module is `github.com/BurntSushi/toml`. `./x check` fails if a
-module that provides a built package is not under MIT, BSD, ISC or Apache-2.0. Use the
-standard module workflow, review `go.sum` changes and run `go mod tidy`. For a Go
-update change `go.mod`, `.go-version` and the builder image tag and digest together, and
-verify the digest supports both CI architectures.
+The third-party modules are `github.com/BurntSushi/toml` (the config file),
+`golang.org/x/term` (terminal size) and `golang.org/x/sys` (its dependency). `./x check`
+fails if a module that provides a built package is not under MIT, BSD, ISC or Apache-2.0.
+Use the standard module workflow, review `go.sum` changes and run `go mod tidy`. For a Go
+update change `go.mod` and `.go-version` together; `./x check` verifies they agree.
 
 CI installs pinned `govulncheck`, `actionlint` and Gitleaks; `./x audit` uses what is on
 your `PATH` and installs nothing. Advisory scanning needs network access; secret scanning

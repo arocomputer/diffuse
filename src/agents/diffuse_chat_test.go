@@ -122,6 +122,58 @@ func TestChatToolLoopReadsReportsAndFinishesWithMeasuredCoverage(t *testing.T) {
 	}
 }
 
+// A report refused after finish in the same response withdraws the finish: the loop
+// goes on, the model sees the refusal and finishes again.
+func TestRefusedReportAfterFinishInOneResponseKeepsTheLoopGoing(t *testing.T) {
+	request, source := reviewInput()
+	transport := &scripted{t: t, replies: []string{
+		chatTurn(call{"read-1", "read", readHead}, call{"finish-1", "finish", finishDone}, call{"report-1", "report", reportArgs("invented")}),
+		chatTurn(call{"report-2", "report", reportArgs("after")}, call{"finish-2", "finish", finishDone}),
+	}}
+	client, err := NewDiffuse(DiffuseConfig{Endpoint: "https://model.example/v1/chat/completions", Model: "m", APIKey: "k", Transport: transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := client.Run(context.Background(), request, source, nil)
+	if result.Stats.Requests != 2 || result.Report.Outcome != engine.Completed || len(result.Report.Findings) != 1 || engine.ValidateReport(request, result.Report) != nil {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+// A refused report in the same response as a finish is never lost, even when a later
+// accepted report resolves it: the finish is withdrawn and answered as such, the model
+// gets every result back and the run goes on until it finishes again.
+func TestARefusedReportKeepsAnyFinishInItsResponseFromEndingTheRun(t *testing.T) {
+	request, source := reviewInput()
+	transport := &scripted{t: t, replies: []string{
+		chatTurn(call{"read-1", "read", readHead}),
+		chatTurn(call{"finish-1", "finish", finishDone}, call{"report-1", "report", reportArgs("invented")}, call{"report-2", "report", reportArgs("after")}, call{"finish-2", "finish", finishDone}),
+		chatTurn(call{"finish-3", "finish", finishDone}),
+	}}
+	client, err := NewDiffuse(DiffuseConfig{Endpoint: "https://model.example/v1/chat/completions", Model: "m", APIKey: "k", Transport: transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := client.Run(context.Background(), request, source, nil)
+	if result.Stats.Requests != 3 || result.Report.Outcome != engine.Completed || len(result.Report.Findings) != 1 || engine.ValidateReport(request, result.Report) != nil {
+		t.Fatalf("result = %+v", result)
+	}
+	third := transport.bodies[2].Messages
+	var answers []string
+	for _, m := range third[len(third)-4:] {
+		answers = append(answers, m.ToolCallID+": "+m.Content)
+	}
+	want := []string{
+		"finish-1: error: finish withdrawn: a report in this response was refused; correct or abandon it, then call finish again",
+		"report-1: error: evidence does not match; line 1 is: after",
+		"report-2: recorded finding 1",
+		"finish-2: error: finish withdrawn: a report in this response was refused; correct or abandon it, then call finish again",
+	}
+	if strings.Join(answers, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("results returned to the model:\n%s", strings.Join(answers, "\n"))
+	}
+}
+
 func TestProseWithoutFinishGetsOneReminderThenEndsPartialOrFailed(t *testing.T) {
 	request, source := reviewInput()
 	transport := &scripted{t: t, replies: []string{
