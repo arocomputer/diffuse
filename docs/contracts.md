@@ -75,7 +75,7 @@ established by these checks.
 
 Unknown/missing outcomes fail. A partial result must not be presented as a clean
 completed review. Declared file coverage is not independent evidence that an
-agent inspected or understood a file. No publisher exists yet; consumers
+agent inspected or understood a file. `review --publish` posts reports, and any consumer
 must preserve outcome/reason rather than interpret any empty finding list as
 success. `running` will belong to execution lifecycle, not completed report data.
 

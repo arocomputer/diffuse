@@ -8,13 +8,13 @@ or published. Proposed interfaces are labelled explicitly.
 
 | Area | Implemented now | Not implemented yet |
 | --- | --- | --- |
-| CLI | Capture/review, optional persisted show/status/cancel, text/JSON | Safe resume, history listing, settings |
+| CLI | Profiles (`init`, `settings`, `doctor`), review with local history (`show`, `status`, `list`, `prune`), `--verify`, `--instructions`, `--publish`, `eval`, text/JSON | Safe resume, `config [PATH]`, repository guidance |
 | Change input | Bounded capture, base discovery, identities, anchors, disclosure filtering and in-memory admitted source | Durable artifact transport and external-process isolation |
 | Findings | Identity/location/evidence/coverage checks and exact-duplicate rejection | Proof of defect validity, publication, continuity, semantic deduplication/verification |
-| Agents | Bounded API loop, header credentials, captured read/search, cancellation and limits | External-agent/subscription adapters, process isolation, measured model choice |
-| Quality measurement | Deterministic behavior tests and local binary smoke test | Operator-run agent comparison and labelled review corpus |
+| Agents | Chat Completions, Anthropic Messages and OpenAI Responses loops; Claude Code, Codex and command agents in a bubblewrap sandbox | Live validation, outbound-network allowlist, macOS/Windows isolation, measured model choice |
+| Quality measurement | Deterministic tests, `diffuse eval`, a small shared corpus, the agreement check | A live-model baseline and a larger labelled corpus |
 | Server/data | PostgreSQL job store, CAS generations, fenced leases, validated completion, checksummed migrations | HTTP API, daemon, GitHub ingestion/publication, multi-user authorization |
-| Infrastructure | Go checks, local docs/pin checks, security tools, native container CI | Product releases, signing/provenance/SBOM distribution, production operations |
+| Infrastructure | Go checks, docs/pin/license checks, security tools, native container CI, an unrun release workflow | A first release, production operations |
 
 ## Reference map
 

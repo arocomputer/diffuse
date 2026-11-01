@@ -33,7 +33,7 @@ const usage = `Usage: diffuse [version|help|init|login|doctor|settings|review|ev
     Print a captured local change manifest as JSON; calls no provider.
 
 review can disclose admitted source to your endpoint.
-No server or external-agent process adapter is implemented.
+No server is implemented; external agents run sandboxed (see docs/agents.md).
 `
 
 // version is stamped at release time with -ldflags "-X main.version=v0.1.0".

@@ -7,9 +7,11 @@ for exploit details, credentials or proprietary
 code. Include the revision, OS/architecture, command/deployment, affected boundary,
 minimal reproduction and expected impact. Sanitize capture manifests and logs.
 
-V2 is pre-release development software, not ready for production or untrusted
-external-agent process execution. The bounded API path exposes only captured
-read/search tools; it is not a production service. There is no published v2
+V2 is pre-release development software, not ready for production. The API
+protocols expose only captured read/search tools. External agents (Claude Code,
+Codex, any command) run in a read-only copy with a scrubbed environment and, by
+default, a bubblewrap sandbox with unrestricted outbound network; see
+[agents](docs/agents.md) for what is and is not isolated. There is no hosted service. There is no published v2
 release/support matrix or bug bounty.
 Do not infer a response-time SLA from these reporting instructions.
 
@@ -52,11 +54,11 @@ changes, not every possible cross-file race. Source maps are mutable trusted Go
 data, not a signed transport. Evidence/coverage checks do not prove a claimed
 defect is real or that an agent understood every file.
 
-No external-agent process adapter, subscription login, remote service API,
-webhook/publication path, archive transport or multi-user authorization
-exists yet. No source is intentionally uploaded by the current capture command.
-The separate `review` command intentionally sends admitted source to the selected
-model endpoint. Its heuristics can miss secrets, and provider retention policy
+No remote service API, webhook server, archive transport or multi-user
+authorization exists. No source is intentionally uploaded by `debug capture`. The
+`review` and `eval` commands intentionally send admitted source to the selected
+model endpoint or agent, and `review --publish` posts findings to a GitHub pull
+request with the job's own token. Its heuristics can miss secrets, and provider retention policy
 is not enforced by local validation. See [review](docs/review.md).
 Optional history stores source-bearing anchors/findings, not full trees or keys.
 Protect the PostgreSQL role and backups. Scopes are not access-control boundaries;
