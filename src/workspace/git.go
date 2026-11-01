@@ -111,3 +111,29 @@ func (g gitReader) diff() ([]byte, error) {
 	}
 	return out, nil
 }
+
+// Locate returns the repository top-level directory and the full HEAD commit for
+// directory, using the same isolated Git environment as capture. It reads no
+// source and fails for an unborn HEAD or a directory outside a repository.
+func Locate(ctx context.Context, directory string) (root, head string, err error) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return "", "", fmt.Errorf("Git is required: %w", err)
+	}
+	temp, err := os.MkdirTemp("", "diffuse-locate-")
+	if err != nil {
+		return "", "", err
+	}
+	defer os.RemoveAll(temp)
+	g := gitReader{ctx: ctx, executable: git, directory: directory, home: temp}
+	out, err := g.run(4096, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", fmt.Errorf("not inside a Git repository")
+	}
+	root = strings.TrimSuffix(string(out), "\n")
+	g.directory = root
+	if head, err = g.revision("HEAD"); err != nil {
+		return "", "", fmt.Errorf("repository has no commits")
+	}
+	return root, head, nil
+}

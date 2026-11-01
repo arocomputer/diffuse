@@ -18,7 +18,11 @@ vet, and `go test -race -count=1 ./...`. Keep tests beside the package they cove
   defensive ownership, excluded coverage and API orchestration.
 - `src/runner`: fake HTTP transport protocol tests, tool boundaries, credentials,
   redirects, invalid/truncated results, budgets and cancellation, without sockets.
-- `src/cli`: explicit profile validation, terminal escaping and review exit codes.
+- `src/cli`: profile validation, terminal escaping, review exit codes, and an
+  end-to-end review against a loopback provider stub that checks saved history,
+  reuse, `--rerun`, `show`, `status`, `list` and `prune`.
+- `src/config`, `src/records`: precedence and strict parsing; record lifecycle,
+  prefix lookup, interrupted-run detection and pruning.
 - `scripts`: broken documentation links and toolchain drift.
 - `src/store` unit tests: explicit connection policy and migration checksum pins,
   without opening a database. Transaction/worker tests use the integration tag.
@@ -66,8 +70,7 @@ image startup, not a schema, query or application store.
 and runs real migration/store/worker tests under the race detector. It checks
 idempotency, concurrent claims/submissions, leases, expiry, supersession,
 cancellation and durable validated results. HTTP transport is fake, not a live
-provider. A built-CLI test uses a disposable loopback HTTP provider stub to verify
-migration, execution, history and no duplicate model request. Native PostgreSQL
+provider. Native PostgreSQL
 tools or a dedicated Docker target are required;
 missing infrastructure fails rather than skips. Both native CI architecture jobs
 run the same command. No operator DSN, `.env` or existing database is used. See

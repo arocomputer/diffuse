@@ -59,8 +59,8 @@ docker compose down
 
 The project `diffuse-v2-dev` owns its own `pgdata` volume. The default host
 binding is `127.0.0.1:5433`, not v1's `5432`. Do not override the project name
-or attach v1 volumes. Optional review persistence can use this development database
-only through an explicit URL and `database migrate`; Compose does not run migrations.
+or attach v1 volumes. The database backs the future server's job store and its integration tests; the
+CLI does not use it, and Compose does not run migrations.
 `pg_isready` checks availability, not application permissions or
 migration correctness. The volume persists after `down`; deleting it is a
 separate, explicit destructive action. Changing the env password does not

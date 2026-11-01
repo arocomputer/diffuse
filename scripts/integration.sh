@@ -49,12 +49,6 @@ if ! env -i PATH="$PATH" LC_ALL=C LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
 fi
 env -i PATH="$PATH" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
     "$bindir/createdb" -h "$directory/socket" -p 5432 -U diffuse_test diffuse_test
-cli=${DIFFUSE_TEST_CLI:-}
-if [ -z "$cli" ]; then
-    cli="$directory/diffuse"
-    go build -trimpath -o "$cli" ./src/cli
-fi
-test -x "$cli" || { echo 'Missing integration CLI binary.' >&2; exit 1; }
 if [ -n "${DIFFUSE_TEST_BINARY:-}" ]; then
     test -x "$DIFFUSE_TEST_BINARY" || { echo 'Missing compiled integration test binary.' >&2; exit 1; }
     set -- "$DIFFUSE_TEST_BINARY" -test.timeout=2m
@@ -64,6 +58,5 @@ fi
 env -i PATH="$PATH" HOME="$directory" GOENV=off GOTOOLCHAIN=local GOFLAGS=-mod=readonly \
     GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOPROXY=off GOSUMDB=off \
     TMPDIR="$directory" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
-    DIFFUSE_TEST_CLI="$cli" \
     DIFFUSE_TEST_DATABASE_URL="postgres://diffuse_test@/diffuse_test?host=$directory/socket&sslmode=disable" \
     "$@"

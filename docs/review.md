@@ -2,10 +2,10 @@
 
 `diffuse review` uses the shared engine, not an independent CLI implementation.
 It captures source, applies disclosure rules, runs a bounded model investigation
-over in-memory admitted source and validates the report. Optional PostgreSQL
-[jobs/history](storage.md) add persistence, show/status and cancellation. There
-is no required database, hosted account, safe resume, external-agent process or
-GitHub publication yet.
+over in-memory admitted source and validates the report. Results are saved as
+[local history](#saved-reviews) with `show`, `status` and `list`. There is no
+database, hosted account, safe resume, external-agent process or GitHub
+publication.
 The implementation is tested offline; no useful-quality or live compatibility
 claim follows from fake protocol responses.
 
@@ -55,11 +55,27 @@ errors, credentials and source transcripts are not printed or retained.
 
 Exit codes are listed once, in the [CLI reference](cli.md#exit-codes).
 
-Optional `--database-env NAME --scope SCOPE --job-key KEY` records the same
-workflow durably. JSON then includes `job_id` and `superseded`; a superseded
-historical result returns `4`, including when a retried delivery's job has since
-been superseded. A superseded job without a stored result is a conflict (`3`). Stored IDs can be inspected with
-`review show/status/cancel`, whose exit codes are in the CLI reference.
+## Saved reviews
+
+Every review is saved under `~/.diffuse/reviews/<repository>/<id>.json` (private,
+written atomically). The ID is derived from the pinned input and the execution
+profile, so reviewing the same input with the same profile again prints the saved
+result without a model request; `--rerun` forces a new run. Only a completed
+review is reused. A run writes a `running` marker first; if its process dies the
+record reports `interrupted`. If history cannot be written, the review still runs
+and says so.
+
+| Command | Behavior |
+| --- | --- |
+| `review show [ID]` | Reopen a review; with no ID, the newest for `HEAD`. IDs may be a unique prefix of four or more characters. |
+| `review status [ID \| --commit SHA]` | One-line state with a script-friendly exit code ([CLI reference](cli.md#exit-codes)). |
+| `review list [--limit N]` | Newest reviews for this repository. |
+| `review prune [--keep N]` | Delete all but the newest N (default 50). |
+
+Records contain the validated report and quoted changed lines, so they are
+confidential source: protect `~/.diffuse` and its backups. They hold no
+provider credentials, model transcripts or full source trees. `--format json`
+output includes `review_id`.
 
 Failed/cancelled reports contain no publishable findings. Partial output requires
 a reason and cannot claim excluded-file coverage. Invalid model output fails as
