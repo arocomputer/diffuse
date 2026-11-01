@@ -6,6 +6,7 @@ ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=1
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY src/ ./src/
+COPY evals/ ./evals/
 RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     go vet ./... \
     && go test -race -count=1 ./... \
