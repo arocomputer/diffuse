@@ -3,7 +3,7 @@
 A code reviewer you run yourself. Diffuse pins the exact change you are about to
 push, hands it to the model or agent **you** choose (an API key for any of a dozen
 providers, or Claude Code or Codex), and keeps only findings that point at a real changed line and quote
-it exactly. No account, no hosted service, no telemetry.
+it exactly. No account and no telemetry, and the CLI works without any Diffuse service.
 
 > **Status: early.** The review pipeline works and is tested offline, but review
 > quality has not been measured against a live model yet. Nothing is released.

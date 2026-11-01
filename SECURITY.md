@@ -11,7 +11,7 @@ V2 is pre-release development software, not ready for production. The API
 protocols expose only captured read/search tools. External agents (Claude Code
 and Codex) run in a read-only copy with a scrubbed environment and, by
 default, a bubblewrap sandbox with unrestricted outbound network; see
-[agents](docs/agents.md) for what is and is not isolated. There is no hosted service. There is no published v2
+[agents](docs/agents.md) for what is and is not isolated. The only hosted piece is the GitHub App's endpoints at `api.aro.computer/diffuse`, which the CLI never contacts and which never receive source code, findings, model keys or agent sign-ins. There is no published v2
 release/support matrix or bug bounty.
 Do not infer a response-time SLA from these reporting instructions.
 

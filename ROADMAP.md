@@ -30,6 +30,21 @@ the real bugs in it.
   afterward, so the saved review always keeps every finding. Findings carry a priority
   badge: **P0** critical, must fix; **P1** high, should fix; **P2** medium, consider
   fixing.
+- **Where things live.** Two Cloudflare Workers, in the `Aro Computer Company` account:
+  - `aro` (repository `arocomputer/site`) serves `aro.computer` and its subdomains. The
+    product page is `https://aro.computer/diffuse`, and the site's own API is
+    `https://aro.computer/api`. It deploys only through that repository's GitHub Actions
+    after a merged pull request. It must keep its name and keep serving
+    `/api/unsubscribe`.
+  - `api` (private repository `arocomputer/api`) serves `https://api.aro.computer`: the
+    API identity, the Diffuse hub under `/diffuse`, and `/unsubscribe`, which it forwards
+    to `aro` through a service binding so links in emails already sent keep working. It is
+    deployed by hand with `wrangler deploy` until the owner stores a Cloudflare API token
+    as a repository secret. Only this Worker declares `api.aro.computer`; if `aro` ever
+    declared it, a deploy would take the hostname back.
+  - The hub console, where installations, repositories and later organization and user
+    settings are managed, will be `https://diffuse.aro.computer`. Until it exists that
+    host keeps redirecting to the product page.
 - **Output does not repeat the tool's name.** The GitHub bot and the command are already
   named `diffuse`, so comments, summaries and the terminal header say nothing about it.
   Where the CLI must name itself, such as a command to run, it prints lowercase `diffuse`,
@@ -114,14 +129,19 @@ is deleted, and coverage in the report is measured, not claimed.
 *Done when:* `./x evals` reports precision and recall over the corpus and the shipped
 instructions beat the previous ones on it.
 
-### 6. The hosted GitHub App — not started
+### 6. The hosted GitHub App — endpoints live, App not registered
 
 - Register the App with minimal permissions (pull requests write, checks write,
   contents read) and events (`pull_request`, `pull_request_review_comment`,
   `issue_comment`, `installation`, `installation_repositories`).
-- Stand up the hub at `https://api.aro.computer/diffuse`: `POST /github/webhook`
-  (signature check on the raw body, a reply within 10 seconds, deduplication on the
-  delivery ID), `GET /github/setup`, `GET /github/callback`, `GET /health`.
+- The hub routes under `https://api.aro.computer/diffuse` are live in the `api` Worker:
+  `GET /health`; `POST /github/webhook`, which checks the signature on the raw body and
+  answers 503 until `DIFFUSE_WEBHOOK_SECRET` is set; and `GET /github/setup` and
+  `GET /github/callback`, which redirect to `diffuse.aro.computer` and drop their query.
+  Still to build: deduplication on the delivery ID (it needs a storage binding),
+  processing of events, and the token exchange below.
+- The console at `diffuse.aro.computer`: sign in with GitHub, see installations and
+  repositories, and later organization and user settings. Not started.
 - Token exchange: a workflow proves its identity with its GitHub OIDC token and receives
   a short-lived, repository-scoped installation token, so comments come from the App.
   The exact exchange format is still to be confirmed.
@@ -157,13 +177,13 @@ update itself. Nothing has been released yet.
 
 ## Open questions
 
-- **Where the hub lives:** `api.aro.computer` is already served by the single `aro` Worker
-  in the site repository, bound as a custom domain, and it returns 404 for everything but
-  the root and the unsubscribe path. Proposed: keep the hub's code in this repository
-  under `hub/` (open source, tested by this CI) as its own Worker with its own secrets,
-  and have the site Worker forward `/diffuse/*` to it through a service binding, a
-  change of a few lines in the site repository. The alternative, hub code inside the site
-  repository, shares deploys and secrets with the marketing site.
 - **Who runs the review under the App:** the user's own CI job first. A runner that polls
   the hub is the alternative.
-- **Registering the App:** an owner of the `arocomputer` organization has to create it.
+- **Registering the App:** an owner of the `arocomputer` organization has to create it,
+  choose a webhook secret, set the same value on the Worker with
+  `npx wrangler secret put DIFFUSE_WEBHOOK_SECRET`, and use these URLs: webhook
+  `https://api.aro.computer/diffuse/github/webhook`, setup
+  `https://api.aro.computer/diffuse/github/setup`, callback
+  `https://api.aro.computer/diffuse/github/callback`.
+- **Automatic deploys of the `api` Worker:** they need a Cloudflare API token stored as a
+  secret of `arocomputer/api`, which only the owner can create.
