@@ -52,8 +52,8 @@ data, not a signed transport. Evidence/coverage checks do not prove a claimed
 defect is real or that an agent understood every file.
 
 No remote service API, webhook server, archive transport or multi-user
-authorization exists. No source is intentionally uploaded by `debug capture`. The
-`review` and `eval` commands intentionally send admitted source to the selected
+authorization exists. No source is intentionally uploaded by `review --dry-run`. The
+`review` command (and the `./x evals` tool) intentionally send admitted source to the selected
 model endpoint or agent, and `review --publish` posts findings to a GitHub pull
 request with the job's own token. Its heuristics can miss secrets, and provider retention policy
 is not enforced by local validation. See [review](docs/review.md).

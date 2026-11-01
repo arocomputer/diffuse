@@ -8,11 +8,11 @@ or published. Proposed interfaces are labelled explicitly.
 
 | Area | Implemented now | Not implemented yet |
 | --- | --- | --- |
-| CLI | Profiles (`init`, `settings`, `doctor`), review with local history (`show`, `status`, `list`, `prune`), `--verify`, `--instructions`, `--publish`, `eval`, text/JSON | Safe resume, `config [PATH]`, repository guidance |
+| CLI | Profiles (`init`, `settings`, `doctor`), review with local history (`show`, `status`, `list`, `prune`), `--dry-run`, `--instructions`, `--publish`, text/JSON | Safe resume, `config [PATH]`, repository guidance |
 | Change input | Bounded capture, base discovery, identities, anchors, disclosure filtering and in-memory admitted source | Durable artifact transport and external-process isolation |
 | Findings | Identity/location/evidence/coverage checks and exact-duplicate rejection | Proof of defect validity, publication, continuity, semantic deduplication/verification |
 | Agents | Chat Completions, Anthropic Messages and OpenAI Responses loops; Claude Code, Codex and command agents in a bubblewrap sandbox | Live validation, outbound-network allowlist, macOS/Windows isolation, measured model choice |
-| Quality measurement | Deterministic tests, `diffuse eval`, a small shared corpus, the agreement check | A live-model baseline and a larger labelled corpus |
+| Quality measurement | Deterministic tests, `./x evals`, a small shared corpus, a verification experiment | A live-model baseline and a larger labelled corpus |
 | Infrastructure | Go checks, docs/pin/license checks, security tools, native container CI, an unrun release workflow | A first release, production operations |
 
 ## Reference map
@@ -25,7 +25,7 @@ or published. Proposed interfaces are labelled explicitly.
 | [Report contract](contracts.md) | Data model, validation, coverage and outcome semantics |
 | [Preparation](preparation.md) | Shared backend, disclosure rules and limitations |
 | [Pull requests in CI](github.md) | `review --publish`, the workflow, what is posted and its limits |
-| [Evaluating quality](evals.md) | Labelled cases, `diffuse eval`, precision/recall and the agreement check |
+| [Evaluating quality](evals.md) | Labelled cases, `./x evals`, precision/recall and the verification experiment |
 | [Agents](agents.md) | Bring your own Claude Code, Codex or command; environment, sandbox and limits |
 | [Local review](review.md) | Supported API protocol, operator setup, tool boundaries and execution budgets |
 | [Architecture](architecture.md) | Package responsibilities, dependencies and trust boundaries |

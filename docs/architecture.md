@@ -15,7 +15,7 @@ footprint and concurrency model fit a self-hosted service. Language selection
 does not establish review quality; do not make performance or delivery-time
 claims without measurements.
 
-Use one module with packages under `src/`: `cli`, `agent`, `eval`, `github`, `config`, `home`, `core`, `workspace`,
+Use one module with packages under `src/`: `cli`, `agent`, `backend`, `github`, `config`, `home`, `core`, `workspace`,
 `engine` and `runner`. Do not create a `cloud` package, separate SDK, public
 wire protocol, or fleet of microservices before a concrete use needs them.
 Separate execution processes when credentials require it; directory names
@@ -27,7 +27,7 @@ alone do not establish isolation.
 | `workspace` | Capture, disclosure, anchors and identity | Uses core; no CLI/server/provider dependency |
 | `core` | Report/input types and pure validation | Standard library only; no filesystem, network, storage or subprocesses |
 | `github` | Posts a validated review and check run to a pull request | Uses core/engine; HTTP only to the GitHub API |
-| `eval` | Loads labelled cases and scores findings against them | Uses core/engine; no provider or CLI dependency |
+| `backend` | Builds the reviewer a profile describes (API client or sandboxed agent) | Uses config/agent/runner/engine; shared by the CLI and `scripts/evals` |
 | `agent` | Runs an agent CLI on a read-only copy; sandbox, scrubbed environment, report parsing | Uses core/runner/workspace; no config or CLI dependency |
 | `config` | Operator execution profiles and settings precedence | Uses `home`; repository files never write it |
 | `home` | The private `~/.diffuse` directory and atomic private writes | Standard library only |

@@ -17,7 +17,7 @@ claim follows from fake protocol responses.
 ```
 
 `init` stores the endpoint and model in a profile ([configuration](configuration.md#profiles));
-`--endpoint`, `--model` and `--profile` override it for one run.
+the profile is the only place they are set, so a review is reproducible from its profile.
 
 The URL is the **full Chat Completions URL**, not a base URL. HTTPS is required
 except for literal loopback HTTP (`127.0.0.1` or `[::1]`, not a DNS name).
@@ -26,7 +26,7 @@ model inference, automatic proxy, redirect, retry or fallback exists. A failed
 request is not silently resent, avoiding unknown duplicate provider charges.
 
 Set `DIFFUSE_API_KEY` through your shell environment or secret manager when
-needed, or select a different variable with the profile's `api_key_env` or `--api-key-env NAME`. Do not put keys
+needed, or name a different variable in the profile's `api_key_env`. Do not put keys
 in arguments, URLs, `.env` files used by tests, images or tracked configuration.
 The CLI does not read provider credential files. API authentication is separate
 from agent sign-in, which the vendor performs ([agents](agents.md)).
@@ -60,16 +60,14 @@ Exit codes are listed once, in the [CLI reference](cli.md#exit-codes).
 `--instructions "focus on error handling"` adds operator guidance to the request the
 model or agent receives. It is trusted (it comes from you, not the repository) but it
 cannot override the output format, the exclusions or the rules in the prompt. It is
-echoed on stderr, limited to 4000 bytes, and part of the saved-review key, so changing
-it runs a new review instead of reusing a saved one.
+echoed on stderr and limited to 4000 bytes.
 
 ## Saved reviews
 
 Every review is saved under `~/.diffuse/reviews/<repository>/<id>.json` (private,
-written atomically). The ID is derived from the pinned input and the execution
-profile, so reviewing the same input with the same profile again prints the saved
-result without a model request; `--rerun` forces a new run. Only a completed
-review is reused. A run writes a `running` marker first; if its process dies the
+written atomically). The ID is derived from the pinned input, the execution profile
+and any instructions, so reviewing the same input again overwrites one record (and
+lets `--publish` recognise a CI re-run). A review always runs. A run writes a `running` marker first; if its process dies the
 record reports `interrupted`. If history cannot be written, the review still runs
 and says so.
 
@@ -137,12 +135,12 @@ does not prove prompt-injection prevention or semantic review quality.
 
 ## Budgets and execution identity
 
-| Flag | Default | Allowed |
+| Profile field | Default | Allowed |
 | --- | --- | --- |
-| `--timeout` | `5m` | `1s`–`1h`, whole seconds |
-| `--max-requests` | `12` | `1`–`64` |
-| `--max-tool-calls` | `64` | `1`–`512` |
-| `--max-completion-tokens` | `4096` | `1`–`16384`, per request |
+| `timeout` | `5m` | `1s`–`1h`, whole seconds |
+| `max_requests` | `12` | `1`–`64` |
+| `max_tool_calls` | `64` | `1`–`512` |
+| `max_completion_tokens` | `4096` | `1`–`16384`, per request |
 
 Capture is separately bounded to one minute in the CLI. Hard protocol limits:
 2 MiB per outgoing request, 1 MiB per response, 8 MiB cumulative received bodies,

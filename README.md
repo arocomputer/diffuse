@@ -5,7 +5,7 @@ The goal is useful codebase-aware review for solo developers and enterprises,
 with their choice of agents, supported subscriptions, API keys, or local models.
 
 **Status: early local review implementation; quality not yet evaluated.** The
-binary supports `help`, `version`, `init`, `settings`, `review` (with local history) and the `debug capture` diagnostic. The shared backend
+binary supports `init`, `login`, `doctor`, `settings`, `review` (with local history) and `version`. The shared backend
 prepares disclosure-filtered input, runs a bounded Chat Completions investigation
 and validates reports. Reviews are saved locally and can be reopened with
 `review show`, `status` and `list`. Agent CLIs (Claude Code, Codex, any command) run in a sandbox as
@@ -23,22 +23,14 @@ reference environment is Linux/POSIX. `v2` is the default branch; `v1` is a pres
 ./x build             # bin/diffuse
 ./x smoke             # built CLI against a disposable local Git fixture
 ./bin/diffuse help
-./bin/diffuse debug capture --base HEAD
-./bin/diffuse debug capture --committed --base origin/v2
+./bin/diffuse review --dry-run --working
 ./x container         # Docker required; native image build and runtime checks
 ```
 
 Docker is optional for native development. The container is a development
 packaging build, not a long-running service.
 
-`debug capture` prints a local change manifest, not a review, and calls no provider.
-Its default includes staged and unstaged tracked changes relative to HEAD.
-Use `--base <revision>` for an explicit comparison and `--include-untracked`
-to include non-ignored untracked files. Source quotes in the manifest may be
-sensitive: inspect locally before sharing. See [capture constraints](docs/capture.md).
-`--committed` reads source from Git objects only and compares HEAD with the
-unique merge-base of the selected branch. Dirty source/index content is ignored,
-including surrounding context. This still produces input, not an agent review.
+`review --dry-run` prints what a review would send, without calling anything. Its default is committed branch work; `--working` takes uncommitted changes against HEAD and `--include-untracked` adds non-ignored untracked files. Source quotes in the output may be sensitive: inspect locally before sharing. See [capture constraints](docs/capture.md).
 
 ## Local review
 
@@ -70,13 +62,12 @@ performed as part of the offline checks.
 In CI, `diffuse review --publish` posts the review and a check to the pull request with
 the job's own token, no server needed ([github](docs/github.md)).
 
-`diffuse review --verify` drops findings a second independent run cannot reproduce, and
-`diffuse eval` scores a profile against labelled cases ([evals](docs/evals.md); a small
-shared corpus is in [`evals/`](evals/README.md)).
+Quality evaluation is development tooling, not a command: `./x evals` scores a profile
+against labelled cases ([evals](docs/evals.md); a small shared corpus is in
+[`evals/`](evals/README.md)).
 
 Reviews are saved under `~/.diffuse/reviews`. `diffuse review show` reopens the newest
-one for `HEAD`, `review status` reports its state for scripts, and reviewing identical
-input again reuses the saved result unless you pass `--rerun`. See
+one for `HEAD`, and `review status` reports its state for scripts. See
 [saved reviews](docs/review.md#saved-reviews).
 
 ## Layout
@@ -85,7 +76,7 @@ input again reuses the saved result unless you pass `--rerun`. See
 src/
   cli/           command-line application
   github/        publish a review and check to a pull request from CI
-  eval/          scoring of findings against labelled cases
+  backend/       builds the reviewer a profile describes
   config/        execution profiles in ~/.diffuse/config.toml
   agent/         external agent adapters (Claude Code, Codex, any command)
   home/          the private ~/.diffuse directory and atomic writes

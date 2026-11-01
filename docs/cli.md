@@ -15,22 +15,24 @@ may appear before or after its flags.
 | `login [PROFILE] [-- vendor args]` | Sign a `claude` or `codex` profile in with the vendor's own flow ([agents](agents.md)) |
 | `doctor [PROFILE] [--format text\|json]` | Check a profile without calling a model: sandbox, the agent starting inside it, sign-in or API key |
 | `settings list\|get KEY\|set KEY VALUE\|unset KEY\|path` | Inspect and edit the configuration |
-| `review [--profile NAME] [--base REV]` | Review committed branch changes with the default profile; `--endpoint`, `--model`, `--api-key-env` and budget flags override it |
-| `review --working [--include-untracked]` | Review working-tree changes instead of committed ones |
+| `review [--base REV] [--working [--include-untracked]] [--profile NAME]` | Review committed branch work (or, with `--working`, uncommitted changes) using the default profile |
+| `review --dry-run` | Show what would be sent and to whom, without calling anything; needs no working profile |
+| `review --instructions TEXT` | Extra guidance for this run (at most 4000 bytes); trusted, shown on stderr, never read from the repository |
+| `review --publish` | Post the review and a check run to the CI job's pull request ([github](github.md)) |
+| `review --allow-path P` / `--exclude-path P` | Send an exact withheld file anyway / withhold an exact file (repeatable) |
+| `review --format text\|json` | Output format |
 | `review show [ID]` | Reopen a saved review; the newest for `HEAD` by default |
 | `review status [ID \| --commit SHA]` | One-line state; the exit code reports it |
 | `review list [--limit N]` | Newest saved reviews for this repository |
 | `review prune [--keep N]` | Delete all but the newest N saved reviews |
-| `review --publish` | Post the review and a check run to the CI job's pull request ([github](github.md)) |
-| `review --instructions TEXT` | Extra operator guidance for this run (at most 4000 bytes); trusted, shown on stderr, part of the saved-review key, never read from the repository |
-| `review --rerun` | Ignore a saved result for identical input |
-| `review --verify` | Re-check each finding with a second independent run ([evals](evals.md#agreement-check)) |
-| `eval [DIR] [--profile NAME] [--repeat N] [--verify] [--format text\|json]` | Score a profile against labelled cases; sends case source to the provider ([evals](evals.md)) |
-| `debug capture [--base REV] [--committed \| --include-untracked]` | Print a local change manifest; calls no provider |
 
-`review --help` and `review show --help` print the flags, budgets and
-disclosure rules for that command. See [review](review.md) for the full flag
-list and saved reviews, and [capture](capture.md) for input semantics. Environment variables and credentials are in
+How a review runs (provider, model, time and request budgets, sandbox) is set in the
+profile, not on the command line; see [configuration](configuration.md). Quality
+evaluation is development tooling run with `./x evals` ([evals](evals.md)), not a
+command.
+
+`review --help` prints the flags. See [review](review.md) for saved reviews and
+[capture](capture.md) for input semantics. Credentials are in
 [configuration](configuration.md).
 
 ## Exit codes
@@ -75,14 +77,3 @@ history. `show` of a review with no result yet returns the matching `status` cod
 `0` success, `1` `settings get` of an unset key, `2` invalid arguments or an
 unusable value, `3` unreadable or invalid configuration. `login` returns `1` when the
 vendor sign-in fails.
-
-### `eval`
-
-`0` all attempts ran (misses and incomplete runs are in the output, not the exit code),
-`2` invalid arguments or profile, `3` unreadable cases, `130` interrupted.
-
-### `debug capture`
-
-`0` success, `1` capture, read, resolve or output failure, `2` invalid arguments.
-Interrupt or termination cancels capture; its handled failure returns `1`.
-No review was completed merely because capture returned zero.
