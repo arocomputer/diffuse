@@ -62,7 +62,7 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 		ordered = append(ordered, name)
 	}
 	sort.Strings(ordered)
-	out := Snapshot{Request: input.Request, Files: map[string]File{}, BaseFiles: map[string]File{}, Diffs: map[string]string{}, GuidanceIgnored: input.GuidanceIgnored}
+	out := Snapshot{Request: input.Request, Files: map[string]File{}, BaseFiles: map[string]File{}, Diffs: map[string]string{}, GuidanceIgnored: input.GuidanceIgnored, Author: input.Author}
 	out.Request.ChangedFiles = append([]string(nil), input.Request.ChangedFiles...)
 	out.Request.Lines = nil
 	out.Request.ExcludedFiles = nil

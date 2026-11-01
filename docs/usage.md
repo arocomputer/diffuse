@@ -24,7 +24,8 @@ Diffuse's own pinned copy and signs it in ([agents](agents.md)). In a script,
 
 Everything about how a review runs (provider, model, key variable, time and request
 budgets, sandbox) lives in the config ([configuration](configuration.md)); `review`'s
-flags only say what to review.
+flags say what to review, and `--verify` adds the [verification pass](#verification-pass)
+for one run.
 
 ## Install after the first release (proposed)
 
@@ -125,6 +126,7 @@ diffuse review --base origin/main    # against a specific revision
 diffuse review --working             # uncommitted changes against HEAD
 diffuse review --working --include-untracked
 diffuse review --instructions "focus on error handling"
+diffuse review --verify              # re-check the findings with a second pass
 diffuse review --dry-run             # show what would be sent, call nothing
 ```
 
@@ -137,11 +139,53 @@ diffuse review --dry-run             # show what would be sent, call nothing
 | `--format text\|json` | Output format. JSON includes the validated report, reviewer digest, statistics, changed files and exclusions, plus `review_id` when the result was saved to history. |
 | `--publish` | Post the result to the GitHub pull request this CI job runs for ([github](github.md)). |
 | `--dry-run` | Print the changed files, commentable lines, withheld files, repository guidance and destination, then stop. No model call, no history, and no working profile needed. |
+| `--verify` | Run the [verification pass](#verification-pass): the same reviewer re-checks the findings before anything is shown, about one more run. `verify = true` in the config makes it the default. |
 | `--allow-path P` / `--exclude-path P` | Send one exact withheld file anyway / withhold one exact file. Repeatable. Allowing a sensitive file can disclose credentials. |
 
 A review sends admitted source to the endpoint or agent you set up. Withheld files
 (see [how it works](how-it-works.md#what-is-withheld)) are shown on stderr before the
 request, as is `Guidance: .diffuse/review.md` when the repository has one.
+
+When the reviewed commits say a model wrote them and your reviewer is of the same
+family, `review` prints one more line on stderr after `Reviewing with ...`:
+
+```text
+This change looks anthropic-authored and is reviewed by claude; a different family often catches more.
+```
+
+The hint is plain text matching over the commit messages of the reviewed range and the
+branch name (`GITHUB_HEAD_REF` when `HEAD` is detached, as in CI): a
+`Co-Authored-By: Claude` trailer, "Generated with Claude Code" or a `claude/` branch
+read as anthropic; `codex`, `chatgpt` or a `codex/` branch as openai; `gemini` as
+google; `copilot`, `cursor` or `devin` as another family. When nothing or more than one
+family matches there is no hint, and `--working` input, having no commits, never has
+one. The reviewer's family is `claude` for anthropic, `codex` for openai, and for the
+`diffuse` reviewer its provider (`anthropic`, `openai` or `google`; a router or custom
+endpoint counts as unknown). The line is advice only: nothing is executed and the
+reviewer never changes.
+
+### Verification pass
+
+`diffuse review --verify`, or `verify = true` in the config, runs the same reviewer a
+second time once the first pass has finished, with the first pass's findings in front
+of it (path, line, title, explanation and severity, most severe first, at most 4 KiB)
+and one short brief: refute each one, reopen the code, follow callers, look for the
+guard or test that would make it impossible, and report again, at the same path and
+line, only what still has a concrete trigger. A finding the second pass reports again
+at the same path and line stays, worded as the first pass wrote it (the verifier may
+reword the title); one it does not is **unconfirmed**: kept in the saved record with
+the verifier's summary, never printed or posted, and listed by
+`diffuse review show --all`. A finding the verifier adds on its own matches no
+candidate and is ignored. The terminal footer and the pull request summary then say
+`N findings, M unconfirmed`.
+
+It costs about one more review: both passes' requests, tool calls, tokens and time are
+counted together, under the same timeout and budgets. Use it where a false finding
+costs more than a second run, such as on every pull request in CI; leave it off while
+iterating locally. If the second pass fails, is cancelled, or finishes partial without
+having reviewed a candidate's file, nothing is dropped: the first pass's findings
+stand, and the footer says `not verified:` with the reason. A candidate the 4 KiB list
+could not hold is kept as reported too. Verification is off by default.
 
 ### Repository guidance
 
@@ -203,8 +247,9 @@ line, each as a colored dot and the severity badge (`● P0`), `path:line`, the 
 explanation wrapped to the terminal width (`COLUMNS` or the terminal size, 80 by
 default, at most 100; wide characters count as two columns and a word longer than a
 line is broken), and the quoted line behind its line number. The footer lists what was
-withheld and why, the elapsed time, token usage when the provider reported it, the saved
-review ID and the command that reopens it. Severity and the summary appear only when the
+withheld and why, the elapsed time, token usage when the provider reported it, how the
+[verification pass](#verification-pass) went when there was one, the saved review ID
+and the command that reopens it. Severity and the summary appear only when the
 reviewer reported them: the `diffuse` reviewer does through its tools; Claude Code and
 Codex report neither yet, so their findings print unrated.
 
@@ -233,7 +278,10 @@ be written, the review still runs and says so. Records quote changed source: pro
 
 `diffuse review show [ID]` reopens one with the same output as `review`, the base and
 head commits standing in for the range: with no ID, the newest for `HEAD`; a unique
-prefix of four or more characters of an ID works; `--format json` is for scripts. Diffuse keeps
+prefix of four or more characters of an ID works; `--all` also lists, under an
+`unconfirmed` heading, the findings a [verification pass](#verification-pass) did not
+confirm; `--format json` is for scripts (the unconfirmed findings are its
+`verification` field). Diffuse keeps
 the newest 50 reviews per repository and deletes older ones as new reviews finish, so
 there is nothing to clean up. `diffuse uninstall --all` removes them all.
 

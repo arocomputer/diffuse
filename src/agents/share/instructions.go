@@ -11,6 +11,14 @@ import _ "embed"
 //go:embed instructions.md
 var body string
 
+// Verify is the brief of the verification pass (engine.Prepared.Verify): it follows the
+// operator's instructions in the request, ahead of the previous pass's findings, and
+// tells the reviewer to refute them and report again only what it can still confirm.
+// It lives in verify.md beside this file.
+//
+//go:embed verify.md
+var Verify string
+
 // Instructions is the system prompt of a reviewer that reports through the review
 // tools (the diffuse reviewer). The output contract is in the tool descriptions.
 var Instructions = body + "\n" + toolsFinishing

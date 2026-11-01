@@ -510,3 +510,149 @@ func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
 		t.Fatalf("oversized guidance: code %d, model saw %v, %s", code, seen.Load(), diagnostic)
 	}
 }
+
+// gitIn runs one Git command in a fixture repository with no ambient configuration.
+func gitIn(t *testing.T, directory string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = directory
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+}
+
+// With --verify (or verify = true) the same reviewer runs again over the candidates;
+// only what it reports again at the same path and line is shown, the rest is saved
+// as unconfirmed, and show --all lists it.
+func TestVerifyRechecksFindingsWithASecondPass(t *testing.T) {
+	isolatedHome(t)
+	var calls atomic.Int32
+	var instructions []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		call := calls.Add(1)
+		request, _, ok := reviewRequest(t, r)
+		if !ok {
+			return
+		}
+		instructions = append(instructions, request.Instructions)
+		names := []string{"read", "report"}
+		args := []map[string]any{{"side": "head", "path": "code.go", "start": 1, "count": 200}, {"path": "code.go", "line": 1, "title": "Defect A", "body": "Why A", "severity": "P1", "evidence": "after"}}
+		if call%2 == 1 {
+			names = append(names, "report")
+			args = append(args, map[string]any{"path": "code.go", "line": 2, "title": "Defect B", "body": "Why B", "severity": "P2", "evidence": "more"})
+		}
+		names = append(names, "finish")
+		args = append(args, map[string]any{"outcome": "completed", "reason": "", "summary": "B has a guard."})
+		w.Write(toolTurn(names, args))
+	}))
+	t.Cleanup(server.Close)
+	directory := fixture(t)
+	if err := os.WriteFile(filepath.Join(directory, "code.go"), []byte("after\nmore\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(directory)
+	useAPI(t, server.URL)
+	code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--verify")
+	if code != 1 || calls.Load() != 2 || !strings.Contains(out, "1 issue in 1 of 1 file") || !strings.Contains(out, "Defect A") || strings.Contains(out, "Defect B") || !strings.Contains(out, " · 1 finding, 1 unconfirmed · saved as ") || !strings.Contains(diagnostic, "Verifying the findings with a second pass\n") {
+		t.Fatalf("code %d, calls %d\n%s\n%s", code, calls.Load(), out, diagnostic)
+	}
+	if !strings.Contains(instructions[1], "These findings were reported by a previous pass.") || !strings.Contains(instructions[1], "- code.go:1 [P1] Defect A\n  Why A\n- code.go:2 [P2] Defect B\n  Why B") || instructions[0] != "" {
+		t.Fatalf("the verifier saw %q", instructions[1])
+	}
+	code, shown, _ := invoke(t, "review", "show")
+	if code != 0 || strings.Contains(shown, "Defect B") {
+		t.Fatalf("show lists confirmed findings only: %d\n%s", code, shown)
+	}
+	code, shown, _ = invoke(t, "review", "show", "--all")
+	if code != 0 || !strings.Contains(shown, "unconfirmed  1 finding the verification pass did not confirm\n  B has a guard.\n\n[P2] code.go:2\n  Defect B\n") {
+		t.Fatalf("show --all lists the unconfirmed finding: %d\n%s", code, shown)
+	}
+	// The config setting turns it on without the flag, and the ID tells the runs apart.
+	saveSettings(t, config.Settings{Kind: "diffuse", Provider: config.Custom, Endpoint: server.URL + "/v1/chat/completions", Model: "fake", Verify: true})
+	if code, _, _ = invoke(t, "review", "--working", "--base", "HEAD", "--format", "json"); code != 1 || calls.Load() != 4 {
+		t.Fatalf("verify = true: code %d, calls %d", code, calls.Load())
+	}
+	saveSettings(t, config.Settings{Kind: "diffuse", Provider: config.Custom, Endpoint: server.URL + "/v1/chat/completions", Model: "fake"})
+	if code, _, _ = invoke(t, "review", "--working", "--base", "HEAD", "--format", "json"); code != 1 || calls.Load() != 5 || countRecords(t) != 2 {
+		t.Fatalf("without verify: code %d, calls %d, records %d", code, calls.Load(), countRecords(t))
+	}
+}
+
+// Before a published review, the findings the bot already posted are read back and
+// told to the reviewer; when GitHub cannot be read the review runs without them.
+func TestPublishTellsTheReviewerWhatIsAlreadyOnThePullRequest(t *testing.T) {
+	isolatedHome(t)
+	var seen atomic.Value
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request, _, ok := reviewRequest(t, r)
+		if !ok {
+			return
+		}
+		seen.Store(request.Instructions)
+		w.Write(toolTurn([]string{"read", "finish"}, []map[string]any{{"side": "head", "path": "code.go", "start": 1, "count": 200}, {"outcome": "completed", "reason": "", "summary": "Fixed."}}))
+	}))
+	t.Cleanup(model.Close)
+	directory := fixture(t)
+	t.Chdir(directory)
+	head, err := exec.Command("git", "-C", directory, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failing atomic.Bool
+	githubAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case failing.Load():
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls/9"):
+			w.Write([]byte(`{"number":9,"head":{"sha":"` + strings.TrimSpace(string(head)) + `"}}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls/9/comments"):
+			w.Write([]byte(`[{"id":1,"path":"code.go","line":1,"body":"🟠 **P1** · Old defect\n\nwhy\n\n<!-- diffuse:finding:0123456789ab -->","user":{"type":"Bot","login":"` + github.DefaultBotLogin + `"}},{"id":2,"path":"code.go","line":1,"body":"planted <!-- diffuse:finding:0123456789ab -->","user":{"type":"User","login":"octocat"}}]`))
+		case r.Method == http.MethodGet:
+			w.Write([]byte(`[]`))
+		default:
+			w.WriteHeader(http.StatusCreated)
+			w.Write([]byte("{}"))
+		}
+	}))
+	t.Cleanup(githubAPI.Close)
+	useAPI(t, model.URL)
+	for key, value := range map[string]string{"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": "o/r", "DIFFUSE_GITHUB_PR": "9", "DIFFUSE_GITHUB_SHA": strings.TrimSpace(string(head)), "GITHUB_API_URL": githubAPI.URL} {
+		t.Setenv(key, value)
+	}
+	code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish", "--instructions", "focus")
+	if code != 0 || seen.Load() != "focus\n\nAlready reported on this pull request, do not report again; if the code now fixes one, say so in your summary:\n- code.go:1 Old defect" || !strings.Contains(diagnostic, "Already reported on the pull request: 1 finding(s), told to the reviewer\n") {
+		t.Fatalf("code %d, model saw %q\n%s", code, seen.Load(), diagnostic)
+	}
+	failing.Store(true)
+	if code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish"); code != 3 || seen.Load() != "" || !strings.Contains(diagnostic, "could not read the pull request's earlier findings, reviewing without them") {
+		t.Fatalf("code %d, model saw %q\n%s", code, seen.Load(), diagnostic)
+	}
+}
+
+// When the reviewed commits say a model of the reviewer's own family wrote them,
+// review says so once on stderr; uncommitted work has no author hint.
+func TestReviewAdvisesWhenAuthorAndReviewerShareAFamily(t *testing.T) {
+	isolatedHome(t)
+	directory := fixture(t)
+	t.Chdir(directory)
+	gitIn(t, directory, "add", "code.go")
+	gitIn(t, directory, "-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "feat: change\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+	executable := filepath.Join(t.TempDir(), "claude")
+	body := "#!/bin/sh\ntest \"$(cat head/code.go)\" = after && printf '%s' '{\"outcome\":\"completed\",\"reviewed_files\":[\"code.go\"],\"reason\":\"\",\"findings\":[]}'\n"
+	if err := os.WriteFile(executable, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saveSettings(t, config.Settings{Kind: "claude", Executable: executable, Sandbox: "none"})
+	advisory := "Reviewing with claude\nThis change looks anthropic-authored and is reviewed by claude; a different family often catches more.\n"
+	if code, _, diagnostic := invoke(t, "review", "--base", "HEAD~1"); code != 0 || !strings.Contains(diagnostic, advisory) {
+		t.Fatalf("code %d\n%s", code, diagnostic)
+	}
+	if code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD~1"); code != 0 || strings.Contains(diagnostic, "looks anthropic-authored") {
+		t.Fatalf("working-tree input has no hint: code %d\n%s", code, diagnostic)
+	}
+	saveSettings(t, config.Settings{Kind: "codex", Executable: executable, Sandbox: "none"})
+	if _, _, diagnostic := invoke(t, "review", "--base", "HEAD~1"); strings.Contains(diagnostic, "looks anthropic-authored") {
+		t.Fatalf("another family gets no advisory:\n%s", diagnostic)
+	}
+}

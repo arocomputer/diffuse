@@ -64,13 +64,18 @@ func (c *client) send(ctx context.Context, method, path string, body any) (int, 
 	return status, nil
 }
 
-// item is what matters about a listed comment or review: who wrote it and its text.
-// Only the publisher's own bot login counts for Diffuse's own markers, so neither a
-// person nor another bot can suppress a finding or hijack the summary by planting one.
+// item is what matters about a listed comment or review: who wrote it, its text and,
+// for an inline comment, where it sits (Line is null once the line is outdated;
+// OriginalLine keeps it). Only the publisher's own bot login counts for Diffuse's own
+// markers, so neither a person nor another bot can suppress a finding or hijack the
+// summary by planting one.
 type item struct {
-	ID   int64  `json:"id"`
-	Body string `json:"body"`
-	User struct {
+	ID           int64  `json:"id"`
+	Body         string `json:"body"`
+	Path         string `json:"path"`
+	Line         int    `json:"line"`
+	OriginalLine int    `json:"original_line"`
+	User         struct {
 		Type  string `json:"type"`
 		Login string `json:"login"`
 	} `json:"user"`

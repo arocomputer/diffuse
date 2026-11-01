@@ -48,7 +48,8 @@ func (c *client) publishSummary(ctx context.Context, result engine.ReviewResult,
 // renderSummary builds the summary comment: a verdict with counts by severity that
 // follows the report's outcome (a partial review says so and gives its reason), what
 // the change does when the reviewer said, a findings table, a collapsed coverage
-// section naming withheld files, and the review count.
+// section naming withheld files and saying how the verification pass went when there
+// was one, and the review count.
 func renderSummary(result engine.ReviewResult, view engine.View, reviews int) string {
 	rep := result.Report
 	var body strings.Builder
@@ -102,6 +103,9 @@ func renderSummary(result engine.ReviewResult, view engine.View, reviews int) st
 		fmt.Fprintf(&body, "\n\n<details>\n<summary>%s reviewed", coverage)
 		if len(view.Withheld) > 0 {
 			fmt.Fprintf(&body, ", %s withheld", count(len(view.Withheld), "file"))
+		}
+		if view.Verification != "" {
+			body.WriteString(", " + cell(safe(view.Verification, 300)))
 		}
 		body.WriteString("</summary>\n")
 		if len(view.Withheld) == 0 {

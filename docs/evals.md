@@ -72,8 +72,10 @@ anything. Treat **unmatched** as noise only if your labels are complete.
 `-verify` also re-reviews each finding's file in a second, independent run and drops
 findings that run does not reproduce (same file, within three lines). It is a
 self-consistency filter, not proof of correctness: a real defect one run misses is
-dropped. It lives here, not in `diffuse review`, until these numbers show it helps; run
-with and without it on the same cases and compare precision and recall.
+dropped. It is not the [verification pass](usage.md#verification-pass) of
+`diffuse review --verify`, which shows the verifier the candidates and asks it to refute
+them; this check is blind, and stays here until its numbers show it helps. Run with and
+without either on the same cases and compare precision and recall.
 
 A few dozen synthetic cases are a first baseline, not a benchmark. No results are
 committed because none exist yet against a live model.

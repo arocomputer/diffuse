@@ -20,12 +20,14 @@ type Investigator interface {
 // ReviewResult combines validated execution output, the captured changed files and all
 // visible exclusions, so coverage can be stated against the change rather than the
 // reviewer's claim alone. ChangedFiles is always written, empty for a change with no
-// changed file, and nil only in records saved before it existed.
+// changed file, and nil only in records saved before it existed. Verification is set
+// when the findings were re-checked by a second pass (verify.go), nil otherwise.
 // No full source trees, provider transcript or credential is stored in this value.
 type ReviewResult struct {
 	Result
 	ChangedFiles []string            `json:"changed_files"`
 	Exclusions   []capture.Exclusion `json:"exclusions"`
+	Verification *Verification       `json:"verification,omitempty"`
 }
 
 // Review executes the shared local workflow.

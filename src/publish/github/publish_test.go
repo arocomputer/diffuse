@@ -66,6 +66,7 @@ type fakeAPI struct {
 	patchStatus    int                       // refuse edits of the first comment with this status
 	calls          []string                  // "review", "comment", "patch", "check", "review-rejected"
 	bodies         map[string]map[string]any // last request body per call kind
+	locations      map[int]map[string]any    // path and line of each inline review comment, by index
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +104,13 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if list[i].login != "" {
 				login = list[i].login
 			}
-			items = append(items, map[string]any{"id": i + 1, "body": list[i].body, "user": map[string]string{"type": kind, "login": login}})
+			it := map[string]any{"id": i + 1, "body": list[i].body, "user": map[string]string{"type": kind, "login": login}}
+			if strings.HasSuffix(path, "/pulls/7/comments") {
+				for key, value := range f.locations[i] {
+					it[key] = value
+				}
+			}
+			items = append(items, it)
 		}
 		json.NewEncoder(w).Encode(items)
 		return
@@ -134,8 +141,13 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		record("review")
 		f.reviews = append(f.reviews, posted{body["body"].(string), true, ""})
+		if f.locations == nil {
+			f.locations = map[int]map[string]any{}
+		}
 		for _, c := range comments {
-			f.reviewComments = append(f.reviewComments, posted{c.(map[string]any)["body"].(string), true, ""})
+			inline := c.(map[string]any)
+			f.locations[len(f.reviewComments)] = map[string]any{"path": inline["path"], "line": inline["line"]}
+			f.reviewComments = append(f.reviewComments, posted{inline["body"].(string), true, ""})
 		}
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/issues/7/comments"):
 		record("comment")

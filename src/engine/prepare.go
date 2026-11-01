@@ -22,10 +22,18 @@ type Preparation struct {
 	Disclosure capture.Policy
 	// Instructions is optional operator guidance, at most MaxInstructions bytes.
 	Instructions string
+	// Reported is what earlier runs already posted on the pull request, at most
+	// MaxReported bytes. It follows Instructions in the request so the reviewer does
+	// not report the same finding again.
+	Reported string
 }
 
-// MaxInstructions bounds operator guidance so it cannot crowd out the change.
-const MaxInstructions = 4000
+// MaxInstructions bounds operator guidance so it cannot crowd out the change;
+// MaxReported bounds the list of findings already on the pull request the same way.
+const (
+	MaxInstructions = 4000
+	MaxReported     = 4 << 10
+)
 
 // Prepared owns frozen admitted context held in memory; it holds no files.
 type Prepared struct {
@@ -39,6 +47,9 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if len(options.Instructions) > MaxInstructions || strings.ContainsRune(options.Instructions, 0) || !utf8.ValidString(options.Instructions) {
 		return nil, fmt.Errorf("instructions must be valid text of at most %d bytes", MaxInstructions)
 	}
+	if len(options.Reported) > MaxReported || strings.ContainsRune(options.Reported, 0) || !utf8.ValidString(options.Reported) {
+		return nil, fmt.Errorf("the already-reported list must be valid text of at most %d bytes", MaxReported)
+	}
 	captured, err := capture.Capture(ctx, directory, options.Capture)
 	if err != nil {
 		return nil, err
@@ -50,7 +61,7 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	admitted.Request.Instructions = options.Instructions
+	admitted.Request.Instructions = strings.TrimSpace(options.Instructions + "\n\n" + options.Reported)
 	return &Prepared{snapshot: admitted, exclusions: exclusions}, nil
 }
 
@@ -74,6 +85,11 @@ func (p *Prepared) Exclusions() []capture.Exclusion {
 // GuidanceIgnored says why the base revision's capture.GuidancePath was present but
 // not used, or is empty when it was used or absent.
 func (p *Prepared) GuidanceIgnored() string { return p.snapshot.GuidanceIgnored }
+
+// Author is the family hint capture.Author read from the reviewed commits: which model
+// family, if any, their messages and branch say wrote them; capture.Unknown for
+// working-tree input.
+func (p *Prepared) Author() string { return p.snapshot.Author }
 
 // Validate checks a report against the pinned identity, evidence and coverage.
 func (p *Prepared) Validate(rep report.Report) error {

@@ -22,7 +22,7 @@ type command struct {
 }
 
 // reviewFlagNames are review's flags; a test checks they match the real flag set.
-var reviewFlagNames = []string{"--base", "--working", "--include-untracked", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
+var reviewFlagNames = []string{"--base", "--working", "--include-untracked", "--instructions", "--format", "--publish", "--dry-run", "--verify", "--allow-path", "--exclude-path"}
 
 var catalog = []command{
 	{"setup", "choose the reviewer and get it ready", []string{"--reviewer", "--provider", "--model", "--endpoint"}, nil, map[string][]string{

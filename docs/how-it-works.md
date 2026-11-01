@@ -30,6 +30,11 @@ environment with no hooks, filters, filesystem monitors, lazy fetches or externa
 - Capture is not an atomic filesystem transaction: it fails on per-file changes and
   `HEAD`/index movement it observes, but stop writers during capture when cross-file
   consistency matters. It targets Linux/POSIX.
+- **Author hint.** Committed mode also reads the messages of the commits in the
+  reviewed range (at most 200) and the branch name, `GITHUB_HEAD_REF` when `HEAD` is
+  detached, and matches text for a model family (anthropic, openai, google, other or
+  unknown). Nothing is executed; the hint only feeds the advisory line in
+  [usage](usage.md#review) and never changes the reviewer. Working-tree input has none.
 
 The result is a **change identity**: base and head Git IDs plus SHA-256 digests of the
 captured workspace (paths, modes, bytes), of the canonical change data, and of the
@@ -154,6 +159,22 @@ An **agent reviewer** instead gets a read-only directory copy, with the same
 `change.diff`, and a sandbox ([agents](agents.md)); its answer passes through exactly
 the same validation below.
 
+### The verification pass
+
+With `--verify` or `verify = true` ([usage](usage.md#verification-pass)) the engine
+runs the same reviewer, tools and budgets a second time over the same admitted change
+once the first pass has a completed or partial report with findings. The request is
+the first pass's, its instructions extended by the brief in
+`src/agents/share/verify.md` and the candidates (path, line, severity, title and
+explanation, most severe first, within 4 KiB, each explanation cut at 500 bytes). The
+second report passes the same validation; then a candidate is confirmed when it reports
+a finding at the same path and line, whatever the title, and otherwise moves to the
+result's `verification.unconfirmed` with the verifier's summary. Findings the verifier
+adds are discarded. A second pass that fails, is cancelled, does not validate, or
+finishes partial without a candidate's file among its reviewed files decides nothing:
+the findings stand and `verification.failed` says why. Candidates the list could not
+hold are never dropped. Statistics sum both passes.
+
 ## The report contract
 
 A finding has a path, a one-based line, a title, a failure explanation, a verbatim
@@ -208,9 +229,11 @@ unrated.
 
 Each run records the reviewer (adapter, model, limits and a digest of the
 prompt, tool schemas and byte budgets, never a key), the captured changed files and the
-exclusions, and statistics: requests, tool calls, elapsed time, bytes, the
-provider-reported model and token totals when available (`usage_known: false` means
-some usage was missing, and the terminal then shows no token line). These are not a bill. There are no
+exclusions, the verification pass when there was one (the unconfirmed findings with the
+verifier's summary, or why it did not conclude), and statistics: requests, tool calls,
+elapsed time, bytes, the provider-reported model and token totals when available
+(`usage_known: false` means some usage was missing, and the terminal then shows no
+token line), both passes added. These are not a bill. There are no
 automatic repairs or retries, so a failed request is never silently resent.
 
 ## Security model in one paragraph

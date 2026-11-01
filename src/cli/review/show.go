@@ -60,7 +60,8 @@ func summarize(r reviews.Record) summary {
 }
 
 // show reopens a saved review from the local history: the newest for HEAD, or the
-// one named by an ID or a unique ID prefix. It reads files only: no model or network.
+// one named by an ID or a unique ID prefix; --all lists the findings a verification
+// pass left unconfirmed too. It reads files only: no model or network.
 func show(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("review show", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -69,6 +70,7 @@ func show(args []string, stdout, stderr io.Writer) int {
 		flags.PrintDefaults()
 	}
 	format := flags.String("format", "text", "output format: text or json")
+	all := flags.Bool("all", false, "also list the findings the verification pass did not confirm")
 	positional, err := parseInterspersed(flags, args)
 	if err != nil {
 		if err == flag.ErrHelp {
@@ -121,7 +123,7 @@ func show(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	identity := record.Result.Report.Identity
-	view := reviewView{Scope: fmt.Sprintf("%.8s…%.8s", identity.BaseSHA, identity.HeadSHA), Reviewer: headerReviewer(record.Result.Profile), ID: record.ID}
+	view := reviewView{Scope: fmt.Sprintf("%.8s…%.8s", identity.BaseSHA, identity.HeadSHA), Reviewer: headerReviewer(record.Result.Profile), ID: record.ID, All: *all}
 	t := term.New(stdout)
 	if err := renderReview(stdout, t, renderWidth(t.Width()), view, *record.Result); err != nil {
 		return 3

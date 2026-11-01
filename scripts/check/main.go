@@ -161,7 +161,7 @@ var imports = map[string][]string{
 	"store/reviews":        {"store/home", "engine", "engine/report"},
 	"publish/github":       {"engine", "engine/report"},
 	"cli/term":             {},
-	"cli/review":           {"cli/term", "cli/manage", "agents", "engine", "engine/report", "engine/capture", "publish/github", "store/config", "store/reviews"},
+	"cli/review":           {"cli/term", "cli/manage", "agents", "agents/share", "engine", "engine/report", "engine/capture", "publish/github", "store/config", "store/reviews"},
 	"cli/manage":           {"cli/term", "agents", "agents/share", "agents/diffuse", "store/config", "store/home"},
 	"cli/complete":         {"agents", "store/config"},
 	"cli":                  nil,

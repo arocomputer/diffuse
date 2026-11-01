@@ -19,6 +19,7 @@ type reviewView struct {
 	Scope    string // "main…HEAD", "--working" or two short commits, as `review` saw it
 	Reviewer string // the reviewer's name, from headerReviewer
 	ID       string // the saved review ID, or "" when history was unavailable
+	All      bool   // list the findings the verification pass left unconfirmed too
 }
 
 // Body text wraps to the terminal width, defaulting to 80 columns and never past 100,
@@ -44,7 +45,9 @@ func renderWidth(measured int) int {
 
 // renderReview prints one review: a header naming what was reviewed, the verdict as a
 // fact about coverage, each finding as `severity path:line`, its title, wrapped body
-// and quoted line, then what was withheld and where the review was saved. Styles and
+// and quoted line, with All the unconfirmed findings under their own heading, then
+// what was withheld and, in the footer, how the verification pass went and where the
+// review was saved. Styles and
 // severity dots appear only when t is a color terminal; elsewhere the label is
 // `[P0]`. Model and source text passes through term.Text, so nothing in it can
 // move the cursor, and every line made of it is indented, so none can pass for a
@@ -65,6 +68,15 @@ func renderReview(out io.Writer, t *term.Term, width int, view reviewView, resul
 	for _, finding := range facts.Findings {
 		text.WriteString("\n" + renderFinding(t, width, finding))
 	}
+	if v := result.Verification; view.All && v != nil && len(v.Unconfirmed) > 0 {
+		fmt.Fprintf(&text, "\n%s  %s the verification pass did not confirm\n", t.Dim("unconfirmed"), plural(len(v.Unconfirmed), "finding"))
+		if v.Summary != "" {
+			text.WriteString(wrap(oneParagraph(v.Summary), width, "  ") + "\n")
+		}
+		for _, finding := range v.Unconfirmed {
+			text.WriteString("\n" + renderFinding(t, width, finding))
+		}
+	}
 	text.WriteString("\n")
 	for _, group := range groupWithheld(facts.Withheld) {
 		fmt.Fprintf(&text, "%s  %s (%s)\n", t.Dim("withheld"), term.Text(strings.Join(group.paths, ", ")), term.Text(group.reason))
@@ -72,6 +84,9 @@ func renderReview(out io.Writer, t *term.Term, width int, view reviewView, resul
 	footer := []string{elapsed(result.Stats.ElapsedMillis)}
 	if result.Stats.UsageKnown {
 		footer = append(footer, fmt.Sprintf("%d input tokens, %d completion tokens", result.Stats.PromptTokens, result.Stats.CompletionTokens))
+	}
+	if facts.Verification != "" {
+		footer = append(footer, term.Text(facts.Verification))
 	}
 	if view.ID != "" {
 		footer = append(footer, "saved as "+view.ID, "diffuse review show "+view.ID)

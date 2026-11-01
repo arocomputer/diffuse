@@ -24,6 +24,7 @@ import (
 	"github.com/arocomputer/diffuse/src/agents/share"
 	"github.com/arocomputer/diffuse/src/agents/share/sandbox"
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/store/config"
 	"github.com/arocomputer/diffuse/src/store/home"
 )
@@ -88,6 +89,24 @@ func Open() (engine.Investigator, config.Settings, error) {
 		return nil, settings, err
 	}
 	return client, settings, nil
+}
+
+// Family is the model family behind the configured reviewer, in capture.Author's terms:
+// claude is capture.Anthropic, codex capture.OpenAI, and the diffuse reviewer goes by
+// its provider (anthropic, openai or google; any other, a router or a custom endpoint
+// included, is capture.Unknown). `review` compares it with the change's author hint.
+func Family(settings config.Settings) string {
+	switch settings.Kind {
+	case "claude":
+		return capture.Anthropic
+	case "codex":
+		return capture.OpenAI
+	}
+	switch settings.Provider {
+	case capture.Anthropic, capture.OpenAI, capture.Google:
+		return settings.Provider
+	}
+	return capture.Unknown
 }
 
 // Shell probes the sandbox the diffuse reviewer's bash tool runs in (bubblewrap on
