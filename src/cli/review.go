@@ -18,13 +18,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/github"
 	"github.com/arocomputer/diffuse/src/records"
-	"github.com/arocomputer/diffuse/src/runner"
+	"github.com/arocomputer/diffuse/src/reviewer"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
@@ -78,12 +77,12 @@ func review(args []string, stdout, stderr io.Writer) int {
 	var client engine.Investigator
 	if !*dryRun {
 		var err error
-		if client, _, err = backend.Open(); errors.Is(err, config.ErrNotConfigured) && interactive() {
+		if client, _, err = reviewer.Open(); errors.Is(err, config.ErrNotConfigured) && interactive() {
 			fmt.Fprintln(stderr, "\n  Nothing is set up yet, so let's do that first.")
 			if code := setupCommand(nil, stderr, stderr); code != 0 {
 				return code
 			}
-			client, _, err = backend.Open()
+			client, _, err = reviewer.Open()
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse review:", err)
@@ -93,7 +92,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// Bound capture separately; the runner's timeout bounds model investigation.
+	// Bound capture separately; the harness's timeout bounds model investigation.
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	prepared, err := engine.Prepare(captureCtx, ".", engine.Preparation{Capture: workspace.Options{Base: *base, Committed: !*working, IncludeUntracked: *untracked}, Disclosure: workspace.Policy{Allow: allow, Deny: deny}, Instructions: *instructions})
 	cancel()
@@ -156,7 +155,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 }
 
 // destinationOf names where a review's source goes, from the execution profile.
-func destinationOf(p runner.Profile) string {
+func destinationOf(p engine.Profile) string {
 	if p.Endpoint != "" {
 		return fmt.Sprintf("%s, model %s", terminalText(p.Endpoint), terminalText(p.Model))
 	}
@@ -166,7 +165,7 @@ func destinationOf(p runner.Profile) string {
 // destination describes a profile for a dry run without building it, so a dry run
 // works before sign-in or a key exists.
 func destination() string {
-	profile, err := backend.Resolve()
+	profile, err := reviewer.Resolve()
 	if err != nil {
 		return "no reviewer set up (" + err.Error() + ")"
 	}

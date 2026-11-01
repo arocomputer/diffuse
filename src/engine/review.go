@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/arocomputer/diffuse/src/core"
-	"github.com/arocomputer/diffuse/src/runner"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
@@ -13,15 +12,15 @@ import (
 // result. An API model client and an external agent both implement it; the engine
 // validates whatever they return against the pinned request.
 type Investigator interface {
-	Profile() runner.Profile
-	Run(ctx context.Context, request core.ReviewRequest, source *workspace.Source, exclusions []workspace.Exclusion) runner.Result
+	Profile() Profile
+	Run(ctx context.Context, request core.ReviewRequest, source *workspace.Source, exclusions []workspace.Exclusion) Result
 	Close()
 }
 
 // ReviewResult combines validated execution output and all visible exclusions.
 // No full source trees, provider transcript or credential is stored in this value.
 type ReviewResult struct {
-	runner.Result
+	Result
 	Exclusions []workspace.Exclusion `json:"exclusions"`
 }
 

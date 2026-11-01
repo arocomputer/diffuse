@@ -17,9 +17,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/reviewer"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
@@ -54,7 +54,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "evals:", err)
 		return 3
 	}
-	client, _, err := backend.Open()
+	client, _, err := reviewer.Open()
 	if err != nil {
 		fmt.Fprintln(stderr, "evals:", err)
 		return 2

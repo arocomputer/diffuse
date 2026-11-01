@@ -5,7 +5,6 @@ import (
 
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/runner"
 )
 
 const (
@@ -56,7 +55,7 @@ func verify(ctx context.Context, p *engine.Prepared, client engine.Investigator,
 			}
 		}
 		second := client.Run(ctx, narrowed, p.Source(), p.Exclusions())
-		result.Stats = runner.AddStats(result.Stats, second.Stats)
+		result.Stats = engine.AddStats(result.Stats, second.Stats)
 		switch confirmed, decided := agrees(narrowed, second.Report, finding); {
 		case !decided:
 			summary.Unverified++

@@ -26,7 +26,7 @@ Do not infer a response-time SLA from these reporting instructions.
   lazy fetches and replacement objects are not used for capture.
 - Reports must match the full captured identity and validated changed locations.
   Partial, failed and cancelled outcomes cannot be relabelled clean completion.
-- Shared backend preparation filters both source revisions with exact operator
+- Shared preparation (`engine`) filters both source revisions with exact operator
   overrides, strips withheld quotes, and prevents excluded-file coverage claims.
   Admitted source is held as captured in-memory copies; no workspace is written.
 - API investigations expose no shell, host-file or network tool. HTTP endpoints

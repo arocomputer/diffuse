@@ -13,9 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/core"
+	"github.com/arocomputer/diffuse/src/reviewer"
 )
 
 // fixture returns a Git repository with one committed file and a dirty edit.
@@ -270,25 +270,25 @@ func TestHostedReviewersNeedTheirKeyAndALocalServerDoesNot(t *testing.T) {
 	if code, _, diagnostic := invoke(t, "setup", "--reviewer", "anthropic", "--model", "some-model"); code != 0 {
 		t.Fatalf("anthropic setup: %d %s", code, diagnostic)
 	}
-	if _, _, err := backend.Open(); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY is not set") {
+	if _, _, err := reviewer.Open(); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY is not set") {
 		t.Fatalf("a missing key must fail before capture: %v", err)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
-	if client, profile, err := backend.Open(); err != nil || profile.Model != "some-model" || client.Profile().Endpoint != "https://api.anthropic.com/v1/messages" {
+	if client, profile, err := reviewer.Open(); err != nil || profile.Model != "some-model" || client.Profile().Endpoint != "https://api.anthropic.com/v1/messages" {
 		t.Fatalf("anthropic: %+v %v", client, err)
 	}
 	// A hosted OpenAI-style provider chosen through setup needs its key too...
 	if code, _, _ := invoke(t, "setup", "--reviewer", "openai"); code != 0 {
 		t.Fatal("setup --reviewer openai failed")
 	}
-	if _, _, err := backend.Open(); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY is not set") {
+	if _, _, err := reviewer.Open(); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY is not set") {
 		t.Fatalf("a hosted provider without a key must fail early: %v", err)
 	}
 	// ...but a local server on a loopback address does not.
 	if code, _, _ := invoke(t, "setup", "--reviewer", "ollama", "--model", "qwen"); code != 0 {
 		t.Fatal("setup --reviewer ollama failed")
 	}
-	if client, _, err := backend.Open(); err != nil || client.Profile().Endpoint != "http://127.0.0.1:11434/v1/chat/completions" {
+	if client, _, err := reviewer.Open(); err != nil || client.Profile().Endpoint != "http://127.0.0.1:11434/v1/chat/completions" {
 		t.Fatalf("ollama: %+v %v", client, err)
 	}
 }

@@ -13,6 +13,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 - [docs/usage.md](docs/usage.md), [docs/configuration.md](docs/configuration.md),
   [docs/how-it-works.md](docs/how-it-works.md): the product, as built.
 - [docs/development.md](docs/development.md): commands, tests, CI, releasing.
+- [src/README.md](src/README.md): where everything lives and what may import what.
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep `core`
 independent of I/O and provider types. Capture/Git/filesystem work belongs in

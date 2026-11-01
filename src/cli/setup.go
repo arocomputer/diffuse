@@ -15,11 +15,9 @@ import (
 	"syscall"
 
 	"github.com/arocomputer/diffuse/src/agent"
-	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/config"
 	"github.com/arocomputer/diffuse/src/managed"
-	"github.com/arocomputer/diffuse/src/providers"
-	"github.com/arocomputer/diffuse/src/runner"
+	"github.com/arocomputer/diffuse/src/reviewer"
 	"github.com/arocomputer/diffuse/src/ui"
 )
 
@@ -45,7 +43,7 @@ func headless() bool {
 func setupCommand(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("setup", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	reviewer := flags.String("reviewer", "", "claude, codex, a provider ("+providerIDs()+") or api (your own Chat Completions URL)")
+	choice := flags.String("reviewer", "", "claude, codex, a provider ("+providerIDs()+") or api (your own Chat Completions URL)")
 	model := flags.String("model", "", "model name (optional for a provider with a default)")
 	endpoint := flags.String("endpoint", "", "api: the Chat Completions URL")
 	if err := flags.Parse(args); err != nil {
@@ -65,7 +63,7 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 		line, _ := reader.ReadString('\n')
 		return strings.TrimSpace(line)
 	}
-	if *reviewer == "" {
+	if *choice == "" {
 		if !interactive() {
 			fmt.Fprintln(stderr, "diffuse setup: run it in a terminal, or pass --reviewer (claude, codex, a provider, or api)")
 			return 2
@@ -73,7 +71,7 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 		term.Heading("Diffuse setup")
 		var typed string
 		var err error
-		*reviewer, typed, err = chooseReviewer(terminalPicker(term), ask)
+		*choice, typed, err = chooseReviewer(terminalPicker(term), ask)
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse setup:", err)
 			return 130
@@ -85,20 +83,20 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	profile, label := config.Settings{Kind: *reviewer}, ""
-	switch *reviewer {
+	profile, label := config.Settings{Kind: *choice}, ""
+	switch *choice {
 	case "claude", "codex":
-		sandbox, err := setupAgent(ctx, term, *reviewer, ask)
+		sandbox, err := setupAgent(ctx, term, *choice, ask)
 		if err != nil {
 			term.Blank()
 			term.Fail("Setup stopped", err.Error())
 			return 1
 		}
 		profile.Sandbox, profile.Model = sandbox, *model
-		label = managed.Label(*reviewer) + ", Diffuse's own copy"
+		label = managed.Label(*choice) + ", Diffuse's own copy"
 	default:
 		var err error
-		if profile, label, err = providerProfile(*reviewer, *model, *endpoint, ask); err != nil {
+		if profile, label, err = providerProfile(*choice, *model, *endpoint, ask); err != nil {
 			fmt.Fprintln(stderr, "diffuse setup:", err)
 			return 2
 		}
@@ -115,7 +113,7 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 	if profile.Kind == "api" || profile.Kind == "anthropic" {
 		resolved, _ := profile.Resolve()
 		switch {
-		case !backend.NeedsKey(resolved):
+		case !reviewer.NeedsKey(resolved):
 		case os.Getenv(resolved.APIKeyEnv) == "":
 			term.Warn(resolved.APIKeyEnv+" is not set", "export your API key before reviewing")
 		default:
@@ -130,123 +128,6 @@ func setupCommand(args []string, out, stderr io.Writer) int {
 	term.Say("  %s            %s", term.Code("diffuse review"), term.Dim("review your changes"))
 	term.Blank()
 	return 0
-}
-
-// providerIDs lists the preset providers, for help text.
-func providerIDs() string {
-	var ids []string
-	for _, p := range providers.All() {
-		ids = append(ids, p.ID)
-	}
-	return strings.Join(ids, ", ")
-}
-
-// providerProfile turns a provider choice into settings: a preset (a name from the
-// table), or "api" with the caller's own Chat Completions URL. The model defaults to the
-// preset's; a local server or a custom URL has none, so it is asked for.
-func providerProfile(reviewer, model, endpoint string, ask func(string) string) (config.Settings, string, error) {
-	profile := config.Settings{Kind: "api", Model: model}
-	label := ""
-	if preset, ok := providers.Find(reviewer); ok {
-		label = preset.Name
-		profile.Endpoint, profile.APIKeyEnv = preset.Endpoint, preset.KeyEnv
-		if preset.Protocol == "messages" {
-			profile.Kind, profile.Endpoint = "anthropic", ""
-		}
-		if profile.Model == "" {
-			profile.Model = preset.Model
-		}
-		if profile.Model == "" && interactive() {
-			profile.Model = ask("Model name (the one your server has loaded):")
-		}
-	} else if reviewer == "api" {
-		label = "your endpoint"
-		profile.Endpoint = endpoint
-		if profile.Endpoint == "" && interactive() {
-			profile.Endpoint = ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
-		}
-		if profile.Model == "" && interactive() {
-			profile.Model = ask("Model name:")
-		}
-	} else {
-		return profile, "", fmt.Errorf("unknown reviewer %q; use claude, codex, %s or api", reviewer, providerIDs())
-	}
-	if profile.Model == "" {
-		return profile, "", fmt.Errorf("%s needs a model: pass --model", label)
-	}
-	if profile.Kind == "api" {
-		if _, err := runner.New(runner.Config{Endpoint: profile.Endpoint, Model: profile.Model}); err != nil {
-			return profile, "", fmt.Errorf("%s: %v", label, err)
-		}
-	}
-	return profile, label + ", model " + profile.Model, nil
-}
-
-// picker shows a titled list and returns the index chosen; the real one is the arrow-key
-// ui.Term.Select, tests pass a scripted one.
-type picker func(title string, choices []ui.Choice, selected int) (int, error)
-
-// terminalPicker is the picker for a person at a terminal.
-func terminalPicker(term *ui.Term) picker {
-	return func(title string, choices []ui.Choice, selected int) (int, error) {
-		return term.Select(title, choices, selected, os.Stdin)
-	}
-}
-
-// chooseReviewer shows the list, marking what the machine already has, and returns the
-// reviewer key (and, if the person typed their own URL, that endpoint). Claude Code is
-// preselected, so Enter alone takes the recommended path.
-func chooseReviewer(pick picker, ask func(string) string) (reviewer, endpoint string, err error) {
-	local := func(command string) string {
-		if path, err := lookPath(command); err == nil && path != "" {
-			return "yours is left alone"
-		}
-		return ""
-	}
-	key := func(name string) string {
-		if os.Getenv(name) != "" {
-			return name + " found"
-		}
-		return ""
-	}
-	ids := []string{"claude", "codex", "anthropic", "openai", "openrouter", "opencode", "more"}
-	i, err := pick("How should Diffuse review your code?", []ui.Choice{
-		{Label: "Claude Code", Detail: "its own copy, your Claude account", Note: local("claude")},
-		{Label: "Codex", Detail: "its own copy, your ChatGPT account", Note: local("codex")},
-		{Label: "Anthropic API", Detail: "needs ANTHROPIC_API_KEY", Note: key("ANTHROPIC_API_KEY")},
-		{Label: "OpenAI API", Detail: "needs OPENAI_API_KEY", Note: key("OPENAI_API_KEY")},
-		{Label: "OpenRouter", Detail: "needs OPENROUTER_API_KEY, many models", Note: key("OPENROUTER_API_KEY")},
-		{Label: "OpenCode", Detail: "needs OPENCODE_API_KEY, OpenCode's model gateway", Note: key("OPENCODE_API_KEY")},
-		{Label: "Another provider…", Detail: "Google, xAI, DeepSeek, Mistral, Ollama, LM Studio or your own URL"},
-	}, 0)
-	if err != nil || ids[i] != "more" {
-		return ids[i%len(ids)], "", err
-	}
-	var rest []providers.Provider
-	var choices []ui.Choice
-	for _, p := range providers.All() {
-		switch p.ID {
-		case "anthropic", "openai", "openrouter", "opencode":
-			continue
-		}
-		rest = append(rest, p)
-		choices = append(choices, ui.Choice{Label: p.Name, Note: key(p.KeyEnv)})
-	}
-	choices = append(choices, ui.Choice{Label: "Your own URL…", Detail: "any OpenAI-style Chat Completions endpoint"})
-	i, err = pick("Which provider?", choices, 0)
-	if err != nil {
-		return "", "", err
-	}
-	if i < len(rest) {
-		return rest[i].ID, "", nil
-	}
-	for {
-		url := ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
-		if strings.HasPrefix(url, "http") {
-			return "api", url, nil
-		}
-		fmt.Fprintln(os.Stderr, "  Please enter a URL that starts with http.")
-	}
 }
 
 // setupAgent installs the pinned managed copy and signs it in, narrating each step. It
@@ -270,7 +151,7 @@ func setupAgent(ctx context.Context, term *ui.Term, name string, ask func(string
 		bar.Done("downloaded, " + ui.Size(total) + ", checksum verified")
 	}
 	sandbox := ""
-	settings, err := backend.AgentConfig(config.Settings{Kind: name}, 0)
+	settings, err := reviewer.AgentConfig(config.Settings{Kind: name}, 0)
 	if err != nil {
 		return "", err
 	}
@@ -358,45 +239,6 @@ func (q *quoteWriter) emit(line string) {
 	q.term.Quote(trimmed)
 }
 
-// updateCommand brings the managed agents to the versions this Diffuse is pinned to.
-// Diffuse itself will update here too once releases are published; until then it is
-// updated by installing a newer build.
-func updateCommand(args []string, out, stderr io.Writer) int {
-	if len(args) != 0 {
-		fmt.Fprintln(stderr, "diffuse update: takes no arguments")
-		return 2
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	term := ui.New(out)
-	term.Blank()
-	failed := false
-	for _, name := range managed.Names() {
-		label := managed.Label(name)
-		switch installed := managed.Installed(name); {
-		case installed == "":
-			term.Say("%s  %s", label, term.Dim("not installed (run 'diffuse setup' to choose it)"))
-		case managed.Current(name):
-			term.OK(label+" "+installed, "up to date")
-		default:
-			bar := term.Progress("Updating "+label+" to "+managed.Version(name), label+" "+managed.Version(name))
-			var total int64
-			if err := managed.Install(ctx, name, func(done, size int64) { total = size; bar.Update(done, size) }); err != nil {
-				bar.Fail(err.Error())
-				failed = true
-				continue
-			}
-			bar.Done(ui.Size(total) + ", checksum verified, still signed in")
-		}
-	}
-	term.Say("Diffuse  %s", term.Dim("no release channel yet; update by installing a newer build"))
-	term.Blank()
-	if failed {
-		return 1
-	}
-	return 0
-}
-
 // lookPath is exec.LookPath, replaceable in tests.
 var lookPath = exec.LookPath
 
@@ -409,3 +251,6 @@ func firstNonEmpty(values ...string) string {
 	}
 	return ""
 }
+
+// input is where prompts read answers; tests replace it.
+var input io.Reader = os.Stdin
