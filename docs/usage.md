@@ -183,7 +183,7 @@ line is broken), and the quoted line behind its line number. The footer lists wh
 withheld and why, the elapsed time, token usage when the provider reported it, the saved
 review ID and the command that reopens it. Severity and the summary appear only when the
 reviewer reported them: the `diffuse` reviewer does through its tools; Claude Code and
-Codex report severity but no summary.
+Codex report neither yet, so their findings print unrated.
 
 Off a terminal, or with `NO_COLOR` set, the same lines print without colors or dots and
 a rated finding starts `[P0] path:line`, so a log or a coding agent reads it as is:

@@ -313,6 +313,25 @@ func TestToolBudgetAndDuplicateCallIDsFailClosed(t *testing.T) {
 	}
 }
 
+// A finish accepted before a malformed call in the same response must not leave the run
+// looking complete: the dropped call could have been a finding.
+func TestFinishBeforeAMalformedCallDoesNotCompleteTheReview(t *testing.T) {
+	request, source := reviewInput()
+	transport := &scripted{t: t, replies: []string{
+		chatTurn(call{"read-1", "read", readHead}),
+		chatTurn(call{"dup", "finish", finishDone}, call{"dup", "report", reportArgs("after")}),
+	}}
+	client, err := NewDiffuse(DiffuseConfig{Endpoint: "https://model.example/chat", Model: "model", Transport: transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	result := client.Run(context.Background(), request, source, nil)
+	if result.Report.Outcome == engine.Completed {
+		t.Fatalf("report = %+v", result.Report)
+	}
+}
+
 // Compatible servers number calls per response and may report "stop" with tool calls.
 func TestPerResponseCallIDsAndStopWithToolCallsContinueInvestigation(t *testing.T) {
 	request, source := reviewInput()

@@ -66,6 +66,9 @@ permissions:
   contents: read
   pull-requests: write
   checks: write
+concurrency:                             # one review per pull request at a time
+  group: diffuse-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   review:
@@ -92,6 +95,8 @@ jobs:
           DIFFUSE_API_KEY: ${{ secrets.DIFFUSE_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
 ```
+
+The `concurrency` block matters: publishing is not serialized by Diffuse, so two runs on one pull request at once could post a second summary or lose a review count.
 
 `--base origin/<base>` makes the review cover exactly the pull request's diff (changes
 since the merge-base). `fetch-depth: 0` is needed so the merge-base exists. There is no

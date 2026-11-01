@@ -114,10 +114,10 @@ jobs:
           COSIGN_SHA256: ""
         run: |
           set -eu
-          test -n "$COSIGN_URL" && test -n "$COSIGN_SHA256" || {
+          if [ -z "$COSIGN_URL" ] || [ -z "$COSIGN_SHA256" ]; then
             echo 'BLOCKED: fill the independently verified cosign linux-amd64 URL and SHA-256 pin.' >&2
             exit 1
-          }
+          fi
           printf '%s\n' "$COSIGN_URL" | grep -Eq '^https://github\.com/sigstore/cosign/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/cosign-linux-amd64$'
           printf '%s\n' "$COSIGN_SHA256" | grep -Eq '^[a-f0-9]{64}$'
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \

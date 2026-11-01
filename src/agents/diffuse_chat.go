@@ -150,6 +150,8 @@ func (c *DiffuseClient) Run(parent context.Context, request engine.ReviewRequest
 	session := NewSession(source, request, exclusions, Limits{Calls: c.config.MaxToolCalls}, nil)
 	// conclude ends a run that did not finish: with what was read, or as a failure.
 	conclude := func(reason string) engine.Result {
+		// An accepted finish from a response that then failed must not read as complete.
+		session.Withdraw()
 		report := session.Report()
 		if parent.Err() != nil || len(report.ReviewedFiles) == 0 {
 			return fail(reason)
