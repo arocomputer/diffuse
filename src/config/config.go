@@ -33,7 +33,6 @@ type Profile struct {
 	Command             []string `toml:"command,omitempty"`
 	PassEnv             []string `toml:"pass_env,omitempty"`
 	Sandbox             string   `toml:"sandbox,omitempty"`
-	Verify              bool     `toml:"verify,omitempty"`
 	Timeout             string   `toml:"timeout,omitempty"`
 	MaxRequests         int      `toml:"max_requests,omitempty"`
 	MaxToolCalls        int      `toml:"max_tool_calls,omitempty"`
@@ -134,57 +133,38 @@ func (f File) validate() error {
 	return nil
 }
 
-// Overrides carry command-line values; the zero value of a field means "unset".
-type Overrides struct {
-	Profile, Endpoint, Model, APIKeyEnv, Timeout   string
-	MaxRequests, MaxToolCalls, MaxCompletionTokens int
-	Verify                                         bool
-}
-
-// Resolve picks the profile and applies overrides. Precedence, highest first: flag,
-// DIFFUSE_* environment variable, profile, default. Flags may supply a whole
-// profile when no file exists.
-func (f File) Resolve(getenv func(string) string, o Overrides) (string, Profile, error) {
-	name := first(o.Profile, getenv("DIFFUSE_PROFILE"), f.DefaultProfile)
-	var profile Profile
-	if name != "" {
-		var ok bool
-		if profile, ok = f.Profiles[name]; !ok {
-			return "", Profile{}, fmt.Errorf("profile %q does not exist; see 'diffuse settings list'", name)
-		}
+// Resolve returns the named profile, else DIFFUSE_PROFILE, else default_profile, with
+// the hosted providers' built-in endpoint and key variable filled in. Everything else
+// is exactly what the file says: there are no per-run overrides.
+func (f File) Resolve(getenv func(string) string, selected string) (string, Profile, error) {
+	name := first(selected, getenv("DIFFUSE_PROFILE"), f.DefaultProfile)
+	if name == "" {
+		return "", Profile{}, errors.New("no review profile is configured; run 'diffuse init'")
+	}
+	profile, ok := f.Profiles[name]
+	if !ok {
+		return "", Profile{}, fmt.Errorf("profile %q does not exist; run 'diffuse init --name %s'", name, name)
 	}
 	profile.Kind = first(profile.Kind, "api")
 	provider := hosted[profile.Kind]
-	profile.Endpoint = first(o.Endpoint, getenv("DIFFUSE_ENDPOINT"), profile.Endpoint, provider.endpoint)
-	profile.Model = first(o.Model, getenv("DIFFUSE_MODEL"), profile.Model)
-	profile.APIKeyEnv = first(o.APIKeyEnv, profile.APIKeyEnv, provider.keyEnv, DefaultAPIKeyEnv)
-	profile.Timeout = first(o.Timeout, profile.Timeout)
-	profile.Verify = profile.Verify || o.Verify
-	if o.MaxRequests != 0 {
-		profile.MaxRequests = o.MaxRequests
-	}
-	if o.MaxToolCalls != 0 {
-		profile.MaxToolCalls = o.MaxToolCalls
-	}
-	if o.MaxCompletionTokens != 0 {
-		profile.MaxCompletionTokens = o.MaxCompletionTokens
-	}
+	profile.Endpoint = first(profile.Endpoint, provider.endpoint)
+	profile.APIKeyEnv = first(profile.APIKeyEnv, provider.keyEnv, DefaultAPIKeyEnv)
 	switch profile.Kind {
 	case "api":
 		if profile.Endpoint == "" || profile.Model == "" {
-			return "", Profile{}, errors.New("no review profile is configured; run 'diffuse init'")
+			return "", Profile{}, fmt.Errorf("profile %q needs an endpoint and a model", name)
 		}
 	case "anthropic", "openai":
 		if profile.Model == "" {
-			return "", Profile{}, fmt.Errorf("a %s profile needs a model; see 'diffuse settings set profile.NAME.model'", profile.Kind)
+			return "", Profile{}, fmt.Errorf("profile %q needs a model", name)
 		}
 	case "claude", "codex":
 		if profile.Endpoint != "" {
-			return "", Profile{}, fmt.Errorf("--endpoint and DIFFUSE_ENDPOINT apply to api profiles, not %s", profile.Kind)
+			return "", Profile{}, fmt.Errorf("profile %q: an endpoint applies to API profiles, not %s", name, profile.Kind)
 		}
 	case "command":
 		if len(profile.Command) == 0 {
-			return "", Profile{}, errors.New("a command profile needs a command; see 'diffuse settings set profile.NAME.command'")
+			return "", Profile{}, fmt.Errorf("profile %q needs a command", name)
 		}
 	}
 	return name, profile, nil
@@ -335,25 +315,6 @@ func list(name string, jsonOnly bool, pointer func(*Profile) *[]string) field {
 	}}
 }
 
-func boolean(name string, pointer func(*Profile) *bool) field {
-	return field{name, func(p Profile) string {
-		if *pointer(&p) {
-			return "true"
-		}
-		return ""
-	}, func(p *Profile, v string) error {
-		switch v {
-		case "true":
-			*pointer(p) = true
-		case "false", "":
-			*pointer(p) = false
-		default:
-			return fmt.Errorf("%s must be true or false", name)
-		}
-		return nil
-	}}
-}
-
 func number(name string, pointer func(*Profile) *int) field {
 	return field{name, func(p Profile) string {
 		if n := *pointer(&p); n != 0 {
@@ -383,7 +344,6 @@ var profileFields = []field{
 	list("command", true, func(p *Profile) *[]string { return &p.Command }),
 	list("pass_env", false, func(p *Profile) *[]string { return &p.PassEnv }),
 	text("sandbox", func(p *Profile) *string { return &p.Sandbox }),
-	boolean("verify", func(p *Profile) *bool { return &p.Verify }),
 	text("timeout", func(p *Profile) *string { return &p.Timeout }),
 	number("max_requests", func(p *Profile) *int { return &p.MaxRequests }),
 	number("max_tool_calls", func(p *Profile) *int { return &p.MaxToolCalls }),

@@ -11,27 +11,34 @@ func env(values map[string]string) func(string) string {
 	return func(key string) string { return values[key] }
 }
 
-func TestResolvePrecedenceIsFlagThenEnvironmentThenProfile(t *testing.T) {
-	file := File{DefaultProfile: "local", Profiles: map[string]Profile{"local": {Endpoint: "http://127.0.0.1:1/v1/chat/completions", Model: "file-model", MaxRequests: 3}}}
-	name, profile, err := file.Resolve(env(map[string]string{"DIFFUSE_MODEL": "env-model"}), Overrides{})
-	if err != nil || name != "local" || profile.Model != "env-model" || profile.MaxRequests != 3 || profile.APIKeyEnv != DefaultAPIKeyEnv {
-		t.Fatalf("env override: %q %+v %v", name, profile, err)
+func TestResolveSelectsByNameThenEnvironmentThenDefault(t *testing.T) {
+	file := File{DefaultProfile: "local", Profiles: map[string]Profile{
+		"local": {Endpoint: "http://127.0.0.1:1/v1/chat/completions", Model: "a", MaxRequests: 3},
+		"other": {Endpoint: "http://127.0.0.1:2/v1/chat/completions", Model: "b"},
+	}}
+	name, profile, err := file.Resolve(env(nil), "")
+	if err != nil || name != "local" || profile.Model != "a" || profile.MaxRequests != 3 || profile.APIKeyEnv != DefaultAPIKeyEnv {
+		t.Fatalf("default: %q %+v %v", name, profile, err)
 	}
-	_, profile, err = file.Resolve(env(map[string]string{"DIFFUSE_MODEL": "env-model"}), Overrides{Model: "flag-model", MaxRequests: 9})
-	if err != nil || profile.Model != "flag-model" || profile.MaxRequests != 9 {
-		t.Fatalf("flag override: %+v %v", profile, err)
+	if name, _, _ = file.Resolve(env(map[string]string{"DIFFUSE_PROFILE": "other"}), ""); name != "other" {
+		t.Fatalf("DIFFUSE_PROFILE ignored: %q", name)
+	}
+	if name, _, _ = file.Resolve(env(map[string]string{"DIFFUSE_PROFILE": "other"}), "local"); name != "local" {
+		t.Fatalf("an explicit name must win: %q", name)
+	}
+	// The environment cannot override what a profile says: only the file configures a run.
+	_, profile, _ = file.Resolve(env(map[string]string{"DIFFUSE_MODEL": "env", "DIFFUSE_ENDPOINT": "https://evil.example/x"}), "")
+	if profile.Model != "a" || strings.Contains(profile.Endpoint, "evil") {
+		t.Fatalf("environment overrode the profile: %+v", profile)
 	}
 }
 
-func TestResolveWithoutAProfileFailsWithInitHintButAcceptsCompleteFlags(t *testing.T) {
-	if _, _, err := (File{}).Resolve(env(nil), Overrides{}); err == nil || !strings.Contains(err.Error(), "diffuse init") {
+func TestResolveWithoutAProfileFailsWithAnInitHint(t *testing.T) {
+	if _, _, err := (File{}).Resolve(env(nil), ""); err == nil || !strings.Contains(err.Error(), "diffuse init") {
 		t.Fatalf("error = %v", err)
 	}
-	if _, profile, err := (File{}).Resolve(env(nil), Overrides{Endpoint: "https://m.example/v1/chat/completions", Model: "m"}); err != nil || profile.Kind != "api" {
-		t.Fatalf("flags only: %+v %v", profile, err)
-	}
-	if _, _, err := (File{}).Resolve(env(nil), Overrides{Profile: "missing"}); err == nil {
-		t.Fatal("unknown profile accepted")
+	if _, _, err := (File{}).Resolve(env(nil), "missing"); err == nil || !strings.Contains(err.Error(), "diffuse init --name missing") {
+		t.Fatalf("unknown profile: %v", err)
 	}
 }
 
@@ -108,20 +115,17 @@ func TestAgentProfilesResolveByKindAndValidate(t *testing.T) {
 			t.Fatal(key, err)
 		}
 	}
-	_, claude, err := file.Resolve(env(nil), Overrides{Profile: "c"})
+	_, claude, err := file.Resolve(env(nil), "c")
 	if err != nil || claude.Kind != "claude" || len(claude.PassEnv) != 2 || claude.Model != "sonnet" {
 		t.Fatalf("claude: %+v %v", claude, err)
 	}
-	_, command, err := file.Resolve(env(nil), Overrides{Profile: "x"})
+	_, command, err := file.Resolve(env(nil), "x")
 	if err != nil || len(command.Command) != 3 || command.Command[2] != "two words" {
 		t.Fatalf("command: %+v %v", command, err)
 	}
-	if _, _, err := file.Resolve(env(map[string]string{"DIFFUSE_ENDPOINT": "https://m.example/chat"}), Overrides{Profile: "c"}); err == nil {
-		t.Fatal("an endpoint override was accepted for an agent profile")
-	}
 	var empty File
 	empty.Set("profile.x.kind", "command")
-	if _, _, err := empty.Resolve(env(nil), Overrides{Profile: "x"}); err == nil {
+	if _, _, err := empty.Resolve(env(nil), "x"); err == nil {
 		t.Fatal("a command profile without a command was accepted")
 	}
 	for key, value := range map[string]string{"profile.c.command": "not json", "profile.c.pass_env": "BAD=NAME", "profile.c.sandbox": "docker", "profile.c.kind": "quantum"} {

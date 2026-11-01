@@ -58,6 +58,9 @@ func (p *Prepared) Request() core.ReviewRequest {
 	return r
 }
 
+// Source returns a fresh, owned read-only view of the admitted bytes.
+func (p *Prepared) Source() *workspace.Source { return workspace.NewSource(p.snapshot) }
+
 // Exclusions returns an owned copy of all withheld context paths and reasons.
 func (p *Prepared) Exclusions() []workspace.Exclusion {
 	return append([]workspace.Exclusion(nil), p.exclusions...)

@@ -1,7 +1,6 @@
-// Package eval scores a review profile against changes whose real defects are
-// known. Cases are operator-owned and live outside the repository; this package
-// only loads them and counts matches, so it never needs a provider.
-package eval
+// Loading and scoring of labelled evaluation cases. Cases are operator-owned; the
+// shared corpus lives in ../../evals and private ones anywhere else.
+package main
 
 import (
 	"context"
@@ -16,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/arocomputer/diffuse/src/core"
-	"github.com/arocomputer/diffuse/src/engine"
 )
 
 const defaultTolerance = 3
@@ -204,19 +202,18 @@ func Match(c Case, findings []core.Finding) Score {
 
 // Run is one attempt at one case.
 type Run struct {
-	Case             string               `json:"case"`
-	Attempt          int                  `json:"attempt"`
-	Outcome          core.Outcome         `json:"outcome"`
-	Reason           string               `json:"reason,omitempty"`
-	Score            Score                `json:"score"`
-	ElapsedMillis    int64                `json:"elapsed_millis"`
-	Requests         int                  `json:"requests"`
-	ToolCalls        int                  `json:"tool_calls"`
-	PromptTokens     int64                `json:"prompt_tokens"`
-	CompletionTokens int64                `json:"completion_tokens"`
-	UsageKnown       bool                 `json:"usage_known"`
-	Dropped          int                  `json:"dropped_by_verification,omitempty"`
-	Verification     *engine.Verification `json:"verification,omitempty"`
+	Case             string        `json:"case"`
+	Attempt          int           `json:"attempt"`
+	Outcome          core.Outcome  `json:"outcome"`
+	Reason           string        `json:"reason,omitempty"`
+	Score            Score         `json:"score"`
+	ElapsedMillis    int64         `json:"elapsed_millis"`
+	Requests         int           `json:"requests"`
+	ToolCalls        int           `json:"tool_calls"`
+	PromptTokens     int64         `json:"prompt_tokens"`
+	CompletionTokens int64         `json:"completion_tokens"`
+	UsageKnown       bool          `json:"usage_known"`
+	Verification     *Verification `json:"verification,omitempty"`
 }
 
 // Summary aggregates runs. Precision and recall are omitted when undefined, never

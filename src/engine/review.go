@@ -23,8 +23,6 @@ type Investigator interface {
 type ReviewResult struct {
 	runner.Result
 	Exclusions []workspace.Exclusion `json:"exclusions"`
-	// Verification is present only when an agreement check ran.
-	Verification *Verification `json:"verification,omitempty"`
 }
 
 // Review executes the shared local workflow.

@@ -1,3 +1,9 @@
+// Command evals scores a review profile against labelled changes, so a prompt, model,
+// agent or experiment is judged by numbers. It is development tooling run through
+// `./x evals`, not part of the diffuse binary.
+//
+// Every case's admitted source is sent to the configured provider or agent: running
+// this is an explicit, operator-authorized act and never part of ./x check.
 package main
 
 import (
@@ -8,88 +14,82 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
-	"github.com/arocomputer/diffuse/src/config"
+	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/core"
 	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/eval"
-	"github.com/arocomputer/diffuse/src/home"
 	"github.com/arocomputer/diffuse/src/workspace"
 )
 
-// evalCommand runs the selected profile over labelled cases and prints how its
-// findings compare with the known defects. It is an explicit, operator-authorized
-// run: every case's admitted source goes to the configured provider or agent.
-func evalCommand(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("eval", flag.ContinueOnError)
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("evals", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: diffuse eval [DIR] [flags]\nDIR holds <case>/case.json and <case>/repo/ (default ~/.diffuse/evals).")
+		fmt.Fprintln(stderr, "Usage: ./x evals [flags] [DIR]\nDIR holds <case>/case.json with repo/ or base/ and head/ (default ./evals).")
 		flags.PrintDefaults()
 	}
 	profileName := flags.String("profile", "", "profile to evaluate (default: DIFFUSE_PROFILE, then default_profile)")
 	repeat := flags.Int("repeat", 1, "attempts per case, to expose run-to-run variance (1-20)")
-	verify := flags.Bool("verify", false, "run the agreement check on each review")
+	verifyRuns := flags.Bool("verify", false, "experiment: also run the agreement check on each review")
 	format := flags.String("format", "text", "output format: text or json")
-	positional, err := parseInterspersed(flags, args)
-	if err != nil {
+	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
 		}
 		return 2
 	}
-	if len(positional) > 1 || *repeat < 1 || *repeat > 20 || (*format != "text" && *format != "json") {
-		fmt.Fprintln(stderr, "diffuse eval: invalid arguments; use 'diffuse eval --help'")
+	if flags.NArg() > 1 || *repeat < 1 || *repeat > 20 || (*format != "text" && *format != "json") {
+		flags.Usage()
 		return 2
 	}
-	root := ""
-	if len(positional) == 1 {
-		root = positional[0]
-	} else if base, err := home.Dir(); err == nil {
-		root = filepath.Join(base, "evals")
-	} else {
-		fmt.Fprintln(stderr, "diffuse eval:", err)
+	root := "evals"
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	cases, err := Load(root)
+	if err != nil {
+		fmt.Fprintln(stderr, "evals:", err)
 		return 3
 	}
-	cases, err := eval.Load(root)
+	client, _, err := backend.Open(*profileName)
 	if err != nil {
-		fmt.Fprintln(stderr, "diffuse eval:", err)
-		return 3
-	}
-	client, profile, err := newInvestigator(config.Overrides{Profile: *profileName, Verify: *verify})
-	if err != nil {
-		fmt.Fprintln(stderr, "diffuse eval:", err)
+		fmt.Fprintln(stderr, "evals:", err)
 		return 2
 	}
 	defer client.Close()
 	used := client.Profile()
-	fmt.Fprintf(stderr, "Evaluating %d case(s) x %d attempt(s) with %s (%s). This sends each case's admitted source to the configured provider or agent.\n", len(cases), *repeat, terminalText(used.Adapter), terminalText(firstNonEmpty(used.Model, used.Endpoint, "default model")))
+	where := used.Endpoint
+	if where == "" {
+		where = used.Adapter
+	}
+	fmt.Fprintf(stderr, "Evaluating %d case(s) x %d attempt(s) with %s (%s). This sends each case's admitted source to the configured provider or agent.\n", len(cases), *repeat, used.Adapter, firstNonEmpty(used.Model, where))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	var runs []eval.Run
+	var runs []Run
 	for _, c := range cases {
 		for attempt := 1; attempt <= *repeat; attempt++ {
 			if ctx.Err() != nil {
 				break
 			}
-			runs = append(runs, evalOnce(ctx, client, profile.Verify, c, attempt))
-			fmt.Fprintf(stderr, "  %s #%d: %s\n", terminalText(c.Name), attempt, runs[len(runs)-1].Outcome)
+			runs = append(runs, evalOnce(ctx, client, *verifyRuns, c, attempt))
+			fmt.Fprintf(stderr, "  %s #%d: %s\n", c.Name, attempt, runs[len(runs)-1].Outcome)
 		}
 	}
-	summary := eval.Summarize(cases, runs)
+	summary := Summarize(cases, runs)
 	if *format == "json" {
 		if json.NewEncoder(stdout).Encode(struct {
-			Profile string       `json:"profile"`
-			Runs    []eval.Run   `json:"runs"`
-			Summary eval.Summary `json:"summary"`
+			Profile string  `json:"profile"`
+			Runs    []Run   `json:"runs"`
+			Summary Summary `json:"summary"`
 		}{used.Digest, runs, summary}) != nil {
 			return 3
 		}
 	} else {
-		printEval(stdout, runs, summary)
+		printResults(stdout, runs, summary)
 	}
 	if ctx.Err() != nil {
 		return 130
@@ -97,9 +97,19 @@ func evalCommand(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// evalOnce reviews one case and scores the result. Preparation failures are failed runs.
-func evalOnce(ctx context.Context, client engine.Investigator, verify bool, c eval.Case, attempt int) eval.Run {
-	run := eval.Run{Case: c.Name, Attempt: attempt, Outcome: core.Failed}
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// evalOnce reviews one case and scores the result. Failures to open or prepare a case
+// are failed runs, never silently skipped.
+func evalOnce(ctx context.Context, client engine.Investigator, check bool, c Case, attempt int) Run {
+	run := Run{Case: c.Name, Attempt: attempt, Outcome: core.Failed}
 	repo, base, working, cleanup, err := c.Open(ctx)
 	if err != nil {
 		run.Reason = "could not open the case"
@@ -114,23 +124,20 @@ func evalOnce(ctx context.Context, client engine.Investigator, verify bool, c ev
 		return run
 	}
 	result := prepared.Review(ctx, client)
-	if verify {
-		result = prepared.Verify(ctx, client, result)
+	if check {
+		result, run.Verification = verify(ctx, prepared, client, result)
 	}
 	run.Outcome, run.Reason = result.Report.Outcome, result.Report.Reason
-	run.Score = eval.Match(c, result.Report.Findings)
+	run.Score = Match(c, result.Report.Findings)
 	run.ElapsedMillis, run.Requests, run.ToolCalls = result.Stats.ElapsedMillis, result.Stats.Requests, result.Stats.ToolCalls
 	run.PromptTokens, run.CompletionTokens, run.UsageKnown = result.Stats.PromptTokens, result.Stats.CompletionTokens, result.Stats.UsageKnown
-	if result.Verification != nil {
-		run.Verification, run.Dropped = result.Verification, result.Verification.Rejected
-	}
 	return run
 }
 
-func printEval(out io.Writer, runs []eval.Run, s eval.Summary) {
+func printResults(out io.Writer, runs []Run, s Summary) {
 	fmt.Fprintf(out, "%-24s %-3s %-10s %8s %7s %9s %6s %8s\n", "case", "#", "outcome", "findings", "matched", "unmatched", "missed", "seconds")
 	for _, r := range runs {
-		fmt.Fprintf(out, "%-24.24s %-3d %-10s %8d %7d %9d %6d %8.1f\n", terminalText(r.Case), r.Attempt, r.Outcome, r.Score.Findings, r.Score.Matched, r.Score.Unmatched, r.Score.Missed, float64(r.ElapsedMillis)/1000)
+		fmt.Fprintf(out, "%-24.24s %-3d %-10s %8d %7d %9d %6d %8.1f\n", r.Case, r.Attempt, r.Outcome, r.Score.Findings, r.Score.Matched, r.Score.Unmatched, r.Score.Missed, float64(r.ElapsedMillis)/1000)
 	}
 	rate := func(p *float64) string {
 		if p == nil {

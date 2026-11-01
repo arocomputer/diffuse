@@ -11,7 +11,7 @@ import (
 	"syscall"
 
 	"github.com/arocomputer/diffuse/src/agent"
-	"github.com/arocomputer/diffuse/src/config"
+	"github.com/arocomputer/diffuse/src/backend"
 	"github.com/arocomputer/diffuse/src/runner"
 )
 
@@ -40,7 +40,7 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 	if len(positional) == 1 {
 		selected = positional[0]
 	}
-	name, profile, err := resolveProfile(config.Overrides{Profile: selected})
+	name, profile, err := backend.Resolve(selected)
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse doctor:", err)
 		return 2
@@ -50,7 +50,7 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 	checks := []agent.Check{{Name: "profile", OK: true, Detail: fmt.Sprintf("%q, kind %s", name, profile.Kind)}}
 	switch profile.Kind {
 	case "claude", "codex", "command":
-		settings, err := agentConfig(name, profile, 0)
+		settings, err := backend.AgentConfig(name, profile, 0)
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse doctor:", err)
 			return 3
