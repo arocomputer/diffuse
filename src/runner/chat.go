@@ -2,7 +2,6 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,8 +24,10 @@ const maxResponseBytes = 1 << 20
 const maxReceivedBytes = 8 << 20
 
 // Config is operator-owned execution configuration, never repository-discovered.
-// Endpoint is the exact Chat Completions URL. APIKey is never sent to the model.
+// Endpoint is the exact request URL of the chosen protocol. APIKey is never sent to the model.
 type Config struct {
+	// Protocol is Chat (default), Messages or Responses.
+	Protocol            string
 	Endpoint            string
 	Model               string
 	APIKey              string
@@ -92,6 +93,13 @@ func New(config Config) (*Client, error) {
 			return nil, fmt.Errorf("endpoint requires HTTPS or literal loopback HTTP")
 		}
 	}
+	switch config.Protocol {
+	case "":
+		config.Protocol = Chat
+	case Chat, Messages, Responses:
+	default:
+		return nil, fmt.Errorf("unsupported protocol %q", config.Protocol)
+	}
 	if config.Model == "" || len(config.Model) > 200 || strings.IndexFunc(config.Model, unicode.IsSpace) >= 0 || strings.IndexFunc(config.Model, unicode.IsControl) >= 0 {
 		return nil, fmt.Errorf("model must be an explicit nonempty identifier")
 	}
@@ -113,7 +121,7 @@ func New(config Config) (*Client, error) {
 	if config.MaxRequests < 1 || config.MaxRequests > 64 || config.MaxToolCalls < 1 || config.MaxToolCalls > 512 || config.MaxCompletionTokens < 1 || config.MaxCompletionTokens > 16384 || config.Timeout < time.Second || config.Timeout > time.Hour || config.Timeout%time.Second != 0 {
 		return nil, fmt.Errorf("execution limits are outside supported bounds")
 	}
-	profile := Profile{Adapter: "chat-v1", Endpoint: config.Endpoint, Model: config.Model, MaxRequests: config.MaxRequests, MaxToolCalls: config.MaxToolCalls, MaxCompletionTokens: config.MaxCompletionTokens, TimeoutSeconds: int(config.Timeout / time.Second)}
+	profile := Profile{Adapter: config.Protocol + "-v1", Endpoint: config.Endpoint, Model: config.Model, MaxRequests: config.MaxRequests, MaxToolCalls: config.MaxToolCalls, MaxCompletionTokens: config.MaxCompletionTokens, TimeoutSeconds: int(config.Timeout / time.Second)}
 	data, _ := json.Marshal(struct {
 		Profile                                    Profile
 		Prompt, Tools                              string
@@ -158,24 +166,16 @@ func (c *Client) Run(parent context.Context, request core.ReviewRequest, source 
 	if err != nil || len(input) > maxRequestBytes {
 		return fail("Review input exceeds request byte budget")
 	}
-	messages := []message{{Role: "system", Content: reviewPrompt}, {Role: "user", Content: string(input)}}
+	proto := c.newProtocol()
+	proto.begin(reviewPrompt, string(input))
 	usageComplete := true
 	for result.Stats.Requests < c.config.MaxRequests {
 		if ctx.Err() != nil {
 			return fail("Review stopped")
 		}
-		payload, err := json.Marshal(chatRequest{Model: c.config.Model, Messages: messages, Tools: json.RawMessage(toolSchema), MaxCompletionTokens: c.config.MaxCompletionTokens, ResponseFormat: map[string]string{"type": "json_object"}})
-		if err != nil || len(payload) > maxRequestBytes {
-			return fail("Conversation exceeds request byte budget")
-		}
-		httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, c.config.Endpoint, bytes.NewReader(payload))
+		httpRequest, err := proto.build(ctx, c.config)
 		if err != nil {
-			return fail("Cannot construct provider request")
-		}
-		httpRequest.Header.Set("Content-Type", "application/json")
-		httpRequest.Header.Set("Accept", "application/json")
-		if c.config.APIKey != "" {
-			httpRequest.Header.Set("Authorization", "Bearer "+c.config.APIKey)
+			return fail(err.Error())
 		}
 		result.Stats.Requests++
 		// Until a usage-bearing reply arrives, this request may have incurred unknown cost.
@@ -193,38 +193,28 @@ func (c *Client) Run(parent context.Context, request core.ReviewRequest, source 
 		if readErr != nil || len(data) > maxResponseBytes || result.Stats.ReceivedBytes > maxReceivedBytes {
 			return fail("Provider response exceeds byte budget or could not be read")
 		}
-		var completion chatResponse
 		if err := uniqueJSON(data); err != nil {
 			return fail("Provider returned malformed JSON")
 		}
-		if err := json.Unmarshal(data, &completion); err != nil || len(completion.Choices) != 1 {
-			return fail("Provider returned an invalid completion")
+		reply, err := proto.parse(data)
+		if err != nil {
+			return fail(err.Error())
 		}
-		if completion.Usage == nil || completion.Usage.PromptTokens == nil || completion.Usage.CompletionTokens == nil {
+		if reply.usage == nil || reply.usage.prompt == nil || reply.usage.completion == nil {
 			usageComplete = false
 		} else {
-			if *completion.Usage.PromptTokens < 0 || *completion.Usage.PromptTokens > 1_000_000_000 || *completion.Usage.CompletionTokens < 0 || *completion.Usage.CompletionTokens > 1_000_000_000 {
+			if *reply.usage.prompt < 0 || *reply.usage.prompt > 1_000_000_000 || *reply.usage.completion < 0 || *reply.usage.completion > 1_000_000_000 {
 				return fail("Provider returned invalid usage")
 			}
-			result.Stats.PromptTokens += *completion.Usage.PromptTokens
-			result.Stats.CompletionTokens += *completion.Usage.CompletionTokens
+			result.Stats.PromptTokens += *reply.usage.prompt
+			result.Stats.CompletionTokens += *reply.usage.completion
 		}
 		result.Stats.UsageKnown = usageComplete
-		result.Stats.ReportedModel = completion.Model
-		choice := completion.Choices[0]
-		answer := choice.Message
-		if answer.Role != "assistant" || answer.Refusal != "" {
-			return fail("Provider refused or returned an invalid assistant message")
-		}
-		// Some compatible servers report "stop" alongside tool calls; the calls decide.
-		finish := choice.FinishReason
-		if finish == "stop" && len(answer.ToolCalls) != 0 {
-			finish = "tool_calls"
-		}
-		switch finish {
-		case "stop":
+		result.Stats.ReportedModel = reply.model
+		switch reply.kind {
+		case turnFinal:
 			var report core.ReviewReport
-			if err := decodeStrict([]byte(answer.Content), &report); err != nil {
+			if err := decodeStrict(reportText(reply.text), &report); err != nil {
 				return fail("Agent returned an invalid report document")
 			}
 			if err := core.ValidateReport(request, report); err != nil {
@@ -235,26 +225,24 @@ func (c *Client) Run(parent context.Context, request core.ReviewRequest, source 
 			}
 			result.Report = report
 			return result
-		case "tool_calls":
-			if len(answer.ToolCalls) == 0 || len(answer.ToolCalls) > 8 || result.Stats.ToolCalls+len(answer.ToolCalls) > c.config.MaxToolCalls {
+		case turnTools:
+			if len(reply.calls) == 0 || len(reply.calls) > 8 || result.Stats.ToolCalls+len(reply.calls) > c.config.MaxToolCalls {
 				return fail("Agent exceeded tool call budget or returned invalid tool state")
 			}
-			messages = append(messages, message{Role: "assistant", Content: answer.Content, ToolCalls: answer.ToolCalls})
 			ids := map[string]bool{}
-			for _, call := range answer.ToolCalls {
+			outputs := make([]toolResult, 0, len(reply.calls))
+			for _, tool := range reply.calls {
 				if ctx.Err() != nil {
 					return fail("Review stopped")
 				}
-				if call.Type != "function" || call.ID == "" || len(call.ID) > 200 || strings.IndexFunc(call.ID, unicode.IsControl) >= 0 || ids[call.ID] {
+				if tool.id == "" || len(tool.id) > 200 || strings.IndexFunc(tool.id, unicode.IsControl) >= 0 || ids[tool.id] {
 					return fail("Agent returned invalid or duplicate tool call identity")
 				}
-				ids[call.ID] = true
+				ids[tool.id] = true
 				result.Stats.ToolCalls++
-				output := executeTool(ctx, source, call.Function.Name, call.Function.Arguments)
-				messages = append(messages, message{Role: "tool", ToolCallID: call.ID, Content: output})
+				outputs = append(outputs, toolResult{id: tool.id, output: executeTool(ctx, source, tool.name, tool.arguments)})
 			}
-		default:
-			return fail("Provider stopped before completing a report")
+			proto.results(outputs)
 		}
 	}
 	return fail("Review request budget exhausted before a validated report")

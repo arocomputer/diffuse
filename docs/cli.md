@@ -11,7 +11,7 @@ may appear before or after its flags.
 | --- | --- |
 | `diffuse`, `help`, `-h`, `--help` | Print top-level help |
 | `version`, `--version` | Print the development version; not a release identity |
-| `init [--name NAME] [--kind api\|claude\|codex\|command] [--endpoint URL] [--model ID]` | Write an execution profile to `~/.diffuse/config.toml`; api profiles prompt for missing answers |
+| `init [--name NAME] [--kind api\|anthropic\|openai\|claude\|codex\|command] [--endpoint URL] [--model ID]` | Write an execution profile to `~/.diffuse/config.toml`; api profiles prompt for missing answers |
 | `login [PROFILE] [-- vendor args]` | Sign a `claude` or `codex` profile in with the vendor's own flow ([agents](agents.md)) |
 | `settings list\|get KEY\|set KEY VALUE\|unset KEY\|path` | Inspect and edit the configuration |
 | `review [--profile NAME] [--base REV]` | Review committed branch changes with the default profile; `--endpoint`, `--model`, `--api-key-env` and budget flags override it |
