@@ -15,6 +15,9 @@ const usage = `Usage: diffuse <command>
              review show [ID] | status [ID] | list | prune   reopen saved reviews
   doctor     Check the reviewer works, without calling a model
   update     Bring Diffuse's own copies of Claude Code and Codex to the pinned versions
+  uninstall  Remove what Diffuse installed (--dry-run shows it first)
+  paths      Show where Diffuse keeps things, and how big they are
+  completions  bash | zsh | fish
   init       Write a named profile directly (scripting; 'setup' is the guided way)
   settings   list | get KEY | set KEY VALUE | unset KEY | path
   version
@@ -56,6 +59,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return doctorCommand(rest, stdout, stderr)
 	case "settings":
 		return settingsCommand(rest, stdout, stderr)
+	case "uninstall":
+		return uninstallCommand(rest, stdout, stderr)
+	case "paths":
+		return pathsCommand(rest, stdout, stderr)
+	case "completions":
+		return completionsCommand(rest, stdout, stderr)
 	case "review":
 		if len(rest) > 0 {
 			switch rest[0] {
