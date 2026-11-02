@@ -236,7 +236,7 @@ func TestUpdateDiffuseDevelopmentAndGoInstallsRemainManual(t *testing.T) {
 			target, assets := fakeDiffuseRelease(t, "v0.2.0", false)
 			version = ""
 			var out bytes.Buffer
-			if err := updateDiffuse(context.Background(), current, target, target, false, &out); err != nil || assets.Load() != 0 || !strings.Contains(out.String(), "Manual update:") || !strings.Contains(out.String(), "go install github.com/arocomputer/diffuse/src/cli@v0.2.0") {
+			if err := updateDiffuse(context.Background(), current, target, target, false, &out); err != nil || assets.Load() != 0 || !strings.Contains(out.String(), "Manual update:") || !strings.Contains(out.String(), "go install github.com/arocomputer/diffuse@v0.2.0") {
 				t.Fatalf("source build: %v, %s", err, out.String())
 			}
 		})

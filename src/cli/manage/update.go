@@ -447,7 +447,7 @@ func replaceDiffuse(archive io.Reader, executable, member string) error {
 func manualRelease(out io.Writer, tag, reason string) {
 	archive := fmt.Sprintf("diffuse_%s_%s_%s.tar.gz", tag, runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(out, "Manual update: %s.\nFor a package-manager install, use that manager's upgrade command.\n", reason)
-	fmt.Fprintf(out, "For go install (into your own bin directory):\n  mkdir -p \"$HOME/.local/bin\"\n  GOBIN=\"$HOME/.local/bin\" go install github.com/arocomputer/diffuse/src/cli@%s\n  mv \"$HOME/.local/bin/cli\" \"$HOME/.local/bin/diffuse\"\n", tag)
+	fmt.Fprintf(out, "For go install (into your own bin directory):\n  mkdir -p \"$HOME/.local/bin\"\n  GOBIN=\"$HOME/.local/bin\" go install github.com/arocomputer/diffuse@%s\n", tag)
 	fmt.Fprintf(out, "For an archive install (into your own bin directory):\n  mkdir -p \"$HOME/.local/bin\"\n  curl --fail --location --proto '=https' --proto-redir '=https' -O https://github.com/arocomputer/diffuse/releases/download/%s/%s\n  curl --fail --location --proto '=https' --proto-redir '=https' -O https://github.com/arocomputer/diffuse/releases/download/%s/SHA256SUMS\n  grep -E '  (\\./)?%s$' SHA256SUMS | sha256sum --check --strict\n  tar -xzf %s\n  install -m 755 %s/diffuse \"$HOME/.local/bin/diffuse\"\n", tag, archive, tag, regexp.QuoteMeta(archive), archive, strings.TrimSuffix(archive, ".tar.gz"))
 	fmt.Fprintln(out, "Then put this directory first on PATH:\n  export PATH=\"$HOME/.local/bin:$PATH\"\nSee docs/development.md for cosign signature verification; the CLI verifies checksums only.")
 }

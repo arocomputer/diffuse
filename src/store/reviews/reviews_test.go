@@ -177,3 +177,30 @@ func TestCorruptAndUnrelatedFilesAreSkipped(t *testing.T) {
 		t.Fatalf("corrupt record error = %v", err)
 	}
 }
+
+// The reviewer's own output is kept beside the record, private, and a new run of the
+// same review starts without the old one.
+func TestFinishKeepsTheLogBesideTheRecord(t *testing.T) {
+	s := store(t)
+	id := "0123456789abcdef"
+	now := time.Unix(1000, 0).UTC()
+	if err := s.Begin(id, strings.Repeat("a", 40), now); err != nil {
+		t.Fatal(err)
+	}
+	r := result(report.Completed, 0)
+	r.Log = "$ agent\nexit: 0\n"
+	if err := s.Finish(id, r, now); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(s.LogPath(id))
+	info, _ := os.Stat(s.LogPath(id))
+	if err != nil || string(data) != r.Log || info.Mode().Perm() != 0o600 {
+		t.Fatalf("log = %q %v %v", data, err, info)
+	}
+	if err := s.Begin(id, strings.Repeat("a", 40), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.LogPath(id)); !os.IsNotExist(err) {
+		t.Fatalf("stale log kept: %v", err)
+	}
+}

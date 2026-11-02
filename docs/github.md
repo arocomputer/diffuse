@@ -93,7 +93,7 @@ jobs:
         with:
           go-version: stable
       - name: Install Diffuse
-        run: go install github.com/arocomputer/diffuse/src/cli@COMMIT && mv "$(go env GOPATH)/bin/cli" /usr/local/bin/diffuse
+        run: GOBIN=/usr/local/bin go install github.com/arocomputer/diffuse@COMMIT
       - name: Configure
         run: >-
           diffuse setup --reviewer diffuse --provider custom --endpoint "$MODEL_ENDPOINT" --model "$MODEL"

@@ -25,7 +25,7 @@ func Spec() share.Spec {
 
 // arguments runs Claude Code non-interactively with read-only tools; the prompt arrives
 // on stdin and the final message on stdout.
-func arguments(model, _, _ string) []string {
+func arguments(model, _, _ string, _ bool) []string {
 	args := []string{"-p", "--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"}
 	if model != "" {
 		args = append(args, "--model", model)

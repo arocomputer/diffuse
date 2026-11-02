@@ -201,7 +201,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 		view := reviewView{Scope: scope, Reviewer: headerReviewer(used)}
 		if history.recording() {
-			view.ID = id
+			view.ID, view.Log = id, history.logPath(id, result)
 		}
 		t := term.New(stdout)
 		outputErr = renderReview(stdout, t, renderWidth(t.Width()), view, result)

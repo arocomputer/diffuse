@@ -176,7 +176,9 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 	if source == nil {
 		return fail("Captured source is required")
 	}
-	session := tools.NewSession(source, request, exclusions, tools.Limits{Calls: c.config.MaxToolCalls}, nil)
+	events := &engine.Tail{}
+	defer func() { result.Log = events.String() }()
+	session := tools.NewSession(source, request, exclusions, tools.Limits{Calls: c.config.MaxToolCalls}, events)
 	if c.config.Shell != nil {
 		// bash needs the source on disk: a private, read-only copy that is deleted
 		// with the run, holding exactly what the first message describes.

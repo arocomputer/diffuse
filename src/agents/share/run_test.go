@@ -29,7 +29,7 @@ func agentChange() (report.Request, *capture.Source) {
 // has to honor. It keeps these tests independent of the real spec packages.
 func standIn() Spec {
 	return Spec{Kind: "claude", Label: "Stand-in", Binary: "claude", State: ".claude", StateEnv: "CLAUDE_CONFIG_DIR",
-		Arguments: func(string, string, string) []string { return nil }, Login: []string{"auth", "login"}, Status: []string{"auth", "status"}}
+		Arguments: func(string, string, string, bool) []string { return nil }, Login: []string{"auth", "login"}, Status: []string{"auth", "status"}}
 }
 
 // script builds a runner whose agent is a shell script running body, with no sandbox.
@@ -398,5 +398,18 @@ func TestAgentPathExcludesOperatorTools(t *testing.T) {
 	want := "/usr/local/bin:/usr/bin:/bin:" + filepath.Dir(client.exe)
 	if report := client.Run(context.Background(), request, source, nil).Report; report.Reason != want {
 		t.Fatalf("agent PATH = %q, want %q", report.Reason, want)
+	}
+}
+
+// What the agent printed on stderr, with its command line and exit status, is kept as
+// the run's log; a final message that was not a report is kept with it.
+func TestWhatTheAgentPrintedIsKeptInTheLog(t *testing.T) {
+	request, source := agentChange()
+	log := script(t, `echo 'thinking out loud' >&2; `+completed).Run(context.Background(), request, source, nil).Log
+	if !strings.HasPrefix(log, "$ ") || !strings.Contains(log, "thinking out loud\n") || !strings.HasSuffix(log, "exit: 0\n") {
+		t.Fatalf("log = %q", log)
+	}
+	if log := script(t, `echo not a report`).Run(context.Background(), request, source, nil).Log; !strings.Contains(log, "final message:\nnot a report") {
+		t.Fatalf("log = %q", log)
 	}
 }

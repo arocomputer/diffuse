@@ -34,7 +34,8 @@ evals/
 ```
 
 A directory holding `case.json` is a case; one without is a group, and its cases are
-named `group/case` in the results. A flat directory of cases works too. `language`
+named `group/case` in the results. A flat directory of cases works too, and so does
+one case on its own, which is the quickest live check of a change. `language`
 is for people reading the results and is not scored.
 
 A case ships `base/` and `head/` trees (Diffuse builds a temporary Git repository,
@@ -54,10 +55,14 @@ and tests them.
 ## Running
 
 ```sh
-./x evals                              # the configured reviewer, ./evals
+./x evals evals/defects/path-traversal # one case, the configured reviewer
+./x evals                              # the whole corpus
 ./x evals -repeat 3 ./evals
 ./x evals -format json > baseline.json
 ```
+
+Under the table, every unmatched finding is listed as `path:line title` and every
+missed label as `path:line`, so a surprising number can be read, not guessed at.
 
 `-repeat N` runs each case N times with the same input, because one run says little
 about a nondeterministic reviewer. Each run reports its outcome (partial, failed or

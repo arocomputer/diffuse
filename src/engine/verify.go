@@ -71,6 +71,9 @@ func (p *Prepared) Verify(ctx context.Context, client Investigator, brief string
 	request.Candidates = lines
 	second := client.Run(ctx, request, capture.NewSource(p.snapshot), p.Exclusions())
 	result.Stats = AddStats(result.Stats, second.Stats)
+	if second.Log != "" {
+		result.Log = strings.TrimRight(result.Log, "\n") + "\n\n# verification pass\n" + second.Log
+	}
 	if ctx.Err() != nil {
 		result.Report = report.Report{Identity: first.Identity, Outcome: report.Cancelled, Reason: "Review cancelled"}
 		result.Concluded = false

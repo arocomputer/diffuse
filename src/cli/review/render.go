@@ -19,6 +19,7 @@ type reviewView struct {
 	Scope    string // "main…HEAD", "--working" or two short commits, as `review` saw it
 	Reviewer string // the reviewer's name, from headerReviewer
 	ID       string // the saved review ID, or "" when history was unavailable
+	Log      string // the path of the reviewer's own output for the run, or ""
 	All      bool   // list the findings the verification pass left unconfirmed too
 }
 
@@ -80,6 +81,9 @@ func renderReview(out io.Writer, t *term.Term, width int, view reviewView, resul
 	text.WriteString("\n")
 	for _, group := range groupWithheld(facts.Withheld) {
 		fmt.Fprintf(&text, "%s  %s (%s)\n", t.Dim("withheld"), term.Text(strings.Join(group.paths, ", ")), term.Text(group.reason))
+	}
+	if view.Log != "" {
+		fmt.Fprintf(&text, "%s  %s\n", t.Dim("log"), view.Log)
 	}
 	footer := []string{elapsed(result.Stats.ElapsedMillis)}
 	if result.Stats.UsageKnown {

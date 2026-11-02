@@ -116,10 +116,18 @@ func copyTree(src, dst string) error {
 	})
 }
 
-// Load reads every case under root, sorted by name. A directory holding case.json is
-// a case; one without is a group of cases, named <group>/<case>, which is how the
-// shared corpus is laid out (by kind: defects, clean, traps, ...).
+// Load reads every case under root, sorted by name, or root itself when it is one
+// case. A directory holding case.json is a case; one without is a group of cases,
+// named <group>/<case>, which is how the shared corpus is laid out (by kind: defects,
+// clean, traps, ...).
 func Load(root string) ([]Case, error) {
+	if _, err := os.Stat(filepath.Join(root, "case.json")); err == nil {
+		c, err := load(root, filepath.Base(root))
+		if err != nil {
+			return nil, err
+		}
+		return []Case{c}, nil
+	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, err
@@ -200,12 +208,16 @@ func load(dir, name string) (Case, error) {
 	return c, nil
 }
 
-// Score counts how a set of findings relates to a case's labels.
+// Score counts how a set of findings relates to a case's labels, and names the
+// findings and labels that did not pair up, so a run says what went wrong, not only
+// how often.
 type Score struct {
-	Findings  int `json:"findings"`
-	Matched   int `json:"matched"`   // findings at an expected defect
-	Unmatched int `json:"unmatched"` // findings at no expected defect: noise or unlabelled
-	Missed    int `json:"missed"`    // expected defects nothing reported
+	Findings  int      `json:"findings"`
+	Matched   int      `json:"matched"`           // findings at an expected defect
+	Unmatched int      `json:"unmatched"`         // findings at no expected defect: noise or unlabelled
+	Missed    int      `json:"missed"`            // expected defects nothing reported
+	Noise     []string `json:"noise,omitempty"`   // each unmatched finding, "path:line title"
+	Missing   []string `json:"missing,omitempty"` // each missed label, "path:line"
 }
 
 // Match pairs each finding with at most one unclaimed expected defect in the same
@@ -225,6 +237,12 @@ func Match(c Case, findings []report.Finding) Score {
 			score.Matched++
 		} else {
 			score.Unmatched++
+			score.Noise = append(score.Noise, fmt.Sprintf("%s:%d %s", finding.Path, finding.Line, finding.Title))
+		}
+	}
+	for i, e := range c.Expected {
+		if !claimed[i] {
+			score.Missing = append(score.Missing, fmt.Sprintf("%s:%d", e.Path, e.Line))
 		}
 	}
 	score.Missed = len(c.Expected) - score.Matched
