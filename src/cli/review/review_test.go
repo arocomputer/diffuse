@@ -270,7 +270,7 @@ func TestReviewWithAnExternalAgentRunsEndToEnd(t *testing.T) {
 	var result struct {
 		Report report.Report `json:"report"`
 	}
-	if code != 1 || json.Unmarshal([]byte(out), &result) != nil || result.Report.Outcome != report.Completed || len(result.Report.Findings) != 1 || !strings.Contains(diagnostic, "Reviewing with claude\n") {
+	if code != 1 || json.Unmarshal([]byte(out), &result) != nil || result.Report.Outcome != report.Completed || len(result.Report.Findings) != 1 {
 		t.Fatalf("code %d, report %+v, diagnostic %q", code, result.Report, diagnostic)
 	}
 	if code, out, _ = invoke(t, "review", "show"); code != 0 || !strings.Contains(out, "Changed") {
@@ -720,14 +720,14 @@ func TestReviewSwitchesToTheOtherFamilyWhenItIsSignedIn(t *testing.T) {
 	}
 	install("0")
 	code, out, diagnostic := invoke(t, "review", "--base", "HEAD~1", "--format", "json")
-	if code != 1 || !strings.HasPrefix(diagnostic, "Reviewing with claude\n") || strings.Contains(diagnostic, "authored") || !strings.Contains(diagnostic, "Verifying the findings") || !strings.Contains(out, `"adapter":"claude-agent-v1"`) {
+	if code != 1 || strings.Contains(diagnostic, "claude") || strings.Contains(diagnostic, "authored") || !strings.Contains(diagnostic, "Verifying the findings") || !strings.Contains(out, `"adapter":"claude-agent-v1"`) {
 		t.Fatalf("code %d\n%s\n%s", code, diagnostic, out)
 	}
-	if _, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD~1"); !strings.HasPrefix(diagnostic, "Reviewing with codex\n") {
-		t.Fatalf("working-tree input never switches:\n%s", diagnostic)
+	if _, out, _ := invoke(t, "review", "--working", "--base", "HEAD~1", "--format", "json"); !strings.Contains(out, `"adapter":"codex-agent-v1"`) {
+		t.Fatalf("working-tree input never switches:\n%s", out)
 	}
 	install("1")
-	if _, _, diagnostic := invoke(t, "review", "--base", "HEAD~1"); !strings.HasPrefix(diagnostic, "Reviewing with codex\n") || strings.Contains(diagnostic, "authored") {
-		t.Fatalf("not signed in must keep the configured reviewer, quietly:\n%s", diagnostic)
+	if _, out, diagnostic := invoke(t, "review", "--base", "HEAD~1", "--format", "json"); !strings.Contains(out, `"adapter":"codex-agent-v1"`) || strings.Contains(diagnostic, "authored") {
+		t.Fatalf("not signed in must keep the configured reviewer, quietly:\n%s\n%s", diagnostic, out)
 	}
 }

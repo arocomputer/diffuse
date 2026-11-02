@@ -93,8 +93,8 @@ recommended workflow reviews on open and on leaving draft.
 ### 2. A different family reviews — built
 
 `review` detects the family that wrote a change; when the other managed agent is
-installed and signed in it runs the review, without comment. The `Reviewing with` line
-and the saved review's profile name the reviewer that ran.
+installed and signed in it runs the review. Nothing is printed about the choice; the
+result header and the saved review's profile name the reviewer that ran.
 
 ### 3. The review tools for the agents — not started
 
