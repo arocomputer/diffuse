@@ -1,10 +1,7 @@
 // Package menu draws a one-column chooser in a raw-mode terminal.
 package menu
 
-import (
-	"bufio"
-	"io"
-)
+import "bufio"
 
 // Key is one decoded keypress.
 type Key int
@@ -44,12 +41,11 @@ func ReadKey(r *bufio.Reader) (Key, error) {
 
 // Choose lets the user pick one of count items, starting at the first. It returns the
 // chosen index, or false when the user cancels.
-func Choose(r io.Reader, count int, draw func(selected int)) (int, bool, error) {
-	input := bufio.NewReader(r)
+func Choose(r *bufio.Reader, count int, draw func(selected int)) (int, bool, error) {
 	selected := 0
 	for {
 		draw(selected)
-		key, err := ReadKey(input)
+		key, err := ReadKey(r)
 		if err != nil {
 			return 0, false, err
 		}

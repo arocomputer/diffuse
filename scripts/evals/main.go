@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -126,11 +127,26 @@ func evalOnce(ctx context.Context, client engine.Investigator, check bool, c Cas
 	if check {
 		result, run.Verification = verify(ctx, prepared, client, result)
 	}
-	run.Outcome, run.Reason = result.Report.Outcome, result.Report.Reason
+	run.Outcome, run.Reason, run.Log = result.Report.Outcome, result.Report.Reason, result.Log
 	run.Score = Match(c, result.Report.Findings)
 	run.ElapsedMillis, run.Requests, run.ToolCalls = result.Stats.ElapsedMillis, result.Stats.Requests, result.Stats.ToolCalls
 	run.PromptTokens, run.CompletionTokens, run.UsageKnown = result.Stats.PromptTokens, result.Stats.CompletionTokens, result.Stats.UsageKnown
 	return run
+}
+
+// lastLines returns at most n trailing non-empty lines of text, the end of a
+// reviewer's log, where the error is.
+func lastLines(text string, n int) []string {
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return lines
 }
 
 func printResults(out io.Writer, runs []Run, s Summary) {
@@ -144,6 +160,12 @@ func printResults(out io.Writer, runs []Run, s Summary) {
 		}
 		for _, missing := range r.Score.Missing {
 			fmt.Fprintf(out, "  %s #%d missed     %s\n", r.Case, r.Attempt, missing)
+		}
+		if r.Outcome != report.Completed && r.Outcome != report.Partial {
+			fmt.Fprintf(out, "  %s #%d %-9s  %s\n", r.Case, r.Attempt, r.Outcome, r.Reason)
+			for _, line := range lastLines(r.Log, 20) {
+				fmt.Fprintf(out, "      %s\n", line)
+			}
 		}
 	}
 	rate := func(p *float64) string {

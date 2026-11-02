@@ -25,6 +25,11 @@ const (
 // Status inspects one toolchain directory. Install writes bin/agent first and the
 // VERSION marker last, so files without a marker are an interrupted install.
 func Status(dir string) (State, error) {
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return Missing, nil
+	} else if err != nil {
+		return Broken, err
+	}
 	version, err := os.ReadFile(filepath.Join(dir, "VERSION"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Missing, nil

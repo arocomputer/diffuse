@@ -62,7 +62,8 @@ and tests them.
 ```
 
 Under the table, every unmatched finding is listed as `path:line title` and every
-missed label as `path:line`, so a surprising number can be read, not guessed at.
+missed label as `path:line`, so a surprising number can be read, not guessed at; a run
+that did not complete shows its reason and the last lines of the reviewer's own output.
 
 `-repeat N` runs each case N times with the same input, because one run says little
 about a nondeterministic reviewer. Each run reports its outcome (partial, failed or

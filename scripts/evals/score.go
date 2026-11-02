@@ -263,6 +263,7 @@ type Run struct {
 	CompletionTokens int64          `json:"completion_tokens"`
 	UsageKnown       bool           `json:"usage_known"`
 	Verification     *Verification  `json:"verification,omitempty"`
+	Log              string         `json:"-"` // the reviewer's own output, shown for a run that did not complete
 }
 
 // Summary aggregates runs. Precision and recall are omitted when undefined, never

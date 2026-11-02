@@ -3,7 +3,7 @@
   "expected": [
     {
       "path": "menu/keys.go",
-      "line": 24
+      "line": 21
     }
   ]
 }
