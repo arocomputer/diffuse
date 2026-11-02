@@ -44,7 +44,7 @@ func isolatedHome(t *testing.T) string {
 
 func TestReviewValidatesProfileBeforeCapturingSource(t *testing.T) {
 	isolatedHome(t)
-	for _, args := range [][]string{{}, {"--include-untracked"}, {"--format", "yaml"}, {"--unknown"}, {"--dry-run", "--publish"}} {
+	for _, args := range [][]string{{}, {"--format", "yaml"}, {"--unknown"}, {"--dry-run", "--publish"}} {
 		var out, diagnostic bytes.Buffer
 		if code := review(args, &out, &diagnostic); code != 2 || out.Len() != 0 || strings.Contains(diagnostic.String(), "preparation failed") {
 			t.Fatalf("args %v: code %d, diagnostic %q", args, code, diagnostic.String())
@@ -482,7 +482,7 @@ func TestDryRunShowsWhatWouldBeSentWithoutAReviewerOrAnyCall(t *testing.T) {
 	}
 }
 
-// The repository's own .diffuse/review.md is read from the base revision, never the
+// The repository's own .diffuse/rules.md is read from the base revision, never the
 // working tree, and reaches the model after the operator's instructions; a run says so
 // on stderr, a dry run lists it, and an unusable file is ignored with a reason.
 func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
@@ -512,28 +512,28 @@ func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(directory, ".diffuse"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "review.md"), []byte("Committed guidance.\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "rules.md"), []byte("Committed guidance.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	git("add", ".diffuse/review.md")
+	git("add", ".diffuse/rules.md")
 	git("-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "guidance")
 	// The working tree's edit of the file is the change under review, not the guidance.
-	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "review.md"), []byte("Edited guidance.\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "rules.md"), []byte("Edited guidance.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--instructions", "focus")
-	if code != 4 || seen.Load() != "focus|Committed guidance.\n" || !strings.Contains(diagnostic, "Guidance: .diffuse/review.md\n") {
+	if code != 4 || seen.Load() != "focus|Committed guidance.\n" || !strings.Contains(diagnostic, "Guidance: .diffuse/rules.md\n") {
 		t.Fatalf("code %d, model saw %v, %s", code, seen.Load(), diagnostic)
 	}
-	if code, out, _ := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD"); code != 0 || !strings.Contains(out, "Guidance: .diffuse/review.md (from the base revision)\n") {
+	if code, out, _ := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD"); code != 0 || !strings.Contains(out, "Guidance: .diffuse/rules.md (from the base revision)\n") {
 		t.Fatalf("dry run: %d %s", code, out)
 	}
-	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "review.md"), []byte(strings.Repeat("x", 8<<10+1)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "rules.md"), []byte(strings.Repeat("x", 8<<10+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	git("add", ".diffuse/review.md")
+	git("add", ".diffuse/rules.md")
 	git("-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "oversized guidance")
-	if code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD"); code != 4 || seen.Load() != "|" || !strings.Contains(diagnostic, "Guidance ignored: .diffuse/review.md in the base revision is not used because it is over 8 KiB\n") {
+	if code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD"); code != 4 || seen.Load() != "|" || !strings.Contains(diagnostic, "Guidance ignored: .diffuse/rules.md in the base revision is not used because it is over 8 KiB\n") {
 		t.Fatalf("oversized guidance: code %d, model saw %v, %s", code, seen.Load(), diagnostic)
 	}
 }

@@ -103,7 +103,7 @@ output change run `go test ./src/cli/review ./src/publish/github -update` and re
   label points at a real added line.
 
 `./x smoke` additionally drives the real binary through committed versus dirty input,
-untracked inclusion, byte-for-byte index preservation and a missing-base failure.
+new-file inclusion, byte-for-byte index preservation and a missing-base failure.
 
 ## CI
 

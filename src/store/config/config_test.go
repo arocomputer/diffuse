@@ -60,9 +60,6 @@ func TestInvalidCombinationsAreRejected(t *testing.T) {
 		"an endpoint on a preset":        {Kind: "diffuse", Provider: "openai", Endpoint: "https://x.example/chat"},
 		"an executable on diffuse":       {Kind: "diffuse", Provider: "openai", Executable: "/bin/x"},
 		"a sandbox on diffuse":           {Kind: "diffuse", Provider: "openai", Sandbox: "none"},
-		"a request budget on an agent":   {Kind: "claude", MaxRequests: 3},
-		"a tool budget on an agent":      {Kind: "codex", MaxToolCalls: 9},
-		"a token budget on an agent":     {Kind: "claude", MaxCompletionTokens: 100},
 		"custom without an endpoint":     {Kind: "diffuse", Provider: "custom", Model: "m"},
 		"custom without a model":         {Kind: "diffuse", Provider: "custom", Endpoint: "http://127.0.0.1:1/x"},
 		"a local server without a model": {Kind: "diffuse", Provider: "ollama"},
@@ -137,5 +134,16 @@ func TestSaveWritesOnlyWhatWasChosen(t *testing.T) {
 	}
 	if got, err := Load(path); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("round trip: %+v %v", got, err)
+	}
+}
+
+// A config written before the budgets were retired still loads; the keys are ignored.
+func TestRetiredBudgetKeysAreIgnored(t *testing.T) {
+	s, err := Load(write(t, "kind = \"diffuse\"\nprovider = \"openrouter\"\nmax_requests = 12\nmax_tool_calls = 9\n"))
+	if err != nil || s.Kind != "diffuse" {
+		t.Fatalf("settings %+v, err %v", s, err)
+	}
+	if _, err := Load(write(t, "kind = \"diffuse\"\nprovider = \"openrouter\"\nmax_request = 12\n")); err == nil || !strings.Contains(err.Error(), "unknown setting max_request") {
+		t.Fatalf("a typo must still be refused: %v", err)
 	}
 }

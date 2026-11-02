@@ -56,7 +56,7 @@ type Snapshot struct {
 // conventions, what to look at, what to leave alone. It is read from the base revision
 // only, so the change under review cannot alter it, and it is at most MaxGuidanceBytes
 // of valid UTF-8. It is advice to the reviewer, never configuration.
-const GuidancePath = ".diffuse/review.md"
+const GuidancePath = ".diffuse/rules.md"
 
 // MaxGuidanceBytes bounds the guidance file so it cannot crowd out the change.
 const MaxGuidanceBytes = 8 << 10

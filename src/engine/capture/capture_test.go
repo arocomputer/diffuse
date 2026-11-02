@@ -296,20 +296,20 @@ func TestGuidanceIsReadFromTheBaseRevisionWithinItsBounds(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, ".diffuse"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, ".diffuse/review.md", "Check error handling.\n")
-	fixtureGit(t, dir, "add", ".diffuse/review.md")
+	write(t, dir, ".diffuse/rules.md", "Check error handling.\n")
+	fixtureGit(t, dir, "add", ".diffuse/rules.md")
 	fixtureGit(t, dir, "commit", "-qm", "guidance")
-	write(t, dir, ".diffuse/review.md", "Edited in the working tree.\n")
+	write(t, dir, ".diffuse/rules.md", "Edited in the working tree.\n")
 	snapshot, err := Capture(context.Background(), dir, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Request.Guidance != "Check error handling.\n" || snapshot.GuidanceIgnored != "" || !reflect.DeepEqual(snapshot.Request.ChangedFiles, []string{".diffuse/review.md"}) {
+	if snapshot.Request.Guidance != "Check error handling.\n" || snapshot.GuidanceIgnored != "" || !reflect.DeepEqual(snapshot.Request.ChangedFiles, []string{".diffuse/rules.md"}) {
 		t.Fatalf("guidance = %q (%q), changed = %v", snapshot.Request.Guidance, snapshot.GuidanceIgnored, snapshot.Request.ChangedFiles)
 	}
 	for content, why := range map[string]string{strings.Repeat("x", MaxGuidanceBytes+1): "it is over 8 KiB", "bad \xff byte": "it is not valid UTF-8 text"} {
-		write(t, dir, ".diffuse/review.md", content)
-		fixtureGit(t, dir, "add", ".diffuse/review.md")
+		write(t, dir, ".diffuse/rules.md", content)
+		fixtureGit(t, dir, "add", ".diffuse/rules.md")
 		fixtureGit(t, dir, "commit", "-qm", "unusable guidance")
 		snapshot, err := Capture(context.Background(), dir, Options{})
 		if err != nil {
@@ -326,8 +326,8 @@ func TestExcludedGuidanceNeverReachesTheRequest(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, ".diffuse"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, ".diffuse/review.md", "Private conventions.\n")
-	fixtureGit(t, dir, "add", ".diffuse/review.md")
+	write(t, dir, ".diffuse/rules.md", "Private conventions.\n")
+	fixtureGit(t, dir, "add", ".diffuse/rules.md")
 	fixtureGit(t, dir, "commit", "-qm", "guidance")
 	snapshot, err := Capture(context.Background(), dir, Options{})
 	if err != nil {

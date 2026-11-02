@@ -62,7 +62,7 @@ func Open() (engine.Investigator, config.Settings, error) {
 		if key == "" && NeedsKey(settings) {
 			return nil, settings, fmt.Errorf("%s is not set; export your %s key", settings.APIKeyEnv, settings.Provider)
 		}
-		config := diffuse.Config{Protocol: settings.Protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key, MaxRequests: settings.MaxRequests, MaxToolCalls: settings.MaxToolCalls, MaxCompletionTokens: settings.MaxCompletionTokens, Timeout: timeout}
+		config := diffuse.Config{Protocol: settings.Protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key, Timeout: timeout}
 		// The sandboxed shell is offered only where it is proven to work; elsewhere the
 		// reviewer keeps read and search over the frozen source.
 		config.Shell, _ = Shell()

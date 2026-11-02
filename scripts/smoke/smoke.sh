@@ -44,14 +44,9 @@ if grep -q '"text": "after"' "$directory/committed.json"; then
     echo 'Committed dry run included dirty source.' >&2
     exit 1
 fi
-"$binary" review --dry-run --format json --working > "$directory/default.json"
-grep -q '"text": "after"' "$directory/default.json"
-if grep -q '"path": "extra.txt"' "$directory/default.json"; then
-    echo 'Working dry run included an untracked file.' >&2
-    exit 1
-fi
-"$binary" review --dry-run --format json --working --include-untracked > "$directory/explicit.json"
-grep -q '"path": "extra.txt"' "$directory/explicit.json"
+"$binary" review --dry-run --format json --working > "$directory/working.json"
+grep -q '"text": "after"' "$directory/working.json"
+grep -q '"path": "extra.txt"' "$directory/working.json"
 test "$index" = "$(git hash-object --no-filters .git/index)"
 code=0
 "$binary" review --dry-run --format json --base diffuse-missing-base > "$directory/error.json" 2> "$directory/error.txt" || code=$?

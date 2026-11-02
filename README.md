@@ -78,7 +78,7 @@ installs use manual updates; a writable archive installation can update itself.
 - **Agents run contained.** Claude Code and Codex get a read-only copy, a scrubbed
   environment and a bubblewrap sandbox on Linux; the `diffuse` reviewer's shell runs in
   one with no network.
-- **The repository can brief the reviewer.** A committed `.diffuse/review.md`, read
+- **The repository can brief the reviewer.** A committed `.diffuse/rules.md`, read
   from the base branch, tells every reviewer the conventions that matter
   ([usage](docs/usage.md#repository-guidance)).
 

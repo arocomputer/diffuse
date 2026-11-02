@@ -25,19 +25,16 @@ import (
 // "use the default". Verify makes every review re-check its findings with a second
 // pass of the same reviewer (`diffuse review --verify` does it for one run).
 type Settings struct {
-	Kind                string   `toml:"kind,omitempty"`
-	Provider            string   `toml:"provider,omitempty"`
-	Model               string   `toml:"model,omitempty"`
-	Endpoint            string   `toml:"endpoint,omitempty"`
-	APIKeyEnv           string   `toml:"api_key_env,omitempty"`
-	Executable          string   `toml:"executable,omitempty"`
-	PassEnv             []string `toml:"pass_env,omitempty"`
-	Sandbox             string   `toml:"sandbox,omitempty"`
-	Timeout             string   `toml:"timeout,omitempty"`
-	MaxRequests         int      `toml:"max_requests,omitzero"`
-	MaxToolCalls        int      `toml:"max_tool_calls,omitzero"`
-	MaxCompletionTokens int      `toml:"max_completion_tokens,omitzero"`
-	Verify              bool     `toml:"verify,omitempty"`
+	Kind       string   `toml:"kind,omitempty"`
+	Provider   string   `toml:"provider,omitempty"`
+	Model      string   `toml:"model,omitempty"`
+	Endpoint   string   `toml:"endpoint,omitempty"`
+	APIKeyEnv  string   `toml:"api_key_env,omitempty"`
+	Executable string   `toml:"executable,omitempty"`
+	PassEnv    []string `toml:"pass_env,omitempty"`
+	Sandbox    string   `toml:"sandbox,omitempty"`
+	Timeout    string   `toml:"timeout,omitempty"`
+	Verify     bool     `toml:"verify,omitempty"`
 	// Protocol is the provider's wire format ("chat" or "messages"), filled by Resolve
 	// from the provider table; it is never a file key.
 	Protocol string `toml:"-"`
@@ -84,14 +81,21 @@ func Load(name string) (Settings, error) {
 	if s.Kind == "api" || s.Kind == "anthropic" {
 		return Settings{}, fmt.Errorf("%s uses the old kind %q; run 'diffuse setup' to replace it", name, s.Kind)
 	}
-	if unknown := meta.Undecoded(); len(unknown) > 0 {
-		return Settings{}, fmt.Errorf("%s: unknown setting %s", name, unknown[0])
+	for _, key := range meta.Undecoded() {
+		if !retired[key[0]] {
+			return Settings{}, fmt.Errorf("%s: unknown setting %s", name, key[0])
+		}
 	}
 	if err := s.validate(); err != nil {
 		return Settings{}, fmt.Errorf("%s: %v", name, err)
 	}
 	return s, nil
 }
+
+// retired names settings that earlier versions wrote and this one ignores: the three
+// request, tool-call and token budgets, replaced by timeout as the one bound. A config
+// that has them still loads, so an upgrade never needs a hand edit.
+var retired = map[string]bool{"max_requests": true, "max_tool_calls": true, "max_completion_tokens": true}
 
 // Save atomically writes the settings with private permissions.
 func Save(name string, s Settings) error {
@@ -130,9 +134,6 @@ func (s Settings) validate() error {
 	case "claude", "codex":
 		if s.Provider != "" || s.Endpoint != "" || s.APIKeyEnv != "" {
 			return fmt.Errorf("provider, endpoint and api_key_env apply to kind diffuse, not %s", s.Kind)
-		}
-		if s.MaxRequests != 0 || s.MaxToolCalls != 0 || s.MaxCompletionTokens != 0 {
-			return fmt.Errorf("max_requests, max_tool_calls and max_completion_tokens apply to kind diffuse, not %s", s.Kind)
 		}
 	default:
 		return fmt.Errorf("unsupported kind %q", s.Kind)

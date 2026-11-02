@@ -19,8 +19,8 @@ environment with no hooks, filters, filesystem monitors, lazy fetches or externa
   merge-base of `HEAD` and the base, so unrelated base updates are not attributed to
   you. With no `--base`, exactly one locally recorded remote `HEAD` must exist; ambiguity
   needs an explicit base. Nothing is fetched and no branch name is guessed.
-- **`--working`.** An exact base (default `HEAD`) against staged and unstaged tracked
-  work; `--include-untracked` adds non-ignored untracked files. Ignored files stay out.
+- **`--working`.** An exact base (default `HEAD`) against staged, unstaged and new
+  non-ignored files. Ignored files stay out.
 - **Limits.** 2,000 files per side, 4 MiB per file or Git output, 64 MiB of captured
   bytes, one minute. Over-limit input fails; it is never truncated. Symlinks,
   submodules, sparse and skip-worktree entries and conflicts fail rather than being
@@ -67,7 +67,7 @@ dumps and the provider request are the remaining disclosure surfaces.
 
 ## Repository guidance
 
-A repository may commit `.diffuse/review.md`: a short brief for whoever reviews it, such
+A repository may commit `.diffuse/rules.md`: a short brief for whoever reviews it, such
 as its conventions and what matters most ([usage](usage.md#repository-guidance)). Capture
 reads it from the **base revision** (the merge-base in committed mode, the base of
 `--working`, by default `HEAD`), never from the working tree, so the change under review
@@ -118,7 +118,7 @@ private in-memory copies:
   report and finishes again.
 
 The instructions the model works under are the product's review judgment
-(`src/agents/share/instructions.md`, shared with the agents); the output contract lives
+(`src/agents/share/brief.md`, shared with the agents); the output contract lives
 in the tool descriptions. The report is what the session accepted: coverage is measured
 from reads, never claimed, and a run that ends without `finish` (budget, provider
 error, a model that answers in prose after one reminder) is `partial` with what it had,
@@ -251,7 +251,7 @@ automatic repairs or retries, so a failed request is never silently resent.
 Diffuse trusts the operator's config and the capture path; it distrusts repository
 content, model output and agent output. Repository content cannot configure execution,
 is never executed by Diffuse, and reaches the model only after the withholding rules; the one
-repository file read as trusted advice, `.diffuse/review.md`, comes from the base
+repository file read as trusted advice, `.diffuse/rules.md`, comes from the base
 revision and cannot change those rules either. A command the model runs through `bash`
 runs in a sandbox that holds only a copy of the admitted source; it can run what that copy contains (a script in the change can be started with `sh`), but only with no network, no secrets and nothing writable beyond a scratch directory. Model and
 agent output reach a human or GitHub only after validation, with terminal control

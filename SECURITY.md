@@ -40,7 +40,7 @@ Do not infer a response-time SLA from these reporting instructions.
   added line it quotes exactly. HTTP endpoints are explicitly selected;
   redirects/proxies/retries/fallbacks are disabled. Provider keys are header-only;
   requests, responses, tools and time are bounded.
-- Repository guidance (`.diffuse/review.md`) is read from the base revision only,
+- Repository guidance (`.diffuse/rules.md`) is read from the base revision only,
   bounded to 8 KiB of text, and cannot change disclosure, validation or exclusions.
 - Agent reviewers run on a read-only copy of the admitted files with a scrubbed
   environment and a private `HOME`, bounded output and time, and the whole process

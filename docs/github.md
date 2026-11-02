@@ -73,6 +73,7 @@ bounded below GitHub's size limit.
 name: Diffuse
 on:
   pull_request:
+    types: [opened, ready_for_review]    # add synchronize to review every push
 permissions:
   contents: read
   pull-requests: write
@@ -131,7 +132,8 @@ request reviews and, optionally, checks. Without checks permission the review st
 ## Limits
 
 Fork pull requests get a read-only `GITHUB_TOKEN` and no secrets, so publication fails
-or the model key is missing there; this is GitHub's design. Each push gets a fresh
+or the model key is missing there; this is GitHub's design. With `synchronize` in the
+workflow, each push gets a fresh
 review; a finding that persists is told to the reviewer as already reported and, if it
 reports it anyway, is not posted again because its fingerprint is already on the pull
 request; one that was fixed is not resolved or deleted, though the reviewer is asked to
