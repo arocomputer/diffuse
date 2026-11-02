@@ -34,8 +34,7 @@ environment with no hooks, filters, filesystem monitors, lazy fetches or externa
   reviewed range (at most 200) and the branch name, `GITHUB_HEAD_REF` when `HEAD` is
   detached, and matches text for a model family (anthropic, openai, google, other or
   unknown). Nothing is executed; the hint sends the review to the other managed agent
-  when it is signed in, else it feeds an advisory line ([usage](usage.md#review)).
-  Working-tree input has none.
+  when it is signed in ([usage](usage.md#review)). Working-tree input has none.
 
 The result is a **change identity**: base and head Git IDs plus SHA-256 digests of the
 captured workspace (paths, modes, bytes), of the canonical change data, and of the

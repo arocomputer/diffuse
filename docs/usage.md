@@ -142,21 +142,11 @@ A review sends admitted source to the endpoint or agent you set up. Withheld fil
 (see [how it works](how-it-works.md#what-is-withheld)) are shown on stderr before the
 request, as is `Guidance: .diffuse/rules.md` when the repository has one.
 
-When the reviewed commits say a model wrote them and your reviewer is of the same
-family, the other managed agent reviews instead if it is installed and signed in
-(`diffuse setup` once for each), and the first line says so:
-
-```text
-Reviewing with codex: this change looks anthropic-authored, and a different family often catches more
-```
-
-The configured reviewer is the default, not a cage; the saved review's profile names the
-one that ran. When no other agent is signed in, `review` prints one more line on stderr
-after `Reviewing with ...`:
-
-```text
-This change looks anthropic-authored and is reviewed by claude; a different family often catches more.
-```
+`review` picks the reviewer. The configured one is the default; when the reviewed
+commits say a model of the same family wrote them and the other managed agent is
+installed and signed in (`diffuse setup` once for each), that agent reviews instead,
+since a different family tends to catch what its own misses. The `Reviewing with ...`
+line names the one that ran, as does the saved review's profile; nothing else is said.
 
 The hint is plain text matching over the commit messages of the reviewed range and the
 branch name (`GITHUB_HEAD_REF` when `HEAD` is detached, as in CI): a

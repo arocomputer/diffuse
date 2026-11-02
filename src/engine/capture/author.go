@@ -7,7 +7,8 @@ import (
 
 // The author hint: which model family, if any, the reviewed commits say wrote them.
 // It is read from the commit messages of the reviewed range and the branch name by
-// plain text matching, nothing is executed, and it only ever informs an advisory line.
+// plain text matching, nothing is executed, and it only ever picks which signed-in
+// agent reviews.
 
 // The families Author can name. Unknown is also what every working-tree capture gets,
 // since uncommitted work has no messages.
