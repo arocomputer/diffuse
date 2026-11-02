@@ -109,6 +109,34 @@ func Family(settings config.Settings) string {
 	return capture.Unknown
 }
 
+// Other returns a reviewer from a different family than the change's author when the
+// configured one shares it: the other managed agent, installed and signed in, run with
+// the configured sandbox, pass_env, timeout and verify, or ok false when there is none. The diffuse
+// reviewer is never chosen this way, since it needs a provider and a key nobody set.
+func Other(ctx context.Context, settings config.Settings, family string) (engine.Investigator, config.Settings, bool) {
+	kind := map[string]string{capture.Anthropic: "codex", capture.OpenAI: "claude"}[family]
+	if kind == "" || kind == settings.Kind || Installed(kind) == "" || !Complete(kind) {
+		return nil, settings, false
+	}
+	other := config.Settings{Kind: kind, Sandbox: settings.Sandbox, PassEnv: settings.PassEnv, Timeout: settings.Timeout, Verify: settings.Verify}
+	timeout, err := Timeout(other)
+	if err != nil {
+		return nil, settings, false
+	}
+	agentConfig, err := ConfigFor(other, timeout)
+	if err != nil {
+		return nil, settings, false
+	}
+	if ok, err := share.SignedIn(ctx, agentConfig); err != nil || !ok {
+		return nil, settings, false
+	}
+	client, err := share.NewRunner(agentConfig)
+	if err != nil {
+		return nil, settings, false
+	}
+	return client, other, true
+}
+
 // Shell probes the sandbox the diffuse reviewer's bash tool runs in (bubblewrap on
 // Linux), the way doctor does for an agent. The error says why it is unavailable, in
 // which case the reviewer uses read and search instead.

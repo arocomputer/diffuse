@@ -143,7 +143,16 @@ A review sends admitted source to the endpoint or agent you set up. Withheld fil
 request, as is `Guidance: .diffuse/rules.md` when the repository has one.
 
 When the reviewed commits say a model wrote them and your reviewer is of the same
-family, `review` prints one more line on stderr after `Reviewing with ...`:
+family, the other managed agent reviews instead if it is installed and signed in
+(`diffuse setup` once for each), and the first line says so:
+
+```text
+Reviewing with codex: this change looks anthropic-authored, and a different family often catches more
+```
+
+The configured reviewer is the default, not a cage; the saved review's profile names the
+one that ran. When no other agent is signed in, `review` prints one more line on stderr
+after `Reviewing with ...`:
 
 ```text
 This change looks anthropic-authored and is reviewed by claude; a different family often catches more.
@@ -157,8 +166,8 @@ google; `copilot`, `cursor` or `devin` as another family. When nothing or more t
 family matches there is no hint, and `--working` input, having no commits, never has
 one. The reviewer's family is `claude` for anthropic, `codex` for openai, and for the
 `diffuse` reviewer its provider (`anthropic`, `openai` or `google`; a router or custom
-endpoint counts as unknown). The line is advice only: nothing is executed and the
-reviewer never changes.
+endpoint counts as unknown). The `diffuse` reviewer is never chosen as the other family;
+it needs a provider and a key.
 
 ### Verification pass
 

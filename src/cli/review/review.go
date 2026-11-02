@@ -135,15 +135,24 @@ func review(args []string, stdout, stderr io.Writer) int {
 	if *dryRun {
 		return printDryRun(stdout, prepared, destination(), *format)
 	}
-	used := client.Profile()
-	fmt.Fprintf(stderr, "Reviewing with %s\n", manage.ReviewerName(settings))
+	// A change that looks written by the reviewer's own family goes to the other
+	// agent when one is signed in; otherwise the review runs as configured, with a word.
 	if author := prepared.Author(); author != capture.Unknown && author == agents.Family(settings) {
-		name := settings.Kind
-		if name == "diffuse" {
-			name = settings.Model
+		if other, otherSettings, ok := agents.Other(ctx, settings, author); ok {
+			defer other.Close()
+			client, settings = other, otherSettings
+			fmt.Fprintf(stderr, "Reviewing with %s: this change looks %s-authored, and a different family often catches more\n", manage.ReviewerName(settings), author)
+		} else {
+			name := settings.Kind
+			if name == "diffuse" {
+				name = settings.Model
+			}
+			fmt.Fprintf(stderr, "Reviewing with %s\nThis change looks %s-authored and is reviewed by %s; a different family often catches more.\n", manage.ReviewerName(settings), author, name)
 		}
-		fmt.Fprintf(stderr, "This change looks %s-authored and is reviewed by %s; a different family often catches more.\n", author, name)
+	} else {
+		fmt.Fprintf(stderr, "Reviewing with %s\n", manage.ReviewerName(settings))
 	}
+	used := client.Profile()
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", term.Text(excluded.Path), term.Text(excluded.Reason))
 	}

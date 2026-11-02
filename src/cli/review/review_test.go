@@ -714,3 +714,41 @@ func TestReviewAdvisesWhenAuthorAndReviewerShareAFamily(t *testing.T) {
 		t.Fatalf("another family gets no advisory:\n%s", diagnostic)
 	}
 }
+
+// A change written by the configured reviewer's own family goes to the other managed
+// agent when it is installed and signed in; when it is not, the configured reviewer
+// runs with the advisory.
+func TestReviewSwitchesToTheOtherFamilyWhenItIsSignedIn(t *testing.T) {
+	home := isolatedHome(t)
+	directory := fixture(t)
+	t.Chdir(directory)
+	gitIn(t, directory, "add", "code.go")
+	gitIn(t, directory, "-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "feat: change\n\nMade with codex")
+	configured := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(configured, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saveSettings(t, config.Settings{Kind: "codex", Executable: configured, Sandbox: "none", Verify: true})
+	other := filepath.Join(home, "agents", "claude")
+	if err := os.MkdirAll(filepath.Join(other, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, ".diffuse-version"), []byte("test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	install := func(signedIn string) {
+		body := "#!/bin/sh\ncase \"$1\" in auth) exit " + signedIn + " ;; esac\ntest \"$(cat head/code.go)\" = after && printf '%s' '{\"outcome\":\"completed\",\"reviewed_files\":[\"code.go\"],\"reason\":\"\",\"findings\":[{\"path\":\"code.go\",\"line\":1,\"title\":\"[1] Changed\",\"body\":\"Why\",\"evidence\":\"after\"}]}'\n"
+		if err := os.WriteFile(filepath.Join(other, "bin", "claude"), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install("0")
+	code, out, diagnostic := invoke(t, "review", "--base", "HEAD~1", "--format", "json")
+	if code != 1 || !strings.HasPrefix(diagnostic, "Reviewing with claude: this change looks openai-authored") || !strings.Contains(diagnostic, "Verifying the findings") || !strings.Contains(out, `"adapter":"claude-agent-v1"`) {
+		t.Fatalf("code %d\n%s\n%s", code, diagnostic, out)
+	}
+	install("1")
+	if _, _, diagnostic := invoke(t, "review", "--base", "HEAD~1"); !strings.Contains(diagnostic, "Reviewing with codex\nThis change looks openai-authored and is reviewed by codex") {
+		t.Fatalf("not signed in must keep the configured reviewer:\n%s", diagnostic)
+	}
+}
