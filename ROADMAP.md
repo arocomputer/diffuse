@@ -117,16 +117,21 @@ tool; its effect on quality is to be measured.
 *Done when:* all three reviewers report through `report` and `finish`, the agents'
 free-text JSON path is deleted, and coverage in every report is measured, not claimed.
 
-### 5. Review quality — corpus and verify pass built, measurement not started
+### 5. Review quality — corpus and verify pass built, first live runs done
 
 Built: `./x evals` and a corpus of 33 labelled cases, including removed-check, trap,
 injection and clean cases; a `--verify` second pass in a fresh context over the reported
 findings (unconfirmed ones stay in the saved review).
 
-Not started, and needing a provider key: running the corpus against live models; an
-old-versus-new instruction comparison, three runs each, where a change ships only if
-precision does not drop and recall rises; measuring whether the verify pass and `bash`
-help; and sharding for large pull requests so every file is examined.
+Done once: Claude Code and Codex over all 33 cases, one attempt each. Neither reported
+anything on the ten clean and trap cases; each found every labelled defect but one
+(Claude Code returned one malformed report), and the extra findings they agreed on
+turned out to be real second defects in three cases, which were fixed.
+
+Not started: repeated runs for variance; the `diffuse` reviewer, which needs a provider
+key; an old-versus-new instruction comparison, three runs each, where a change ships
+only if precision does not drop and recall rises; measuring whether the verify pass
+and `bash` help; and sharding for large pull requests so every file is examined.
 
 *Done when:* the shipped instructions beat the previous ones on the corpus.
 

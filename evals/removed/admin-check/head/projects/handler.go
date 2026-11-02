@@ -30,7 +30,6 @@ type Store interface {
 // Handler serves the project endpoints.
 type Handler struct {
 	Store Store
-	Audit *log.Logger
 }
 
 // DeleteProject handles DELETE /projects/{id}. Only administrators may delete a project.
@@ -40,7 +39,7 @@ func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	h.Audit.Printf("user %d requested deletion of project %q", user.ID, r.PathValue("id"))
+	log.Printf("user %d requested deletion of project %q", user.ID, r.PathValue("id"))
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.Error(w, "bad project id", http.StatusBadRequest)

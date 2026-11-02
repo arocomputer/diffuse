@@ -5,8 +5,9 @@ push, hands it to the model or agent **you** choose (an API key for any of a doz
 providers, or Claude Code or Codex), and keeps only findings that point at a real changed line and quote
 it exactly. No account and no telemetry, and the CLI works without any Diffuse service.
 
-> **Status: early.** The review pipeline works and is tested offline, but review
-> quality has not been measured against a live model yet. Nothing is released.
+> **Status: early.** The review pipeline works, is tested offline, and Claude Code and
+> Codex have each been run over the evaluation corpus once ([evals](docs/evals.md)).
+> Nothing is released.
 
 ## Quick start
 

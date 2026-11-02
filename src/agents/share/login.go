@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -59,6 +60,9 @@ func Doctor(ctx context.Context, config Config) []Check {
 	}
 	out, err := client.probe(ctx, config.Spec.Status...)
 	detail := sandbox.FirstLine(out, err, "")
+	if strings.HasPrefix(strings.TrimSpace(out), "{") {
+		detail = "" // Claude Code answers in JSON, which is not a line to show.
+	}
 	if err != nil {
 		detail = "not signed in; run 'diffuse setup'"
 	}
