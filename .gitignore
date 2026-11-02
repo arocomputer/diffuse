@@ -5,3 +5,9 @@
 *.key
 *.test
 .DS_Store
+
+# Agent worktrees: claude -w, and codex/opencode/pi -w
+/.claude/worktrees/
+/.codex/worktrees/
+/.opencode/worktrees/
+/.pi/worktrees/
