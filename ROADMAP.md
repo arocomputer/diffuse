@@ -13,9 +13,9 @@ the real bugs in it.
 - **Review only.** `diffuse` reports findings.
 - **Bring your own reviewer.** Three kinds, one config line:
   - `diffuse`, the built-in reviewer, using a model provider and your key. It has the
-    four review tools over the captured source (`read`, `search`, `report`, `finish`)
-    and no network tool. It will get a sandboxed `bash` tool next (decided; its effect
-    on quality is to be measured).
+    review tools over the captured source (`read`, `search`, `report`, `finish`), plus a
+    sandboxed `bash` where the sandbox works, and no network tool. The effect of `bash`
+    on quality is still to be measured.
   - `claude` and `codex`, Diffuse's own pinned copies of those agents with their own
     sign-in, kept apart from any copy you installed yourself. They keep their native
     tools; only `report` and `finish` are attached to them (decided; to be measured).
@@ -53,7 +53,11 @@ pinned change identity; validated reports with optional severity, summary and a
 per-finding fingerprint; one view of a result rendered three ways (terminal, pull
 request, JSON); the `diffuse` reviewer, a bounded model loop over Chat Completions and
 Anthropic Messages with providers as data, working through the review tools `read`,
-`search`, `report` and `finish` with coverage measured from reads; sandboxed Claude Code
+`search`, `report` and `finish` (and a sandboxed `bash`) with coverage measured from
+reads or declared by `finish`; one set of instructions shared by all three reviewers, the
+diff in the first message, and repository guidance from `.diffuse/review.md` on the base
+revision; an optional `--verify` second pass; no repeats of earlier findings on a pushed
+pull request; an advisory when author and reviewer are the same model family; sandboxed Claude Code
 and Codex on Linux (bubblewrap, on an allowlist of mounts proven by sentinel tests);
 one flat config written by `diffuse setup` with an arrow-key list; `doctor`, `update`,
 `uninstall`, `paths`, completions; local review history; publishing a review and a
@@ -107,20 +111,22 @@ Next: a hidden `diffuse` subcommand that speaks stdio MCP to the agents and atta
 searching; the event stream the session already writes then goes to a file, so a
 timeout keeps what was already reported. Agents are trimmed: our own system prompt,
 unneeded features off, built-in shell off. Measured on Codex, this removes about half
-of its fixed token overhead. The `diffuse` reviewer gets a sandboxed `bash` tool
-(decided; its effect on quality is to be measured).
+of its fixed token overhead. The `diffuse` reviewer already has a sandboxed `bash`
+tool; its effect on quality is to be measured.
 
 *Done when:* all three reviewers report through `report` and `finish`, the agents'
 free-text JSON path is deleted, and coverage in every report is measured, not claimed.
 
-### 5. Review quality — corpus built, comparison not started
+### 5. Review quality — corpus and verify pass built, measurement not started
 
-Built: `./x evals` and a corpus of about 30 labelled cases from real defects, including
-removed-check, trap and clean cases, with a verification experiment.
+Built: `./x evals` and a corpus of 33 labelled cases, including removed-check, trap,
+injection and clean cases; a `--verify` second pass in a fresh context over the reported
+findings (unconfirmed ones stay in the saved review).
 
-Not started: an old-versus-new instruction comparison, three runs each, where a change
-ships only if precision does not drop and recall rises; a fresh-context verify pass per
-finding; and sharding for large pull requests so every file is examined.
+Not started, and needing a provider key: running the corpus against live models; an
+old-versus-new instruction comparison, three runs each, where a change ships only if
+precision does not drop and recall rises; measuring whether the verify pass and `bash`
+help; and sharding for large pull requests so every file is examined.
 
 *Done when:* the shipped instructions beat the previous ones on the corpus.
 
@@ -160,7 +166,6 @@ pushed: the cosign pins and the artifact policy must be agreed first.
 - Organization and user accounts and settings on the hosted App.
 - A zero-workflow mode in which the App starts the review without a workflow file.
 - Sandboxing on macOS and Windows.
-- Repository-level review guidance, read as advice and never as configuration.
 - Diagrams in the pull request summary.
 - Learning from reactions and replies, which needs hosted storage per organization.
 - An MCP server that other tools call to start a review, only if an editor integration
