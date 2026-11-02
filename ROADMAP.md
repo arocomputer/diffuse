@@ -28,8 +28,8 @@ the real bugs in it.
 - **One bound, not a panel of knobs.** A review is limited by `timeout`. Internal budgets
   are generous enough that a thorough investigation never meets them.
 - **A different family reviews when it can.** A change that looks written by one model
-  family is reviewed by another when both are signed in (next). Until then `review`
-  says so.
+  family is reviewed by the other agent when it is signed in; the configured reviewer
+  is the default, not a cage. Otherwise `review` says so.
 - **Review on open by default.** The recommended workflow reviews a pull request when it
   opens or leaves draft; reviewing every push is opt-in. A re-run never repeats a
   finding already on the pull request.
@@ -89,13 +89,11 @@ tool-call and token budgets left the config; `timeout` is the one bound. The
 repository's file is `.diffuse/rules.md` and the shared brief is `brief.md`. The
 recommended workflow reviews on open and on leaving draft.
 
-### 2. A different family reviews — not started
+### 2. A different family reviews — built
 
-`review` already detects the family that wrote a change. When the other family's agent
-is signed in, use it for the review and say so in one line; the configured `kind` is the
-default, not a cage. *Done when:* a Claude-authored change on a machine with both agents
-signed in is reviewed by Codex without a flag, and the saved review says which reviewer
-ran and why.
+`review` detects the family that wrote a change; when the other managed agent is
+installed and signed in it runs the review and the first line says why. The saved
+review's profile names the reviewer that ran.
 
 ### 3. The review tools for the agents — not started
 
