@@ -690,34 +690,10 @@ func TestAlreadyReportedEntriesAreCleanData(t *testing.T) {
 
 // When the reviewed commits say a model of the reviewer's own family wrote them,
 // review says so once on stderr; uncommitted work has no author hint.
-func TestReviewAdvisesWhenAuthorAndReviewerShareAFamily(t *testing.T) {
-	isolatedHome(t)
-	directory := fixture(t)
-	t.Chdir(directory)
-	gitIn(t, directory, "add", "code.go")
-	gitIn(t, directory, "-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "feat: change\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
-	executable := filepath.Join(t.TempDir(), "claude")
-	body := "#!/bin/sh\ntest \"$(cat head/code.go)\" = after && printf '%s' '{\"outcome\":\"completed\",\"reviewed_files\":[\"code.go\"],\"reason\":\"\",\"findings\":[]}'\n"
-	if err := os.WriteFile(executable, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	saveSettings(t, config.Settings{Kind: "claude", Executable: executable, Sandbox: "none"})
-	advisory := "Reviewing with claude\nThis change looks anthropic-authored and is reviewed by claude; a different family often catches more.\n"
-	if code, _, diagnostic := invoke(t, "review", "--base", "HEAD~1"); code != 0 || !strings.Contains(diagnostic, advisory) {
-		t.Fatalf("code %d\n%s", code, diagnostic)
-	}
-	if code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD~1"); code != 0 || strings.Contains(diagnostic, "looks anthropic-authored") {
-		t.Fatalf("working-tree input has no hint: code %d\n%s", code, diagnostic)
-	}
-	saveSettings(t, config.Settings{Kind: "codex", Executable: executable, Sandbox: "none"})
-	if _, _, diagnostic := invoke(t, "review", "--base", "HEAD~1"); strings.Contains(diagnostic, "looks anthropic-authored") {
-		t.Fatalf("another family gets no advisory:\n%s", diagnostic)
-	}
-}
 
 // A change written by the configured reviewer's own family goes to the other managed
-// agent when it is installed and signed in; when it is not, the configured reviewer
-// runs with the advisory.
+// agent when it is installed and signed in, without comment; when it is not, the
+// configured reviewer runs. Working-tree input, having no commits, never switches.
 func TestReviewSwitchesToTheOtherFamilyWhenItIsSignedIn(t *testing.T) {
 	home := isolatedHome(t)
 	directory := fixture(t)
@@ -744,11 +720,14 @@ func TestReviewSwitchesToTheOtherFamilyWhenItIsSignedIn(t *testing.T) {
 	}
 	install("0")
 	code, out, diagnostic := invoke(t, "review", "--base", "HEAD~1", "--format", "json")
-	if code != 1 || !strings.HasPrefix(diagnostic, "Reviewing with claude: this change looks openai-authored") || !strings.Contains(diagnostic, "Verifying the findings") || !strings.Contains(out, `"adapter":"claude-agent-v1"`) {
+	if code != 1 || !strings.HasPrefix(diagnostic, "Reviewing with claude\n") || strings.Contains(diagnostic, "authored") || !strings.Contains(diagnostic, "Verifying the findings") || !strings.Contains(out, `"adapter":"claude-agent-v1"`) {
 		t.Fatalf("code %d\n%s\n%s", code, diagnostic, out)
 	}
+	if _, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD~1"); !strings.HasPrefix(diagnostic, "Reviewing with codex\n") {
+		t.Fatalf("working-tree input never switches:\n%s", diagnostic)
+	}
 	install("1")
-	if _, _, diagnostic := invoke(t, "review", "--base", "HEAD~1"); !strings.Contains(diagnostic, "Reviewing with codex\nThis change looks openai-authored and is reviewed by codex") {
-		t.Fatalf("not signed in must keep the configured reviewer:\n%s", diagnostic)
+	if _, _, diagnostic := invoke(t, "review", "--base", "HEAD~1"); !strings.HasPrefix(diagnostic, "Reviewing with codex\n") || strings.Contains(diagnostic, "authored") {
+		t.Fatalf("not signed in must keep the configured reviewer, quietly:\n%s", diagnostic)
 	}
 }

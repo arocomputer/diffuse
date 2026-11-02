@@ -82,7 +82,7 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   unavailable; the host sentinels need a checkout outside `/tmp`).
 - `cli/review`, `cli/manage`, `cli/complete`, `cli/term`, `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
   `--verify` and `verify = true` with `show --all`, the already-reported list reaching
-  the model under `--publish`, the author advisory,
+  the model under `--publish`, the other family's agent taking a change its author's family would review,
   `--publish` against a fake GitHub, agent reviewers and the `diffuse` reviewer with hosted
   and local providers, the guidance file reaching the model from the base revision,
   `doctor`; the stub model reads through `bash` on a host with a sandbox and through

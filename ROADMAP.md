@@ -29,7 +29,7 @@ the real bugs in it.
   are generous enough that a thorough investigation never meets them.
 - **A different family reviews when it can.** A change that looks written by one model
   family is reviewed by the other agent when it is signed in; the configured reviewer
-  is the default, not a cage. Otherwise `review` says so.
+  is the default, not a cage. The tool decides and does not explain itself.
 - **Review on open by default.** The recommended workflow reviews a pull request when it
   opens or leaves draft; reviewing every push is opt-in. A re-run never repeats a
   finding already on the pull request.
@@ -67,7 +67,8 @@ Anthropic Messages with providers as data, working through the review tools `rea
 reads or declared by `finish`; one brief shared by all three reviewers, the diff in the
 first message, and repository rules from `.diffuse/rules.md` on the base revision; an
 optional `--verify` second pass; no repeats of earlier findings on a pushed pull
-request; an advisory when author and reviewer are the same model family; sandboxed
+request; the other agent reviewing a change written by the configured reviewer's own
+family; sandboxed
 Claude Code and Codex on Linux (bubblewrap, on an allowlist of mounts proven by sentinel
 tests); one flat config written by `diffuse setup` with an arrow-key list; `doctor`,
 `update`, `uninstall`, `paths`, completions; local review history with the reviewer's
@@ -92,8 +93,8 @@ recommended workflow reviews on open and on leaving draft.
 ### 2. A different family reviews — built
 
 `review` detects the family that wrote a change; when the other managed agent is
-installed and signed in it runs the review and the first line says why. The saved
-review's profile names the reviewer that ran.
+installed and signed in it runs the review, without comment. The `Reviewing with` line
+and the saved review's profile name the reviewer that ran.
 
 ### 3. The review tools for the agents — not started
 
