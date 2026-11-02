@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
@@ -124,6 +125,9 @@ func show(args []string, stdout, stderr io.Writer) int {
 	}
 	identity := record.Result.Report.Identity
 	view := reviewView{Scope: fmt.Sprintf("%.8s…%.8s", identity.BaseSHA, identity.HeadSHA), Reviewer: headerReviewer(record.Result.Profile), ID: record.ID, All: *all}
+	if _, err := os.Stat(history.LogPath(record.ID)); err == nil {
+		view.Log = history.LogPath(record.ID)
+	}
 	t := term.New(stdout)
 	if err := renderReview(stdout, t, renderWidth(t.Width()), view, *record.Result); err != nil {
 		return 3

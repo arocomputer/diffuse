@@ -32,11 +32,15 @@ func Spec() share.Spec {
 	}
 }
 
-// arguments runs Codex non-interactively in its own read-only sandbox over
-// workspaceDir; the prompt arrives on stdin and the final message is written to
-// outputFile.
-func arguments(model, workspaceDir, outputFile string) []string {
-	args := []string{"exec", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "--color", "never", "-C", workspaceDir, "-o", outputFile}
+// arguments runs Codex non-interactively over workspaceDir; the prompt arrives on stdin
+// and the final message is written to outputFile. Inside Diffuse's sandbox Codex runs
+// without its own, which cannot start there; otherwise it keeps its read-only one.
+func arguments(model, workspaceDir, outputFile string, confined bool) []string {
+	mode := "read-only"
+	if confined {
+		mode = "danger-full-access"
+	}
+	args := []string{"exec", "--sandbox", mode, "--ephemeral", "--skip-git-repo-check", "--color", "never", "-C", workspaceDir, "-o", outputFile}
 	if model != "" {
 		args = append(args, "-m", model)
 	}

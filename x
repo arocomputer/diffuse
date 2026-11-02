@@ -13,8 +13,7 @@ Usage: ./x <command>
                    module tidiness, vet, and the race-enabled tests
   test [args]      race-enabled tests; args go to `go test` and default to ./...
                    e.g. ./x test ./src/cli/manage -run Setup   or   ./x test -run Setup
-  build            build bin/diffuse
-  smoke            build the binary and exercise it on a disposable repository
+  smoke            build the program and exercise it on a disposable repository
   fmt [--check]    format Go code, or only check it
   lint             format, module tidiness, vet, workflow and shell lint
   docs             Markdown links, the Go version pin and dependency licenses
@@ -57,7 +56,7 @@ case "$command" in
             usage >&2; exit 2
         fi
         ;;
-    check|lint|docs|build|smoke|audit|providers)
+    check|lint|docs|smoke|audit|providers)
         [ "$#" -eq 0 ] || { usage >&2; exit 2; }
         ;;
     *) usage >&2; exit 2 ;;
@@ -88,12 +87,13 @@ case "$command" in
     fmt)
         if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts evals; fi
         ;;
-    build) go build -trimpath -o bin/diffuse ./src/cli ;;
     smoke)
-        go build -trimpath -o bin/diffuse ./src/cli
+        binary=$(mktemp -d "${TMPDIR:-/tmp}/diffuse-smoke-bin.XXXXXX")
+        trap 'rm -rf "$binary"' 0
+        go build -trimpath -o "$binary/diffuse" .
         env -i PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
             GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
-            /bin/sh scripts/smoke/smoke.sh "$PWD/bin/diffuse"
+            /bin/sh scripts/smoke/smoke.sh "$binary/diffuse"
         ;;
     evals) go run ./scripts/evals "$@" ;;
     providers) go run ./scripts/providers ;;

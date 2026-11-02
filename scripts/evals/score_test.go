@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/arocomputer/diffuse/src/engine"
@@ -11,18 +12,23 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-func finding(path string, line int) report.Finding { return report.Finding{Path: path, Line: line} }
+func finding(path string, line int) report.Finding {
+	return report.Finding{Path: path, Line: line, Title: "t"}
+}
+
+// counts is a score's four numbers: findings, matched, unmatched, missed.
+func counts(s Score) [4]int { return [4]int{s.Findings, s.Matched, s.Unmatched, s.Missed} }
 
 func TestMatchPairsEachFindingWithAtMostOneExpectedDefect(t *testing.T) {
 	c := Case{Tolerance: 3, Expected: []Expected{{"a.go", 10}, {"b.go", 5}}}
 	score := Match(c, []report.Finding{finding("a.go", 12), finding("a.go", 11), finding("c.go", 1)})
-	if score != (Score{Findings: 3, Matched: 1, Unmatched: 2, Missed: 1}) {
+	if counts(score) != [4]int{3, 1, 2, 1} || strings.Join(score.Noise, ";") != "a.go:11 t;c.go:1 t" || strings.Join(score.Missing, ";") != "b.go:5" {
 		t.Fatalf("score = %+v", score)
 	}
 	if got := Match(c, []report.Finding{finding("a.go", 14)}); got.Matched != 0 || got.Missed != 2 {
 		t.Fatalf("outside tolerance matched: %+v", got)
 	}
-	if got := Match(Case{}, []report.Finding{finding("a.go", 1)}); got != (Score{Findings: 1, Unmatched: 1}) {
+	if got := Match(Case{}, []report.Finding{finding("a.go", 1)}); counts(got) != [4]int{1, 0, 1, 0} {
 		t.Fatalf("clean case: %+v", got)
 	}
 }

@@ -1,10 +1,7 @@
 // Package latency aggregates request latencies for the service health page.
 package latency
 
-import (
-	"math"
-	"slices"
-)
+import "slices"
 
 // Stats accumulates the request outcomes of one one-minute window; the health page
 // starts a fresh Stats every minute. The zero value is ready to use; it is not safe
@@ -44,13 +41,13 @@ func (s *Stats) ErrorRate() float64 {
 
 // Percentile returns the nearest-rank p-th percentile (p from 0 to 100) of the
 // recorded latencies, or 0 before any request. p outside 0-100 is clamped.
-func (s *Stats) Percentile(p float64) int64 {
+func (s *Stats) Percentile(p int) int64 {
 	if len(s.samples) == 0 {
 		return 0
 	}
+	p = max(0, min(p, 100))
 	sorted := slices.Clone(s.samples)
 	slices.Sort(sorted)
-	rank := int(math.Ceil(p / 100 * float64(len(sorted))))
-	rank = max(1, min(rank, len(sorted)))
+	rank := max(1, (p*len(sorted)+99)/100)
 	return sorted[rank-1]
 }

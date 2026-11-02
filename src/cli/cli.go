@@ -1,14 +1,13 @@
-// Command diffuse reviews code changes with a model or agent you choose. This file is
-// dispatch only: the table of commands, the usage text and the version. Each command
-// lives in its own package (review, manage, complete) and the terminal in term; none
-// of them, and nothing here, captures, judges or publishes a review itself, calls a
-// provider directly, or phones home.
-package main
+// Package cli is the diffuse command: dispatch only, the table of commands, the usage
+// text and the version. Each command lives in its own package (review, manage,
+// complete) and the terminal in term; none of them, and nothing here, captures, judges
+// or publishes a review itself, calls a provider directly, or phones home. main.go at
+// the repository root calls Main, so the installed program is named diffuse.
+package cli
 
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/arocomputer/diffuse/src/cli/complete"
 	"github.com/arocomputer/diffuse/src/cli/manage"
@@ -43,8 +42,8 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"completions": complete.Run,
 }
 
-// run handles the CLI without exiting, so callers can test its status.
-func run(args []string, stdout, stderr io.Writer) int {
+// Main runs the command line without exiting and returns the process status.
+func Main(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -66,9 +65,4 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stderr, "diffuse: unsupported command; use 'diffuse help'")
 	return 2
-}
-
-// main translates the command result into a process exit status.
-func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }

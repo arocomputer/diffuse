@@ -20,8 +20,7 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 | `./x test [args]` | Race-enabled tests; args go to `go test` and default to `./...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` / `./x fmt [--check]` | Formatting, tidy diff, vet, actionlint and shellcheck / rewrite or check formatting |
-| `./x build` | Build `bin/diffuse` |
-| `./x smoke` | Build the binary and test it against a disposable local repository; no model |
+| `./x smoke` | Build the program and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
 | `./x evals [flags] [DIR]` | Score the configured reviewer against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
 | `./x audit` | Workflow and shell lint, advisory and secret scans with tools already on `PATH` |
@@ -29,6 +28,17 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 
 Other extra arguments are rejected. Checks write normal Go caches and build artifacts but
 never rewrite source, and they do not load an operator `.env`.
+
+## Running it
+
+`go run . review --base main` runs the working tree's code; `go install .` puts a
+`diffuse` on `PATH` (in `go env GOBIN`, else `go env GOPATH`/bin). Both use
+`~/.diffuse`: run `setup` there once, and Diffuse's own Claude Code and Codex stay
+signed in across rebuilds. For a second instance that cannot touch your daily one, point
+`DIFFUSE_HOME` at another directory. Every review prints a `log` line with the path of
+the reviewer's own output for the run, kept beside the saved review; `diffuse review
+show ID` prints it again. The first live check of a change is one labelled case against
+the configured reviewer, `./x evals evals/defects/path-traversal`.
 
 ## What the tests prove
 
@@ -64,7 +74,7 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   cancellation, fail-closed cases; bash offered only with a sandbox, and a real
   sandboxed run where the host allows it).
 - `agents/share` (`run`, `login`, `install`): the environment is scrubbed, output is bounded and killed with its process
-  group, and a real bubblewrap run hides sentinels in a fake home PATH directory and
+  group, what the agent printed on stderr is kept as the run's log, and a real bubblewrap run hides sentinels in a fake home PATH directory and
   another host directory outside the allowlist while keeping the change copy read-only,
   and cannot replace its executable through a symlinked agent home or by swapping out
   the launcher symlink in its read-only home.
@@ -81,7 +91,7 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   without severity, clean, failed), and release updates against a loopback fake
   (checksums, atomic replacement, read-only checks, manual fallbacks and rejected HTTP
   redirects).
-- `store/config`, `store/reviews`, `publish/github`: strict parsing, record lifecycle, the summary comment
+- `store/config`, `store/reviews`, `publish/github`: strict parsing, record lifecycle, the log kept beside the record, the summary comment
   created then edited in place (or replaced when it cannot be edited), findings never
   posted twice (only a marker by the publisher's own bot login counts), the bot's own
   findings read back newest first for the next run, stale-head refusal, text

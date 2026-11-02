@@ -29,7 +29,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("evals", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: ./x evals [flags] [DIR]\nDIR holds <case>/case.json, or <group>/<case>/case.json, with repo/ or base/ and head/ (default ./evals).")
+		fmt.Fprintln(stderr, "Usage: ./x evals [flags] [DIR]\nDIR is one case (it holds case.json), or holds <case>/case.json or <group>/<case>/case.json, each with repo/ or base/ and head/ (default ./evals).")
 		flags.PrintDefaults()
 	}
 	repeat := flags.Int("repeat", 1, "attempts per case, to expose run-to-run variance (1-20)")
@@ -137,6 +137,14 @@ func printResults(out io.Writer, runs []Run, s Summary) {
 	fmt.Fprintf(out, "%-24s %-3s %-10s %8s %7s %9s %6s %8s\n", "case", "#", "outcome", "findings", "matched", "unmatched", "missed", "seconds")
 	for _, r := range runs {
 		fmt.Fprintf(out, "%-24.24s %-3d %-10s %8d %7d %9d %6d %8.1f\n", r.Case, r.Attempt, r.Outcome, r.Score.Findings, r.Score.Matched, r.Score.Unmatched, r.Score.Missed, float64(r.ElapsedMillis)/1000)
+	}
+	for _, r := range runs {
+		for _, noise := range r.Score.Noise {
+			fmt.Fprintf(out, "  %s #%d unmatched  %s\n", r.Case, r.Attempt, noise)
+		}
+		for _, missing := range r.Score.Missing {
+			fmt.Fprintf(out, "  %s #%d missed     %s\n", r.Case, r.Attempt, missing)
+		}
 	}
 	rate := func(p *float64) string {
 		if p == nil {

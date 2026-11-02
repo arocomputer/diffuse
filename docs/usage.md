@@ -56,11 +56,9 @@ Alternatively, with the Go version in `go.mod`, after the first release:
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-GOBIN="$HOME/.local/bin" go install github.com/arocomputer/diffuse/src/cli@v0.1.0
-mv "$HOME/.local/bin/cli" "$HOME/.local/bin/diffuse"
+GOBIN="$HOME/.local/bin" go install github.com/arocomputer/diffuse@v0.1.0
 ```
 
-Go names the command after the source directory, `cli`; rename it as above.
 Put `$HOME/.local/bin` on `PATH` for either method. Package-manager support is undecided.
 
 ## update
@@ -279,7 +277,10 @@ atomically). The ID derives from the pinned input, the reviewer and any instruct
 reviewing the same input again overwrites one record; a review always runs. A `running`
 marker is written first, so a killed run later reads as `interrupted`. If history cannot
 be written, the review still runs and says so. Records quote changed source: protect
-`~/.diffuse`. They hold no credentials, transcripts or full source trees.
+`~/.diffuse`. They hold no credentials or full source trees. Beside each record,
+`<id>.log` keeps what the reviewer itself printed while it ran (an agent's own output,
+or the `diffuse` reviewer's tool calls, the last 64 KiB), so an odd or failed review
+can be read back; `review` and `review show` print its path on a `log` line.
 
 `diffuse review show [ID]` reopens one with the same output as `review`, the base and
 head commits standing in for the range: with no ID, the newest for `HEAD`; a unique

@@ -11,11 +11,11 @@ it exactly. No account and no telemetry, and the CLI works without any Diffuse s
 ## Quick start
 
 ```sh
-./x build                              # Go 1.27.3 and Git; builds bin/diffuse
+go install .                           # Go 1.27.3 and Git; puts diffuse in go env GOBIN
 
-./bin/diffuse setup                    # pick diffuse (your provider key), Claude Code or Codex
-./bin/diffuse review --dry-run         # see exactly what would be sent, and to whom
-./bin/diffuse review                   # review your committed branch work
+diffuse setup                          # pick diffuse (your provider key), Claude Code or Codex
+diffuse review --dry-run               # see exactly what would be sent, and to whom
+diffuse review                         # review your committed branch work
 ```
 
 `review --working` reviews uncommitted changes instead. Every review is saved under
@@ -34,7 +34,7 @@ your provider's key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) first.
 ## Install after the first release (proposed)
 
 **Nothing has been released. These commands become available only after the first
-release is published.** Today, build from source with `./x build` as above.
+release is published.** Today, install from a checkout with `go install .` as above.
 
 For an archive, choose a published `v0.MINOR.PATCH` and `linux` or `darwin`, with
 `amd64` or `arm64`. This example assumes a future `v0.1.0` on Linux amd64:
@@ -58,12 +58,10 @@ With the Go version in `go.mod`, the proposed alternative is:
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-GOBIN="$HOME/.local/bin" go install github.com/arocomputer/diffuse/src/cli@v0.1.0
-mv "$HOME/.local/bin/cli" "$HOME/.local/bin/diffuse"
+GOBIN="$HOME/.local/bin" go install github.com/arocomputer/diffuse@v0.1.0
 ```
 
-Both methods need `$HOME/.local/bin` on `PATH`. Go names the command `cli` because
-that is the source directory; rename it as shown. Go installs and package-manager
+Both methods need `$HOME/.local/bin` on `PATH`. Go installs and package-manager
 installs use manual updates; a writable archive installation can update itself.
 
 ## What it guarantees

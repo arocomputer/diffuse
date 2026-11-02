@@ -106,6 +106,9 @@ func TestChatToolLoopReadsReportsAndFinishesWithMeasuredCoverage(t *testing.T) {
 	if result.Stats.Requests != 3 || result.Stats.ToolCalls != 5 || result.Stats.PromptTokens != 30 || !result.Stats.UsageKnown || result.Stats.ReportedModel != "reported-model" {
 		t.Fatalf("stats = %+v", result.Stats)
 	}
+	if !strings.Contains(result.Log, `"type":"read"`) || !strings.Contains(result.Log, `"type":"finish"`) {
+		t.Fatalf("log = %q", result.Log)
+	}
 	first := transport.bodies[0]
 	if first.Model != "chosen-model" || first.Store || first.MaxCompletionTokens != 4096 || !strings.HasPrefix(first.Messages[0].Content, "You review a set of changes") || !strings.HasSuffix(first.Messages[0].Content, environment) {
 		t.Fatalf("first request = %+v", first)

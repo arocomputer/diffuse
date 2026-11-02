@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -25,7 +25,7 @@ func isolatedHome(t *testing.T) {
 func invoke(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var out, diagnostic bytes.Buffer
-	code := run(args, &out, &diagnostic)
+	code := Main(args, &out, &diagnostic)
 	return code, out.String(), diagnostic.String()
 }
 

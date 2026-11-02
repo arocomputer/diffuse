@@ -16,7 +16,8 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 - [ROADMAP.md](ROADMAP.md): what is built, what is next and the decisions already made.
 - [src/README.md](src/README.md): where everything lives and what may import what.
 
-Keep application code under `src/`; CLI code belongs in `src/cli/`. Keep the report
+Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
+`main.go` only calls it (so `go install` names the program `diffuse`). Keep the report
 contract in `engine/report` independent of I/O and provider types. Capture/Git/filesystem
 work belongs in `engine/capture`. Introduce packages and interfaces for concrete
 responsibilities, not speculative frameworks.
@@ -57,8 +58,7 @@ for the current capture/race tests. `./x help` lists commands.
 
 ```sh
 ./x check           # docs/pins, formatting, module consistency, vet, race tests
-./x build           # bin/diffuse
-./x smoke           # built CLI against disposable local Git input
+./x smoke           # the built program against disposable local Git input
 ./x docs            # local Markdown file links and toolchain pin consistency
 ./x audit           # installed audit tools; advisory lookup uses the network
 ```

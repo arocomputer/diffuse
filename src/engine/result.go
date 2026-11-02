@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"bytes"
+
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
@@ -35,8 +37,10 @@ type Stats struct {
 }
 
 // Result always carries honest terminal status, including invalid-output failures.
-// Raw transcripts/provider errors are deliberately not retained or returned.
-// Concluded says the reviewer reached an accepted finish: the diffuse reviewer's
+// Log is what the reviewer did, for the person who ran it: an agent's command line and
+// what it printed, or the diffuse reviewer's tool events. It is kept as a plain file
+// beside the saved review, never in the record or the JSON output, and never leaves
+// the machine. Concluded says the reviewer reached an accepted finish: the diffuse reviewer's
 // finish tool was accepted and not withdrawn, or an agent's final report was decoded.
 // A report without it is what the run had when it stopped (a provider error, a budget,
 // a cancellation) and says nothing about what it did not report, so the verification
@@ -46,6 +50,36 @@ type Result struct {
 	Profile   Profile       `json:"profile"`
 	Stats     Stats         `json:"stats"`
 	Concluded bool          `json:"concluded"`
+	Log       string        `json:"-"`
+}
+
+// MaxLog bounds a Log: a Tail keeps about the last MaxLog bytes written to it.
+const MaxLog = 64 << 10
+
+// Tail is a writer that keeps only the end of what it receives, so a chatty reviewer
+// cannot grow memory and the end of a run, where the error is, survives.
+type Tail struct{ buffer []byte }
+
+func (t *Tail) Write(p []byte) (int, error) {
+	t.buffer = append(t.buffer, p...)
+	if len(t.buffer) > 2*MaxLog {
+		t.buffer = append([]byte(nil), t.buffer[len(t.buffer)-MaxLog:]...)
+	}
+	return len(p), nil
+}
+
+// String returns the retained text; when the start was dropped, it begins at the next
+// line with an ellipsis line before it.
+func (t *Tail) String() string {
+	b := t.buffer
+	if len(b) <= MaxLog {
+		return string(b)
+	}
+	b = b[len(b)-MaxLog:]
+	if i := bytes.IndexByte(b, '\n'); i >= 0 {
+		b = b[i+1:]
+	}
+	return "…\n" + string(b)
 }
 
 // AddStats sums two executions' work counters, for a review plus its verification.

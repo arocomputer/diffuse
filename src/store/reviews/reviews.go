@@ -1,7 +1,8 @@
 // Package reviews keeps local review history as one JSON file per review under
 // ~/.diffuse/reviews/<repository>/, newest 50 per repository. A record holds the
-// validated result and the run state, never provider credentials, transcripts or full
-// source trees. Records quote changed source and are confidential.
+// validated result and the run state, never provider credentials or full source trees;
+// what the reviewer itself printed while it ran is kept beside it as <id>.log.
+// Records quote changed source and are confidential.
 package reviews
 
 import (
@@ -102,6 +103,9 @@ func Open(root string) (*Store, error) {
 
 func (s *Store) path(id string) string { return filepath.Join(s.dir, id+".json") }
 
+// LogPath is where the reviewer's own output for a review is kept, beside its record.
+func (s *Store) LogPath(id string) string { return filepath.Join(s.dir, id+".log") }
+
 func (s *Store) write(r Record) error {
 	data, err := json.Marshal(r)
 	if err != nil {
@@ -116,10 +120,12 @@ func (s *Store) Begin(id, headSHA string, now time.Time) error {
 	if !idPattern.MatchString(id) {
 		return fmt.Errorf("invalid review ID")
 	}
+	os.Remove(s.LogPath(id))
 	return s.write(Record{ID: id, State: Running, PID: os.Getpid(), HeadSHA: headSHA, CreatedAt: now, UpdatedAt: now})
 }
 
-// Finish stores the terminal result of a review begun in this process.
+// Finish stores the terminal result of a review begun in this process, and its Log
+// as the review's log file.
 func (s *Store) Finish(id string, result engine.ReviewResult, now time.Time) error {
 	record, err := s.read(id)
 	if err != nil {
@@ -128,6 +134,11 @@ func (s *Store) Finish(id string, result engine.ReviewResult, now time.Time) err
 	record.State, record.PID, record.UpdatedAt, record.Result = State(result.Report.Outcome), 0, now, &result
 	if err := s.write(record); err != nil {
 		return err
+	}
+	if result.Log != "" {
+		if err := home.WriteFile(s.LogPath(id), []byte(result.Log)); err != nil {
+			return err
+		}
 	}
 	s.trim()
 	return nil
@@ -249,6 +260,7 @@ func (s *Store) trim() {
 	for _, record := range all[retain:] {
 		if record.Effective() != Running {
 			os.Remove(s.path(record.ID))
+			os.Remove(s.LogPath(record.ID))
 		}
 	}
 }

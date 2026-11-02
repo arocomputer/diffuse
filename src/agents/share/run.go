@@ -72,7 +72,9 @@ type Spec struct {
 	// Arguments is the argv after the executable for one review of the read-only copy
 	// in workspaceDir; the prompt is always stdin. OutputFile reports that the final
 	// message is read from outputFile, which Arguments named, instead of stdout.
-	Arguments  func(model, workspaceDir, outputFile string) []string
+	// confined reports that Diffuse's own sandbox surrounds the agent, so an agent
+	// that starts a sandbox of its own (which cannot nest inside ours) may skip it.
+	Arguments  func(model, workspaceDir, outputFile string, confined bool) []string
 	OutputFile bool
 	// Login and Status are the agent's own sign-in command and sign-in check.
 	Login, Status []string
@@ -189,7 +191,7 @@ func NewRunner(config Config) (*Runner, error) {
 		Prompt  string
 		Argv    []string
 		Sandbox string
-	}{c.profile, Prompt, config.Spec.Arguments(config.Model, "WORKSPACE", "OUTPUT"), c.sandbox})
+	}{c.profile, Prompt, config.Spec.Arguments(config.Model, "WORKSPACE", "OUTPUT", c.sandbox == "bwrap"), c.sandbox})
 	sum := sha256.Sum256(data)
 	c.profile.Digest = hex.EncodeToString(sum[:])
 	return c, nil
@@ -282,7 +284,7 @@ func (c *Runner) Run(parent context.Context, request report.Request, source *cap
 	outputFile := filepath.Join(outDir, "last-message.txt")
 	ctx, cancel := context.WithTimeout(parent, c.config.Timeout)
 	defer cancel()
-	argv := append([]string{c.exe}, c.config.Spec.Arguments(c.config.Model, workspaceDir, outputFile)...)
+	argv := append([]string{c.exe}, c.config.Spec.Arguments(c.config.Model, workspaceDir, outputFile, c.sandbox == "bwrap")...)
 	if c.sandbox == "bwrap" {
 		argv = append(c.sandboxed(workspaceDir, outDir, tempDir), argv...)
 	}
@@ -292,11 +294,17 @@ func (c *Runner) Run(parent context.Context, request report.Request, source *cap
 	cmd.Stdin = strings.NewReader(Prompt)
 	stdout := &boundedBuffer{remaining: maxOutputBytes}
 	cmd.Stdout = stdout
-	cmd.Stderr = io.Discard
+	stderr := &engine.Tail{}
+	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
 	err = cmd.Run()
+	exit := "0"
+	if err != nil {
+		exit = err.Error()
+	}
+	result.Log = fmt.Sprintf("$ %s\n%s\nexit: %s\n", strings.Join(argv, " "), stderr, exit)
 	if parent.Err() != nil {
 		return finish(report.Cancelled, "Review cancelled", nil, nil)
 	}
@@ -317,6 +325,7 @@ func (c *Runner) Run(parent context.Context, request report.Request, source *cap
 	}
 	rep, err := parse(text)
 	if err != nil {
+		result.Log += "\nfinal message:\n" + string(text[:min(len(text), engine.MaxLog)]) + "\n"
 		return finish(report.Failed, "The agent did not return a valid report", nil, nil)
 	}
 	result.Concluded = true
