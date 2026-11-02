@@ -9,7 +9,7 @@ says so and asks you to run `diffuse setup`.
 
 Files in a reviewed repository never configure execution, and known agent-configuration
 paths are withheld from the model. The one repository file Diffuse reads on purpose,
-`.diffuse/review.md`, is guidance for the reviewer, taken from the base revision
+`.diffuse/rules.md`, is guidance for the reviewer, taken from the base revision
 ([usage](usage.md#repository-guidance)); it cannot change how a review runs. The one
 per-run switch is `review --verify`, which turns the [verification
 pass](usage.md#verification-pass) on for that run; everything else is reproducible from
@@ -58,8 +58,7 @@ kind = "diffuse"
 provider = "openrouter"               # an id from the table above, or "custom"
 model = "anthropic/claude-sonnet-5.5" # optional when the provider has a default model
 api_key_env = "OPENROUTER_API_KEY"    # optional; the variable's name, never the key
-timeout = "5m"                        # optional budgets, see below
-max_requests = 12
+timeout = "5m"                        # optional, see below
 verify = true                         # optional: re-check every review's findings with a second pass
 ```
 
@@ -120,10 +119,7 @@ been made to any of them.
 
 | Key | Default | Allowed |
 | --- | --- | --- |
-| `timeout` | `5m` (agents `10m`) | `1s`–`1h`, whole seconds |
-| `max_requests` | `12` | `1`–`64` |
-| `max_tool_calls` | `64` | `1`–`512` |
-| `max_completion_tokens` | `4096` | `1`–`16384`, per request |
+| `timeout` | `5m` (agents `10m`) | `1s`–`1h`, whole seconds; the one bound on a review. The `diffuse` reviewer also stops at 48 model requests or 256 tool calls, which a thorough investigation does not reach |
 | `verify` | `false` | `true` runs the [verification pass](usage.md#verification-pass) on every review, about one more run each; any reviewer |
 
 ## Environment and secrets

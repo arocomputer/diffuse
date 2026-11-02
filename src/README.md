@@ -29,9 +29,9 @@ One line per folder: its files, then what the package is for.
 src/
   engine/                review.go prepare.go verify.go result.go view.go: the workflow and what renderers read (Prepare, Review, Verify, Investigator, Profile, Stats, Result, ReviewResult, Verification, View)
     report/              report.go validate.go: the report contract (Request, ChangeIdentity, Finding, Severity, Fingerprint, Outcome, Report, Validate); no I/O, imports nothing
-    capture/             capture.go git.go diff.go source.go disclosure.go load.go author.go: Git capture with the diff per file and the base revision's .diffuse/review.md, the frozen Source, the withheld-file policy, change.json, the author hint (Author)
+    capture/             capture.go git.go diff.go source.go disclosure.go load.go author.go: Git capture with the diff per file and the base revision's .diffuse/rules.md, the frozen Source, the withheld-file policy, change.json, the author hint (Author)
   agents/                select.go: the configured reviewer as a running Investigator (Open) and the managed agents by kind; the only package that knows all three reviewers
-    share/               install.go run.go login.go instructions.go instructions.md verify.md: what the agents have in common: pinned download/verify/install, the sandboxed child-process Runner for a Spec, sign-in and doctor probes, the one brief with its two endings, the verification brief (Verify)
+    share/               install.go run.go login.go instructions.go brief.md verify.md: what the agents have in common: pinned download/verify/install, the sandboxed child-process Runner for a Spec, sign-in and doctor probes, the one brief with its two endings, the verification brief (Verify)
       sandbox/           sandbox.go: the bubblewrap sandbox: the arguments confining an agent (Agent), the Shell behind the bash tool, and the probe that proves it starts (NewShell)
       tools/             tools.go events.go json.go: the review tools (Session: read, search, report, finish, or bash in place of read and search), their event stream, strict JSON decoding
     claude/              claude.go: Claude Code's Spec: pin, flags, state dir, output, sign-in
@@ -109,7 +109,7 @@ kind.
 | bump Claude Code or Codex | `agents/claude/claude.go` or `agents/codex/codex.go`: version, URLs and every SHA-256 together |
 | change a flag an agent runs with | `arguments` in `agents/claude/claude.go` or `agents/codex/codex.go`; the sandbox rules, for agents and for the `bash` tool, are in `agents/share/sandbox/sandbox.go` |
 | change an agent's sign-in or doctor checks | `agents/share/login.go` (the probes), the `Login` and `Status` commands in its spec |
-| change what the reviewer is told | `agents/share/instructions.md` (the judgment, all reviewers), `agents/share/tools/tools.go` (the tool contract, bash included), `agents/share/instructions.go` (the two endings: tools, or the agents' JSON object), `agents/diffuse/brief.go` (the first message), `agents/share/verify.md` (the verification pass), `cli/review/review.go` (`alreadyReported`, the `already_reported` data `--publish` adds to the request) |
+| change what the reviewer is told | `agents/share/brief.md` (the judgment, all reviewers), `agents/share/tools/tools.go` (the tool contract, bash included), `agents/share/instructions.go` (the two endings: tools, or the agents' JSON object), `agents/diffuse/brief.go` (the first message), `agents/share/verify.md` (the verification pass), `cli/review/review.go` (`alreadyReported`, the `already_reported` data `--publish` adds to the request) |
 | change how findings are verified | `engine/verify.go` (the second pass, matching by candidate number at the same path and line, what counts as inconclusive: only a `Concluded` result decides) |
 | change what is withheld from a reviewer | `engine/capture/disclosure.go` |
 | change what counts as a valid finding | `engine/report/validate.go` (and `report_test.go`) |

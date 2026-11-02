@@ -39,7 +39,7 @@ type Request struct {
 	// Instructions is operator guidance for this run (--instructions). Unlike
 	// repository content it is trusted, but it cannot change disclosure or output rules.
 	Instructions string `json:"instructions,omitempty"`
-	// Guidance is the repository's own review guidance, .diffuse/review.md as committed
+	// Guidance is the repository's own review guidance, .diffuse/rules.md as committed
 	// in the base revision. It is trusted like Instructions and follows them, and like
 	// them it cannot change disclosure, output rules or the exclusions.
 	Guidance string `json:"guidance,omitempty"`

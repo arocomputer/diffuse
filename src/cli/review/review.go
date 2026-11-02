@@ -62,8 +62,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("review", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	base := flags.String("base", "", "compare against this revision (default: the repository's default branch)")
-	working := flags.Bool("working", false, "review uncommitted changes instead of committed branch work")
-	untracked := flags.Bool("include-untracked", false, "with --working, include untracked files")
+	working := flags.Bool("working", false, "review uncommitted changes, new files included, instead of committed branch work")
 	instructions := flags.String("instructions", "", "extra guidance for this run, such as a focus area (at most 4000 bytes)")
 	format := flags.String("format", "text", "output format: text or json")
 	post := flags.Bool("publish", false, "post the review to the GitHub pull request this CI job runs for (see docs/github.md)")
@@ -78,7 +77,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || (*format != "text" && *format != "json") || (*untracked && !*working) || len(*instructions) > engine.MaxInstructions || (*dryRun && *post) {
+	if flags.NArg() != 0 || (*format != "text" && *format != "json") || len(*instructions) > engine.MaxInstructions || (*dryRun && *post) {
 		fmt.Fprintln(stderr, "diffuse review: invalid arguments; use 'diffuse review --help'")
 		return 2
 	}
@@ -124,7 +123,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	}
 	// Bound capture separately; the reviewer's own timeout bounds model investigation.
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	prepared, err := engine.Prepare(captureCtx, ".", engine.Preparation{Capture: capture.Options{Base: *base, Committed: !*working, IncludeUntracked: *untracked}, Disclosure: capture.Policy{Allow: allow, Deny: deny}, Instructions: *instructions, Reported: reported})
+	prepared, err := engine.Prepare(captureCtx, ".", engine.Preparation{Capture: capture.Options{Base: *base, Committed: !*working, IncludeUntracked: *working}, Disclosure: capture.Policy{Allow: allow, Deny: deny}, Instructions: *instructions, Reported: reported})
 	cancel()
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review: preparation failed:", err)

@@ -121,8 +121,7 @@ directory. It never touches an agent you installed yourself, and it cannot remov
 ```sh
 diffuse review                       # committed work on this branch since the merge-base
 diffuse review --base origin/main    # against a specific revision
-diffuse review --working             # uncommitted changes against HEAD
-diffuse review --working --include-untracked
+diffuse review --working             # uncommitted changes against HEAD, new files included
 diffuse review --instructions "focus on error handling"
 diffuse review --verify              # re-check the findings with a second pass
 diffuse review --dry-run             # show what would be sent, call nothing
@@ -131,8 +130,7 @@ diffuse review --dry-run             # show what would be sent, call nothing
 | Flag | Meaning |
 | --- | --- |
 | `--base REV` | Compare against this revision. Default: the repository's default branch, found from local Git metadata (a single remote HEAD); if that is ambiguous you must pass one. Nothing is fetched. |
-| `--working` | Review uncommitted work against an exact base (default `HEAD`) instead of committed branch work. |
-| `--include-untracked` | With `--working`, include non-ignored untracked files. |
+| `--working` | Review uncommitted work, staged, unstaged and new non-ignored files, against an exact base (default `HEAD`) instead of committed branch work. |
 | `--instructions TEXT` | Extra guidance for this run, at most 4000 bytes. Trusted (it is yours, not the repository's), echoed on stderr, and it cannot override the output format or the withheld files. |
 | `--format text\|json` | Output format. JSON includes the validated report, reviewer digest, statistics, changed files and exclusions, plus `review_id` when the result was saved to history. |
 | `--publish` | Post the result to the GitHub pull request this CI job runs for ([github](github.md)). |
@@ -142,7 +140,7 @@ diffuse review --dry-run             # show what would be sent, call nothing
 
 A review sends admitted source to the endpoint or agent you set up. Withheld files
 (see [how it works](how-it-works.md#what-is-withheld)) are shown on stderr before the
-request, as is `Guidance: .diffuse/review.md` when the repository has one.
+request, as is `Guidance: .diffuse/rules.md` when the repository has one.
 
 When the reviewed commits say a model wrote them and your reviewer is of the same
 family, `review` prints one more line on stderr after `Reviewing with ...`:
@@ -192,7 +190,7 @@ a published run posts only its cancelled check. Verification is off by default.
 
 ### Repository guidance
 
-A repository can brief its reviewers by committing `.diffuse/review.md`: what the code
+A repository can brief its reviewers by committing `.diffuse/rules.md`: what the code
 is for, the conventions a reviewer should know, what matters most and what to leave
 alone. It is advice to the reviewer, never configuration: it cannot change which files
 are withheld, how a report is validated or what the exclusions are, and it does not

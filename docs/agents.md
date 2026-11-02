@@ -79,7 +79,7 @@ diff, and `change.json` with the changed files, the commentable added lines, the
 exclusions, the operator's instructions, the repository guidance and, when publishing,
 the findings already on the pull request (`already_reported`, data to avoid repeats).
 The prompt is the
-shared brief (`src/agents/share/instructions.md`) with where things are and the JSON
+shared brief (`src/agents/share/brief.md`) with where things are and the JSON
 object to answer with; the `diffuse` reviewer gets the same brief ending in its
 tools. The agent runs there with a
 scrubbed environment: a fixed `PATH`, forwarded proxy/certificate and locale variables,

@@ -105,10 +105,10 @@ func New(config Config) (*Client, error) {
 		return nil, fmt.Errorf("invalid API credential")
 	}
 	if config.MaxRequests == 0 {
-		config.MaxRequests = 12
+		config.MaxRequests = 48
 	}
 	if config.MaxToolCalls == 0 {
-		config.MaxToolCalls = 64
+		config.MaxToolCalls = 256
 	}
 	if config.MaxCompletionTokens == 0 {
 		config.MaxCompletionTokens = 4096
