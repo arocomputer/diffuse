@@ -85,12 +85,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      POSTGRES_PASSWORD: 0123456789abcdef0123456789abcdef
       DIFFUSE_PUBLIC_URL: http://localhost:8000
       DIFFUSE_REVIEW_AGENT_DISPATCH_PUBLIC_KEY: Yfs8wlT_0BUOdJOjbOpcJ2khTWvDZi4y-K8XZOVxeFE
-      DIFFUSE_REVIEW_AGENT_TRANSPORT_SECRET: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       REVIEW_AGENT: codex
     steps:
+      - name: Generate test credentials
+        run: |
+          postgres_password="$(openssl rand -hex 32)"
+          transport_secret="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
+          echo "::add-mask::$postgres_password"
+          echo "::add-mask::$transport_secret"
+          printf 'POSTGRES_PASSWORD=%s\n' "$postgres_password" >> "$GITHUB_ENV"
+          printf 'DIFFUSE_REVIEW_AGENT_TRANSPORT_SECRET=%s\n' "$transport_secret" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
