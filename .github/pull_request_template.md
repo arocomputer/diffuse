@@ -5,7 +5,7 @@ What changes, and why?
 ## Validation
 
 - [ ] `./x check`
-- [ ] `./x build` for application/build changes
+- [ ] `go build .` for application/build changes
 - [ ] `./x smoke` for CLI/capture changes
 - [ ] `./x audit` (or explain unavailable tools/network)
 - [ ] Relevant docs updated; unimplemented behavior is not described as shipped

@@ -22,7 +22,7 @@ git clone --branch main https://github.com/arocomputer/diffuse.git
 cd diffuse
 git switch -c feat/short-description
 ./x check
-./x build
+go build .
 ```
 
 Private repository access is required while the repository is private. Install
@@ -57,7 +57,7 @@ See [development](docs/development.md) for commands and audit-tool setup.
 
 ```sh
 ./x check
-./x build
+go build .
 ./x smoke       # built CLI, disposable local Git input; no model
 ./x audit       # additional installed tools; uses advisory network access
 ```

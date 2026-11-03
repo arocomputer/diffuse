@@ -30,7 +30,7 @@ for one run.
 ## Install after the first release (proposed)
 
 **Nothing has been released. These install methods are available only after the first
-release is published.** For now, use `./x build` in a source checkout.
+release is published.** For now, use `go build .` in a source checkout.
 
 Download a published `v0.MINOR.PATCH` archive for `linux` or `darwin`, on `amd64` or
 `arm64`. For example, after a future `v0.1.0` release on macOS arm64:
