@@ -128,8 +128,8 @@ kind.
   package by responsibility, not by size.
 - Identifiers do not repeat their package: `diffuse.Client`, `claude.Spec`,
   `report.Report`, `capture.Source`, `sandbox.Shell`, `tools.Session`.
-- Comment each package, type and function with its purpose and contract. Update the
-  comment and the docs with the code.
+- Document public contracts and non-obvious constraints or reasons. Omit comments
+  that restate clear code. Update affected comments and docs with the code.
 - Tests use no network, provider account or model call. Capture tests build their own
   disposable local Git repositories.
 - Add a package only for a concrete responsibility, never for a framework you might want.

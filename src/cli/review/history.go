@@ -53,7 +53,6 @@ func (h *history) finish(id string, result engine.ReviewResult) {
 	}
 }
 
-// recording reports whether this run's result is being saved.
 func (h *history) recording() bool { return h.active }
 
 // logPath is where the run's reviewer output was saved, or "" when nothing was.
