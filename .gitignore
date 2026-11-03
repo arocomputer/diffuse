@@ -1,14 +1,15 @@
 /coverage.out
 .env
 .env.*
+!.env.example
+!.env.*.example
 *.pem
 *.key
 *.test
 .DS_Store
 
-# Agent worktrees: claude -w, codex/opencode/pi -w, and ask --worktree
-/.claude/worktrees/
-/.codex/worktrees/
-/.opencode/worktrees/
-/.pi/worktrees/
-/.ask/worktrees/
+.claude/
+.codex/
+.opencode/
+.pi/
+.ask/

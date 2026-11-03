@@ -39,7 +39,8 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
   `./x check` enforces the allowed set. Sign off commits (`git commit -s`).
 - Keep solutions small. Do not add dependencies, services, configuration layers,
   an SDK, or public extension contracts without a concrete need.
-- Comment APIs and non-obvious contracts concisely. Update docs alongside code;
+- Document public contracts and non-obvious constraints or reasons. Omit comments
+  that restate clear code. Update affected comments and docs alongside code;
   label proposed commands and unfinished controls explicitly.
 - Write roadmaps in Diffuse's own terms, without competitor comparisons or
   promotional links. Preserve required attribution and license notices.

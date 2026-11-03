@@ -58,7 +58,6 @@ func NewView(result ReviewResult) View {
 	return view
 }
 
-// count is "1 finding", "2 findings".
 func count(n int, noun string) string {
 	if n == 1 {
 		return "1 " + noun
