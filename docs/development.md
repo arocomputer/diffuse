@@ -134,7 +134,7 @@ fails if a module that provides a built package is not under MIT, BSD, ISC or Ap
 Use the standard module workflow, review `go.sum` changes and run `go mod tidy`. For a Go
 update change `go.mod` and `.go-version` together; `./x check` verifies they agree.
 
-Dependabot groups dependency and GitHub Actions updates into one weekly pull request. Review changes and required checks before merging.
+Dependabot opens one weekly pull request for dependency and GitHub Actions updates. Review changes and required checks before merging.
 
 CI installs pinned `govulncheck`, `actionlint` and Gitleaks; `./x audit` uses what is on
 your `PATH` and installs nothing. Advisory scanning needs network access; secret scanning
