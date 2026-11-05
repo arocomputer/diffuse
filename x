@@ -10,9 +10,11 @@ usage() {
 Usage: ./x <command>
 
   check            everything CI runs on each platform: format, docs and licenses,
-                   module tidiness, vet, and the race-enabled tests
-  test [args]      race-enabled tests; args go to `go test` and default to ./...
+                   module tidiness, vet, race-enabled tests and native archive verification
+  test [args]      race-enabled tests; args go to `go test` and default to all packages,
+                   including release tools
                    e.g. ./x test ./src/cli/manage -run Setup   or   ./x test -run Setup
+  package-check    verify release archives and test the SBOM generator (offline)
   smoke            build the program and exercise it on a disposable repository
   fmt [--check]    format Go code, or only check it
   lint             format, module tidiness, vet, workflow and shell lint
@@ -39,7 +41,7 @@ need_go() {
 }
 
 check_format() {
-    files=$(gofmt -l src scripts evals)
+    files=$(gofmt -l src scripts evals .github/release)
     if [ -n "$files" ]; then
         printf 'Run ./x fmt to format:\n%s\n' "$files" >&2
         return 1
@@ -56,7 +58,7 @@ case "$command" in
             usage >&2; exit 2
         fi
         ;;
-    check|lint|docs|smoke|audit|providers)
+    check|lint|docs|smoke|audit|providers|package-check)
         [ "$#" -eq 0 ] || { usage >&2; exit 2; }
         ;;
     *) usage >&2; exit 2 ;;
@@ -69,23 +71,26 @@ case "$command" in
         go run ./scripts/check
         go mod tidy -diff
         go mod verify
-        go vet ./...
-        go test -race -count=1 ./...
+        go vet ./... ./.github/release/...
+        go test -race -count=1 ./... ./.github/release/...
         ;;
     lint)
         check_format
         go mod tidy -diff
-        go vet ./...
+        go vet ./... ./.github/release/...
         actionlint -shellcheck=shellcheck
-        shellcheck x scripts/smoke/smoke.sh
+        shellcheck x scripts/smoke/smoke.sh .github/release/*.sh
         ;;
     docs) go run ./scripts/check ;;
     test)
-        case "${1:-}" in "" | -*) set -- ./... "$@" ;; esac
+        case "${1:-}" in "" | -*) set -- ./... ./.github/release/... "$@" ;; esac
         go test -race -count=1 "$@"
         ;;
     fmt)
-        if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts evals; fi
+        if [ "$#" -eq 1 ]; then check_format; else gofmt -w src scripts evals .github/release; fi
+        ;;
+    package-check)
+        go test -count=1 ./.github/release/...
         ;;
     smoke)
         binary=$(mktemp -d "${TMPDIR:-/tmp}/diffuse-smoke-bin.XXXXXX")
@@ -104,9 +109,9 @@ case "$command" in
                 exit 1
             }
         done
-        govulncheck ./...
+        govulncheck ./... ./.github/release/sbom
         actionlint -shellcheck=shellcheck
-        shellcheck x scripts/smoke/smoke.sh
+        shellcheck x scripts/smoke/smoke.sh .github/release/*.sh
         gitleaks dir . --config .gitleaks.toml --redact --no-banner
         gitleaks git . --log-opts=HEAD --config .gitleaks.toml --redact --no-banner
         ;;

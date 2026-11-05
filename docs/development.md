@@ -16,10 +16,11 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 
 | Command | Behavior |
 | --- | --- |
-| `./x` / `./x check` | Formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests |
-| `./x test [args]` | Race-enabled tests; args go to `go test` and default to `./...` (`./x test ./src/cli/manage -run Setup`) |
+| `./x` / `./x check` | Formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) |
+| `./x test [args]` | Race-enabled tests; args go to `go test` and default to all packages, including `.github/release/...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` / `./x fmt [--check]` | Formatting, tidy diff, vet, actionlint and shellcheck / rewrite or check formatting |
+| `./x package-check` | Build and verify a native release archive and test the SBOM generator offline |
 | `./x smoke` | Build the program and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
 | `./x evals [flags] [DIR]` | Score the configured reviewer against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
@@ -159,6 +160,18 @@ agent's flags.
 `main`. The module path has no `/v2` suffix, so a `v2.x.y` tag would break
 `go install …@VERSION`. A move to v1 requires a separate policy and workflow change.
 
+Release-only tooling lives under `.github/release/`; general developer checks stay
+under `scripts/` and are exposed by `./x`. Go's `./...` skips hidden directories,
+so `./x check`, `./x test` and `./x lint` explicitly include the release packages.
+From the root, `VERSION=v0.1.0 GOOS=linux GOARCH=amd64
+.github/release/package.sh [DIR]` builds one archive in `DIR` (default `dist`)
+without publishing. `./x package-check` builds in a temporary directory by default.
+To verify an existing archive, set `VERSION`, `DIFFUSE_PACKAGE_DIR` and
+`DIFFUSE_PACKAGE_PLATFORM` (for example `linux_amd64`) when running that check.
+The release workflow verifies the exact archive before uploading it; local checks
+also execute the packaged native binary to verify its version. Cross-platform
+archives get content and mode checks, without execution.
+
 Release assets are:
 
 - `diffuse_<version>_<os>_<arch>.tar.gz` for `linux/amd64`, `linux/arm64`,
@@ -167,7 +180,7 @@ Release assets are:
   `CGO_ENABLED=0`: the Linux binaries are static and the macOS binaries link only the
   system libraries. They are built with `-trimpath` and stamped using
   `-ldflags "-s -w -X github.com/arocomputer/diffuse/src/cli/manage.version=${VERSION}"`.
-- `diffuse.cdx.json`, the existing CycloneDX SBOM from `go run ./scripts/sbom VERSION`.
+- `diffuse.cdx.json`, the existing CycloneDX SBOM from `go run ./.github/release/sbom VERSION`.
 - `SHA256SUMS`, covering all four archives **and the SBOM**.
 - `SHA256SUMS.bundle.json`, a cosign keyless signature bundle for `SHA256SUMS`,
   using the release workflow's GitHub OIDC identity and transparency log.
@@ -194,7 +207,8 @@ Once those pins and the artifact identity/policy are agreed, the proposed releas
    first release: `git tag -s v0.1.0`, then `git push origin v0.1.0`. These are maintainer
    release operations, not part of local validation.
 3. The workflow checks tag ancestry and format, runs `./x check`, builds all four
-   archives, generates the SBOM and explicit checksum manifest, runs
+   archives, verifies their layout and notices, generates the SBOM and explicit checksum
+   manifest, runs
    `cosign sign-blob --yes --bundle dist/SHA256SUMS.bundle.json dist/SHA256SUMS`,
    attests the archives and stages the draft release.
 4. Download all draft assets into an empty directory with
