@@ -59,6 +59,7 @@ for the current capture/race tests. `./x help` lists commands.
 
 ```sh
 ./x check           # docs/pins, formatting, module consistency, vet, race tests
+./x package-check   # native release archive and SBOM tests, without publishing
 ./x smoke           # the built program against disposable local Git input
 ./x docs            # local Markdown file links and toolchain pin consistency
 ./x audit           # installed audit tools; advisory lookup uses the network

@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestDependenciesListThirdPartyModulesOnly(t *testing.T) {
-	components, err := dependencies("../..")
+	components, err := dependencies("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
