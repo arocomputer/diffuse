@@ -9,8 +9,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// replayResponses injects fetch into the embedded program. The real Bun process gets
-// a synthetic credential and can only receive the scripted events in this test.
 func replayResponses(t *testing.T, end string) report.Report {
 	t.Helper()
 	t.Setenv("GITHUB_TOKEN", "must-stay-in-parent")
@@ -63,7 +61,6 @@ func TestResponsesWorkerRejectsTruncatedFinish(t *testing.T) {
 	}
 }
 
-// Even a valid finish after a large event falls outside the single-turn budget.
 func TestResponsesWorkerBoundsStream(t *testing.T) {
 	if r := replayResponses(t, `":" + "x".repeat(1 << 20) + "\n\n" + done`); r.Outcome != report.Partial {
 		t.Fatalf("unexpected report: %+v", r)

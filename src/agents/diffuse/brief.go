@@ -7,16 +7,9 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// The first message: everything the model is told about the change before it picks up
-// a tool. The diff comes first so the removed code is in view, bounded by maxDiffBytes;
-// the commentable lines are given as ranges per path, since the diff holds their text,
-// and the session still validates every report against the full request.Lines.
-
-// maxDiffBytes bounds the diff in the first message; the diffs that do not fit, whole
-// files in path order, are named in diff_truncated instead.
+// Omitted diffs are listed by path in diff_truncated.
 const maxDiffBytes = 256 << 10
 
-// brief is the first message's JSON.
 type brief struct {
 	Request       briefRequest        `json:"request"`
 	Commentable   []commentable       `json:"commentable"`
@@ -26,9 +19,6 @@ type brief struct {
 	Exclusions    []capture.Exclusion `json:"exclusions"`
 }
 
-// briefRequest is the request without its lines: the changed and withheld files, then
-// the operator's instructions, the repository's guidance and the findings already
-// reported on the pull request, in that order.
 type briefRequest struct {
 	ChangedFiles  []string `json:"changed_files"`
 	ExcludedFiles []string `json:"excluded_files,omitempty"`
@@ -38,14 +28,11 @@ type briefRequest struct {
 	Candidates    []string `json:"candidates,omitempty"`
 }
 
-// commentable names the added lines of one path a report may anchor on, as ranges
-// ("10-14") and single lines ("30").
 type commentable struct {
 	Path  string   `json:"path"`
 	Added []string `json:"added"`
 }
 
-// newBrief assembles the first message from the admitted change.
 func newBrief(request report.Request, source *capture.Source, exclusions []capture.Exclusion) brief {
 	diff, truncated := source.Diff(maxDiffBytes)
 	return brief{
@@ -58,8 +45,7 @@ func newBrief(request report.Request, source *capture.Source, exclusions []captu
 	}
 }
 
-// ranges compresses the commentable lines into runs per path, in the order given:
-// consecutive line numbers of one path become "first-last", a lone one its number.
+// ranges groups adjacent added lines for the prompt. Report validation uses the original lines.
 func ranges(lines []report.ChangedLine) []commentable {
 	out := []commentable{}
 	first, last := 0, 0

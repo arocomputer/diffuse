@@ -43,7 +43,7 @@ These observations describe the original clients in Diffuse at `1970c079424a` an
   names Ask, credentials use its home directory, and the provider catalog chooses
   its tool namespace. Diffuse would need its own registration, storage and namespace.
   Leave Ask's agent loop, built-in tools, workers and session management out.
-- **The useful boundary in Diffuse is one review.** The [loop](../src/agents/diffuse/chat.go)
+- **The useful boundary in Diffuse is one review.** The [loop](../src/agents/diffuse/review.go)
   handles batches, budgets and incomplete runs. The [tool session](../src/agents/share/tools/tools.go)
   tracks evidence and refusals. In particular, a rejected finding can invalidate a
   finish in the same batch. A provider client should never decide that a PR is clean.

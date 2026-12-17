@@ -19,7 +19,6 @@ import (
 //go:embed worker.js
 var workerSource string
 
-// worker exchanges one bounded JSON line per turn with an isolated Bun process.
 type worker struct {
 	cmd    *exec.Cmd
 	input  io.WriteCloser
@@ -85,7 +84,6 @@ func (c *Client) startWorker(ctx context.Context, system, user string, definitio
 	return w, nil
 }
 
-// close terminates the worker even if it is waiting on a remote stream.
 func (w *worker) close() {
 	w.input.Close()
 	w.cmd.Process.Kill()
@@ -124,7 +122,6 @@ func (w *worker) next(ctx context.Context, stats *engine.Stats) (turn, error) {
 	}
 	t := turn{usage: &usage{reply.Usage.Input, reply.Usage.Output}}
 	for _, c := range reply.Calls {
-		t.kind = turnTools
 		t.calls = append(t.calls, call{c.ID, c.Name, c.Arguments})
 	}
 	return t, nil

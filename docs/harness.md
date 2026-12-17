@@ -58,7 +58,7 @@ before taking on a persistent index. If capture itself fails, address that separ
 
 ## Stack
 
-Keep the [review loop](../src/agents/diffuse/chat.go), [tool session](../src/agents/share/tools/tools.go),
+Keep the [review loop](../src/agents/diffuse/review.go), [tool session](../src/agents/share/tools/tools.go),
 [capture](../src/engine/capture/source.go), [validation](../src/engine/report/validate.go)
 and [publishing](github.md) in Go. Let GitHub Actions schedule the first reviews.
 

@@ -16,6 +16,17 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 - [ROADMAP.md](ROADMAP.md): what is built, what is next and the decisions already made.
 - [src/README.md](src/README.md): where everything lives and what may import what.
 
+## Where things live
+
+| Task | Start here |
+| --- | --- |
+| Configure a provider | `src/store/config/` and `src/agents/diffuse/client.go` |
+| Change the first model message | `src/agents/diffuse/brief.go` |
+| Change the review loop | `src/agents/diffuse/review.go` |
+| Change the Responses worker | `src/agents/diffuse/worker.ts` and `worker.go` |
+| Change review tools | `src/agents/share/tools/` |
+| Publish findings on a PR | `src/publish/github/` |
+
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
 `main.go` only calls it (so `go install` names the program `diffuse`). Keep the report
 contract in `engine/report` independent of I/O and provider types. Capture/Git/filesystem
@@ -103,3 +114,10 @@ checks pending, or a merge queue without `merge_group` support.
 Do not
 publish a release until artifact identity and the policy in
 [releasing](docs/development.md#releasing) are agreed.
+
+## Skills
+
+Run [decomment](.agents/skills/decomment/SKILL.md) explicitly before review to
+trim the diff's comments and check the code behind them. Use `/decomment` in
+Claude Code or `$decomment` in Codex. Edit skills in `.agents/skills/`.
+`.claude/skills` links there and `CLAUDE.md` links to this file.

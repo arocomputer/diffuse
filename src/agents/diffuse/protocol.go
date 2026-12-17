@@ -11,40 +11,24 @@ import (
 	"github.com/arocomputer/diffuse/src/engine"
 )
 
-// Protocol names. Each selects one provider wire format for the same bounded loop.
 const (
-	// Chat is the OpenAI-style Chat Completions protocol, also spoken by most local servers.
-	Chat = "chat"
-	// Messages is the Anthropic Messages API.
-	Messages = "messages"
-	// Responses uses the bundled TypeScript client on Bun.
+	Chat      = "chat"
+	Messages  = "messages"
 	Responses = "responses"
 )
 
-// turn is one assistant reply in a protocol-neutral shape.
 type turn struct {
-	kind  turnKind
-	text  string
 	calls []call
 	model string
 	usage *usage // nil when the provider omitted token counts
 }
 
-type turnKind int
-
-const (
-	turnFinal turnKind = iota // the model stopped with text and no calls
-	turnTools                 // the model wants calls executed
-)
-
 type call struct {
 	id, name, arguments string
 }
 
-// usage holds provider-reported token counts; either pointer may be nil if absent.
 type usage struct{ prompt, completion *int64 }
 
-// toolResult answers one call of the last turn; isError marks a refusal.
 type toolResult struct {
 	id, output string
 	isError    bool
@@ -73,7 +57,6 @@ type direct struct {
 	client *Client
 }
 
-// start binds one provider to the prepared instructions and tool list.
 func (c *Client) start(ctx context.Context, system, user string, definitions []tools.Definition) (conversation, error) {
 	if c.config.Protocol == Responses {
 		return c.startWorker(ctx, system, user, definitions)
@@ -88,7 +71,6 @@ func (c *Client) start(ctx context.Context, system, user string, definitions []t
 
 func (d *direct) close() {}
 
-// next sends a bounded JSON request over the client shared by reviews.
 func (d *direct) next(ctx context.Context, stats *engine.Stats) (turn, error) {
 	req, err := d.build(ctx, d.client.config)
 	if err != nil {
