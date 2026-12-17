@@ -31,12 +31,12 @@ type entry struct {
 // tier and not the most expensive.
 var curated = []entry{
 	{ID: "anthropic", Protocol: "messages", Endpoint: "https://api.anthropic.com/v1/messages", Model: "claude-sonnet-5-5"},
-	{ID: "openai", Protocol: "chat", Endpoint: "https://api.openai.com/v1/chat/completions", Model: "gpt-6.1-sol"},
+	{ID: "openai", Protocol: "responses", Endpoint: "https://api.openai.com/v1/responses", Model: "gpt-6.1-sol"},
 	{ID: "openrouter", Protocol: "chat", Model: "anthropic/claude-sonnet-5.5"},
 	{ID: "opencode", Protocol: "chat", Model: "claude-sonnet-5-5"},
 	{ID: "opencode-go", Protocol: "chat", Model: "kimi-k3.1-pro"},
 	{ID: "google", Protocol: "chat", Endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", Model: "gemini-4-argon"},
-	{ID: "xai", Protocol: "chat", Endpoint: "https://api.x.ai/v1/chat/completions", Model: "grok-4.7"},
+	{ID: "xai", Name: "xAI", Protocol: "chat", Endpoint: "https://api.x.ai/v1/chat/completions", Model: "grok-4.7"},
 	{ID: "deepseek", Protocol: "chat", Endpoint: "https://api.deepseek.com/chat/completions", Model: "deepseek-v4-pro"},
 	{ID: "mistral", Protocol: "chat", Endpoint: "https://api.mistral.ai/v1/chat/completions", Model: "mistral-large-4"},
 	{ID: "ollama", Protocol: "chat", Endpoint: "http://127.0.0.1:11434/v1/chat/completions", Name: "Ollama", Local: true},

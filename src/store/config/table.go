@@ -3,11 +3,11 @@
 package config
 
 // Snapshot is the date the table was generated.
-const Snapshot = "2026-11-01"
+const Snapshot = "2026-12-17"
 
 var all = []Provider{
 	{ID: "anthropic", Name: "Anthropic", Protocol: "messages", Endpoint: "https://api.anthropic.com/v1/messages", KeyEnv: "ANTHROPIC_API_KEY", Model: "claude-sonnet-5-5", Local: false},
-	{ID: "openai", Name: "OpenAI", Protocol: "chat", Endpoint: "https://api.openai.com/v1/chat/completions", KeyEnv: "OPENAI_API_KEY", Model: "gpt-6.1-sol", Local: false},
+	{ID: "openai", Name: "OpenAI", Protocol: "responses", Endpoint: "https://api.openai.com/v1/responses", KeyEnv: "OPENAI_API_KEY", Model: "gpt-6.1-sol", Local: false},
 	{ID: "openrouter", Name: "OpenRouter", Protocol: "chat", Endpoint: "https://openrouter.ai/api/v1/chat/completions", KeyEnv: "OPENROUTER_API_KEY", Model: "anthropic/claude-sonnet-5.5", Local: false},
 	{ID: "opencode", Name: "OpenCode", Protocol: "chat", Endpoint: "https://opencode.ai/inference/openai/v1/chat/completions", KeyEnv: "OPENCODE_API_KEY", Model: "claude-sonnet-5-5", Local: false},
 	{ID: "opencode-go", Name: "OpenCode Go", Protocol: "chat", Endpoint: "https://opencode.ai/inference/go/openai/v1/chat/completions", KeyEnv: "OPENCODE_API_KEY", Model: "kimi-k3.1-pro", Local: false},

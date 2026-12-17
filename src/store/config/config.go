@@ -35,7 +35,7 @@ type Settings struct {
 	Sandbox    string   `toml:"sandbox,omitempty"`
 	Timeout    string   `toml:"timeout,omitempty"`
 	Verify     bool     `toml:"verify,omitempty"`
-	// Protocol is the provider's wire format ("chat" or "messages"), filled by Resolve
+	// Protocol is the provider's wire format ("chat", "responses" or "messages"), filled by Resolve
 	// from the provider table; it is never a file key.
 	Protocol string `toml:"-"`
 }

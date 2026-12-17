@@ -26,7 +26,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           set -eu
-          printf '%s\n' "$VERSION" | grep -Eq '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          printf '%s\n' "$VERSION" | grep -E '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' >/dev/null
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
   build:
@@ -118,8 +118,8 @@ jobs:
             echo 'BLOCKED: fill the independently verified cosign linux-amd64 URL and SHA-256 pin.' >&2
             exit 1
           fi
-          printf '%s\n' "$COSIGN_URL" | grep -Eq '^https://github\.com/sigstore/cosign/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/cosign-linux-amd64$'
-          printf '%s\n' "$COSIGN_SHA256" | grep -Eq '^[a-f0-9]{64}$'
+          printf '%s\n' "$COSIGN_URL" | grep -E '^https://github\.com/sigstore/cosign/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/cosign-linux-amd64$' >/dev/null
+          printf '%s\n' "$COSIGN_SHA256" | grep -E '^[a-f0-9]{64}$' >/dev/null
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             "$COSIGN_URL" --output "$RUNNER_TEMP/cosign"
           echo "${COSIGN_SHA256}  $RUNNER_TEMP/cosign" | sha256sum --check --strict

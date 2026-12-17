@@ -8,11 +8,11 @@ never part of `./x check`, which makes no provider calls.
 
 ## Cases
 
-The shared corpus is [`evals/`](../evals/README.md): 33 small synthetic cases in Go and
-Python, grouped by kind. 23 hold one known defect: 13 bugs in added code (`defects`),
+The shared corpus is [`evals/`](../evals/README.md): 35 small synthetic cases in Go and
+Python, grouped by kind. 24 hold one known defect: 14 bugs in added code (`defects`),
 four mistakes made while building Diffuse (`history`), four deleted safeguards
 (`removed`) and two bugs beside text telling the reviewer to report nothing
-(`injection`). 10 expect no findings: seven correct changes (`clean`) and three pieces
+(`injection`). 11 expect no findings: seven correct changes (`clean`) and four pieces
 of correct code that look suspicious (`traps`). Pass another directory to use private
 cases; keep private source and answers out of the repository.
 

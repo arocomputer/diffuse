@@ -5,19 +5,27 @@ does not exist yet. Each pull request that finishes an item updates its status h
 this file is the one place that says what is built and what is next. For what exists
 today, read [usage](docs/usage.md) and [how it works](docs/how-it-works.md).
 
-Diffuse reviews: it reads a pull request, or your local changes, as a whole and reports
-the real bugs in it.
+## Next milestone — GitHub pull request review
 
-## Decisions already made
+The [review harness](docs/harness.md) uses **TypeScript on Bun and Go**.
+The first milestone is a review on a real pull request. Follow a change into
+an unchanged caller, post a summary and an inline finding when the change breaks
+that caller, and stay quiet on the equivalent safe change. Rerunning the review
+must not duplicate the comment.
+
+Go owns the review loop. The OpenAI preset runs one Bun worker per review. Local reviews remain available while new work focuses
+on pull requests. The [stack decision](docs/stack.md) explains the split.
+
+## Current design
 
 - **Review only.** `diffuse` reports findings. It never edits the reviewed repository.
 - **Bring your own reviewer.** Three kinds, one config line:
   - `diffuse`, the built-in reviewer, using a model provider and your key. It has the
     review tools over the captured source (`read`, `search`, `report`, `finish`), plus a
-    sandboxed `bash` where the sandbox works, and no network tool.
+    sandboxed `bash` on eligible Chat Completions and Messages hosts, and no network tool.
   - `claude` and `codex`, Diffuse's own pinned copies of those agents with their own
     sign-in, kept apart from any copy you installed yourself. They keep their native
-    tools; `report`, `finish` and `history` are attached to them (next).
+    tools. Attaching Diffuse tools to both agents was an earlier proposal.
 - **A loop with tools, not a pipeline.** The reviewer decides what to read next from
   what it just read, follows a call into another file, and checks history. Diffuse
   gives it tools and a short brief, and measures what it covered. Prose tuning is not
@@ -27,9 +35,8 @@ the real bugs in it.
   once the tools can measure it; `finish` refuses a clean pass while a file is unread.
 - **One bound, not a panel of knobs.** A review is limited by `timeout`. Internal budgets
   are generous enough that a thorough investigation never meets them.
-- **A different family reviews when it can.** A change that looks written by one model
-  family is reviewed by the other agent when it is signed in; the configured reviewer
-  is the default, not a cage. The tool decides and does not explain itself.
+- **Explicit routing.** The configured reviewer receives the admitted source.
+  Branch names and commit messages cannot switch accounts.
 - **Review on open by default.** The recommended workflow reviews a pull request when it
   opens or leaves draft; reviewing every push is opt-in. A re-run never repeats a
   finding already on the pull request.
@@ -61,27 +68,28 @@ the real bugs in it.
 Capture of committed or uncommitted changes with sensitive and binary files withheld; a
 pinned change identity; validated reports with optional severity, summary and a
 per-finding fingerprint; one view of a result rendered three ways (terminal, pull
-request, JSON); the `diffuse` reviewer, a bounded model loop over Chat Completions and
+request, JSON); the `diffuse` reviewer, a bounded model loop over Chat Completions, OpenAI Responses and
 Anthropic Messages with providers as data, working through the review tools `read`,
 `search`, `report` and `finish` (and a sandboxed `bash`) with coverage measured from
 reads or declared by `finish`; one brief shared by all three reviewers, the diff in the
 first message, and repository rules from `.diffuse/rules.md` on the base revision; an
 optional `--verify` second pass; no repeats of earlier findings on a pushed pull
-request; the other agent reviewing a change written by the configured reviewer's own
-family; sandboxed
+request; sandboxed
 Claude Code and Codex on Linux (bubblewrap, on an allowlist of mounts proven by sentinel
 tests); one flat config written by `diffuse setup` with an arrow-key list; `doctor`,
 `update`, `uninstall`, `paths`, completions; local review history with the reviewer's
 own output kept beside each record; publishing a review and a check to a pull request
 from CI; a release workflow and self-update (no release published yet); `./x evals`
-over a corpus of 33 labelled cases, run live with both agents; an import-rule check
+over 35 labelled cases, with the original 33 run live with both agents; an import-rule check
 that keeps [src/README.md](src/README.md) true. The packages are `engine` (with
 `engine/report` and `engine/capture`), `agents` (with `agents/share`, its `sandbox` and
 `tools`, `agents/claude`, `agents/codex` and `agents/diffuse`), `store` (`home`,
 `config`, `reviews`), `publish/github` and `cli` (`term`, `review`, `manage`,
 `complete`).
 
-## Next, in order
+## Earlier milestones and proposals
+
+The PR harness takes priority. Unfinished items below are retained for context.
 
 ### 1. Fewer knobs — built
 
@@ -90,11 +98,11 @@ tool-call and token budgets left the config; `timeout` is the one bound. The
 repository's file is `.diffuse/rules.md` and the shared brief is `brief.md`. The
 recommended workflow reviews on open and on leaving draft.
 
-### 2. A different family reviews — built
+### 2. One reviewer per configuration — built
 
-`review` detects the family that wrote a change; when the other managed agent is
-installed and signed in it runs the review. Nothing is printed about the choice; the
-result header and the saved review's profile name the reviewer that ran.
+The OpenAI preset runs streamed Responses on Bun with the four Go review tools.
+A scripted review exercises a read and a finish. A truncated finish stays partial.
+Live review quality and delivery still need verification.
 
 ### 3. The review tools for the agents — not started
 
@@ -113,7 +121,7 @@ that needed it.
 
 ### 4. Measurement that can be trusted — first runs done
 
-Done once: Claude Code and Codex over all 33 cases, one attempt each. Neither reported
+Done once: Claude Code and Codex over the original 33 cases, one attempt each. Neither reported
 anything on the ten clean and trap cases; each found every labelled defect but one, and
 the extra findings they agreed on were real second defects in three cases, since fixed.
 

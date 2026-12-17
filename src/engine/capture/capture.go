@@ -41,15 +41,13 @@ type File struct {
 // the original working directory cannot change these values. Nothing is uploaded.
 // Diffs holds the unified diff of each changed text file by path, with three lines of
 // context; mode-only and binary changes have none. GuidanceIgnored says why the base
-// revision's GuidancePath was present but not used, or is empty. Author is the family
-// hint (author.go) read from the reviewed commits; Unknown for working-tree input.
+// revision's GuidancePath was present but not used, or is empty.
 type Snapshot struct {
 	Request         report.Request    `json:"request"`
 	Files           map[string]File   `json:"-"`
 	BaseFiles       map[string]File   `json:"-"`
 	Diffs           map[string]string `json:"-"`
 	GuidanceIgnored string            `json:"-"`
-	Author          string            `json:"-"`
 }
 
 // GuidancePath is the optional file a repository commits to brief its reviewers:
@@ -134,10 +132,7 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		return Snapshot{}, err
 	}
 	request := report.Request{ChangedFiles: []string{}, Lines: []report.ChangedLine{}}
-	snapshot := Snapshot{Files: files, BaseFiles: before, Diffs: map[string]string{}, Author: Unknown}
-	if options.Committed {
-		snapshot.Author = g.author(base, head)
-	}
+	snapshot := Snapshot{Files: files, BaseFiles: before, Diffs: map[string]string{}}
 	if file, ok := before[GuidancePath]; ok {
 		if snapshot.GuidanceIgnored = guidanceProblem(file.Content); snapshot.GuidanceIgnored == "" {
 			request.Guidance = string(file.Content)

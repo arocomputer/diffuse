@@ -10,12 +10,9 @@ import (
 	"github.com/arocomputer/diffuse/src/agents/share/tools"
 )
 
-// anthropicVersion is the stable Messages API version header value.
 const anthropicVersion = "2023-06-01"
 
-// messagesProtocol is the Anthropic Messages API with client-side tools. The
-// assistant's content blocks are replayed exactly as received, so any extended
-// thinking blocks stay intact between tool turns.
+// Replay full assistant blocks so signed thinking survives the next turn.
 type messagesProtocol struct {
 	system   string
 	tools    []map[string]any
@@ -75,7 +72,6 @@ func (p *messagesProtocol) parse(data []byte) (turn, error) {
 		prompt := *u.InputTokens + u.CacheCreationTokens + u.CacheReadTokens
 		t.usage = &usage{&prompt, u.OutputTokens}
 	}
-	var text bytes.Buffer
 	for _, raw := range reply.Content {
 		var block struct {
 			Type  string          `json:"type"`
@@ -87,10 +83,7 @@ func (p *messagesProtocol) parse(data []byte) (turn, error) {
 		if json.Unmarshal(raw, &block) != nil {
 			return turn{}, errors.New("Provider returned an invalid completion")
 		}
-		switch block.Type {
-		case "text":
-			text.WriteString(block.Text)
-		case "tool_use":
+		if block.Type == "tool_use" {
 			if len(block.Input) == 0 {
 				block.Input = json.RawMessage("{}")
 			}
@@ -104,12 +97,10 @@ func (p *messagesProtocol) parse(data []byte) (turn, error) {
 		if len(t.calls) != 0 {
 			return turn{}, errors.New("Agent exceeded tool call budget or returned invalid tool state")
 		}
-		t.kind, t.text = turnFinal, text.String()
 	case "tool_use":
 		if len(t.calls) == 0 {
 			return turn{}, errors.New("Agent exceeded tool call budget or returned invalid tool state")
 		}
-		t.kind = turnTools
 	case "refusal":
 		return turn{}, errors.New("Provider refused or returned an invalid assistant message")
 	default: // max_tokens, pause_turn, stop_sequence and anything new

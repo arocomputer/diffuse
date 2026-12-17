@@ -142,22 +142,9 @@ A review sends admitted source to the endpoint or agent you set up. Withheld fil
 (see [how it works](how-it-works.md#what-is-withheld)) are shown on stderr before the
 request, as is `Guidance: .diffuse/rules.md` when the repository has one.
 
-`review` picks the reviewer. The configured one is the default; when the reviewed
-commits say a model of the same family wrote them and the other managed agent is
-installed and signed in (`diffuse setup` once for each), that agent reviews instead,
-since a different family tends to catch what its own misses. Nothing is announced; the
-result's header and the saved review's profile name the one that ran.
-
-The hint is plain text matching over the commit messages of the reviewed range and the
-branch name (`GITHUB_HEAD_REF` when `HEAD` is detached, as in CI): a
-`Co-Authored-By: Claude` trailer, "Generated with Claude Code" or a `claude/` branch
-read as anthropic; `codex`, `chatgpt` or a `codex/` branch as openai; `gemini` as
-google; `copilot`, `cursor` or `devin` as another family. When nothing or more than one
-family matches there is no hint, and `--working` input, having no commits, never has
-one. The reviewer's family is `claude` for anthropic, `codex` for openai, and for the
-`diffuse` reviewer its provider (`anthropic`, `openai` or `google`; a router or custom
-endpoint counts as unknown). The `diffuse` reviewer is never chosen as the other family;
-it needs a provider and a key.
+`review` always uses the configured reviewer. Branch names, commit messages
+and other installed sign-ins cannot redirect a review. The OpenAI preset uses
+the [Responses worker](configuration.md#provider-protocols) and requires Bun.
 
 ### Verification pass
 

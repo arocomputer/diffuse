@@ -1,8 +1,8 @@
 // Package agents turns the reviewer configured in ~/.diffuse/config.toml into a running
 // engine.Investigator, so the command line and the evaluation tooling mean the same
 // thing by the same settings. It is the only code that knows all three reviewers: the
-// diffuse reviewer (package diffuse, with the sandboxed shell where the host provides
-// one) and the Claude Code and Codex agents (claude.Spec and codex.Spec, run by package
+// diffuse reviewer (package diffuse, with an optional sandboxed shell for
+// Chat and Messages) and the Claude Code and Codex agents (claude.Spec and codex.Spec, run by package
 // share), whose managed copies under ~/.diffuse/agents it names and installs by kind.
 // It must not decide what is true (report.Validate does) or touch Git or the
 // operator's repository.
@@ -24,7 +24,6 @@ import (
 	"github.com/arocomputer/diffuse/src/agents/share"
 	"github.com/arocomputer/diffuse/src/agents/share/sandbox"
 	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/store/config"
 	"github.com/arocomputer/diffuse/src/store/home"
 )
@@ -65,7 +64,9 @@ func Open() (engine.Investigator, config.Settings, error) {
 		config := diffuse.Config{Protocol: settings.Protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key, Timeout: timeout}
 		// The sandboxed shell is offered only where it is proven to work; elsewhere the
 		// reviewer keeps read and search over the frozen source.
-		config.Shell, _ = Shell()
+		if settings.Protocol != diffuse.Responses {
+			config.Shell, _ = Shell()
+		}
 		client, err := diffuse.New(config)
 		if err != nil {
 			return nil, settings, err
@@ -89,52 +90,6 @@ func Open() (engine.Investigator, config.Settings, error) {
 		return nil, settings, err
 	}
 	return client, settings, nil
-}
-
-// Family is the model family behind the configured reviewer, in capture.Author's terms:
-// claude is capture.Anthropic, codex capture.OpenAI, and the diffuse reviewer goes by
-// its provider (anthropic, openai or google; any other, a router or a custom endpoint
-// included, is capture.Unknown). `review` compares it with the change's author hint.
-func Family(settings config.Settings) string {
-	switch settings.Kind {
-	case "claude":
-		return capture.Anthropic
-	case "codex":
-		return capture.OpenAI
-	}
-	switch settings.Provider {
-	case capture.Anthropic, capture.OpenAI, capture.Google:
-		return settings.Provider
-	}
-	return capture.Unknown
-}
-
-// Other returns a reviewer from a different family than the change's author when the
-// configured one shares it: the other managed agent, installed and signed in, run with
-// the configured sandbox, pass_env, timeout and verify, or ok false when there is none. The diffuse
-// reviewer is never chosen this way, since it needs a provider and a key nobody set.
-func Other(ctx context.Context, settings config.Settings, family string) (engine.Investigator, config.Settings, bool) {
-	kind := map[string]string{capture.Anthropic: "codex", capture.OpenAI: "claude"}[family]
-	if kind == "" || kind == settings.Kind || Installed(kind) == "" || !Complete(kind) {
-		return nil, settings, false
-	}
-	other := config.Settings{Kind: kind, Sandbox: settings.Sandbox, PassEnv: settings.PassEnv, Timeout: settings.Timeout, Verify: settings.Verify}
-	timeout, err := Timeout(other)
-	if err != nil {
-		return nil, settings, false
-	}
-	agentConfig, err := ConfigFor(other, timeout)
-	if err != nil {
-		return nil, settings, false
-	}
-	if ok, err := share.SignedIn(ctx, agentConfig); err != nil || !ok {
-		return nil, settings, false
-	}
-	client, err := share.NewRunner(agentConfig)
-	if err != nil {
-		return nil, settings, false
-	}
-	return client, other, true
 }
 
 // Shell probes the sandbox the diffuse reviewer's bash tool runs in (bubblewrap on

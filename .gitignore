@@ -8,8 +8,11 @@
 *.test
 .DS_Store
 
-.claude/
+.claude/*
+!.claude/skills
 .codex/
 .opencode/
 .pi/
 .ask/
+
+/node_modules/

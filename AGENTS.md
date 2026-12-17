@@ -1,7 +1,7 @@
 # Working on Diffuse v2
 
-Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
-Implemented: capture and disclosure filtering, two model-API protocols, sandboxed
+Diffuse v2 uses Go and TypeScript on Bun for a self-hosted, operator-controlled reviewer.
+Implemented: capture and disclosure filtering, three model-API protocols, sandboxed
 agent adapters (Claude Code, Codex), report validation, a one-reviewer config,
 local review history and CI publishing. Review quality is measured with `./x evals`
 against a labelled corpus; there is no server, UI or MCP yet.
@@ -15,6 +15,17 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 - [docs/development.md](docs/development.md): commands, tests, CI, releasing.
 - [ROADMAP.md](ROADMAP.md): what is built, what is next and the decisions already made.
 - [src/README.md](src/README.md): where everything lives and what may import what.
+
+## Where things live
+
+| Task | Start here |
+| --- | --- |
+| Configure a provider | `src/store/config/` and `src/agents/diffuse/client.go` |
+| Change the first model message | `src/agents/diffuse/brief.go` |
+| Change the review loop | `src/agents/diffuse/review.go` |
+| Change the Responses worker | `src/agents/diffuse/worker.ts` and `worker.go` |
+| Change review tools | `src/agents/share/tools/` |
+| Publish findings on a PR | `src/publish/github/` |
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
 `main.go` only calls it (so `go install` names the program `diffuse`). Keep the report
@@ -55,7 +66,10 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 
 `go.mod` is authoritative and `.go-version` must match it (there is no container
 image). Git, a C compiler, and Linux/POSIX filesystem support are required
-for the current capture/race tests. `./x help` lists commands.
+for the current capture/race tests. Install the Bun version in `.bun-version` and run
+`bun install --frozen-lockfile --ignore-scripts` before checking. Edit
+`src/agents/diffuse/worker.ts` and regenerate its embedded JS with `./x worker`.
+`./x help` lists commands.
 
 ```sh
 ./x check           # docs/pins, formatting, module consistency, vet, race tests
@@ -100,3 +114,10 @@ checks pending, or a merge queue without `merge_group` support.
 Do not
 publish a release until artifact identity and the policy in
 [releasing](docs/development.md#releasing) are agreed.
+
+## Skills
+
+Run [decomment](.agents/skills/decomment/SKILL.md) explicitly before review to
+trim the diff's comments and check the code behind them. Use `/decomment` in
+Claude Code or `$decomment` in Codex. Edit skills in `.agents/skills/`.
+`.claude/skills` links there and `CLAUDE.md` links to this file.

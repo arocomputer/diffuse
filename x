@@ -9,6 +9,7 @@ usage() {
     cat <<'USAGE'
 Usage: ./x <command>
 
+  worker           rebuild the embedded OpenAI Responses worker with Bun
   check            everything CI runs on each platform: format, docs and licenses,
                    module tidiness, vet, race-enabled tests and native archive verification
   test [args]      race-enabled tests; args go to `go test` and default to all packages,
@@ -58,7 +59,7 @@ case "$command" in
             usage >&2; exit 2
         fi
         ;;
-    check|lint|docs|smoke|audit|providers|package-check)
+    check|lint|docs|smoke|audit|providers|worker|package-check)
         [ "$#" -eq 0 ] || { usage >&2; exit 2; }
         ;;
     *) usage >&2; exit 2 ;;
@@ -66,8 +67,25 @@ esac
 [ "$command" = audit ] || need_go
 
 case "$command" in
+    worker) bun build src/agents/diffuse/worker.ts --target=bun --outfile src/agents/diffuse/worker.js ;;
     check)
         check_format
+        if [ "$(bun --version)" != "$(cat .bun-version)" ]; then
+            echo "Install Bun $(cat .bun-version) to verify the embedded worker" >&2
+            exit 1
+        fi
+        ./node_modules/.bin/tsc
+        bun -e '
+          const pkg = await Bun.file("node_modules/@arocomputer/ai/package.json").json()
+          if (pkg.license !== "Apache-2.0" || pkg.version !== "0.1.0" || Object.keys(pkg.dependencies ?? {}).length)
+            throw Error("Review AI dependencies, NOTICE and the SBOM before upgrading")
+        '
+        cmp LICENSE node_modules/@arocomputer/ai/LICENSE
+        tail -n "$(wc -l < node_modules/@arocomputer/ai/NOTICE | tr -d ' ')" NOTICE | cmp - node_modules/@arocomputer/ai/NOTICE
+        if ! bun build src/agents/diffuse/worker.ts --target=bun | cmp - src/agents/diffuse/worker.js; then
+            echo "Embedded worker is stale. Run ./x worker" >&2
+            exit 1
+        fi
         go run ./scripts/check
         go mod tidy -diff
         go mod verify

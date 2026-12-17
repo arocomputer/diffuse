@@ -20,9 +20,10 @@ the config alone.
 The `diffuse` reviewer calls a model provider with your key; `diffuse setup` fills the
 config in. Providers are **data, not code**: a name, a request URL, the variable holding
 its key, and a default model, generated from the [models.dev](https://models.dev)
-catalogue (MIT) and committed in `src/store/config/table.go`. They all speak one of two protocols
-(OpenAI-style Chat Completions, which nearly every provider offers, or Anthropic's
-Messages), so adding one is a table row, not new code.
+catalogue (MIT) and committed in `src/store/config/table.go`. The table selects
+the transport, allowed endpoint and default for each provider. Diffuse reads the
+committed snapshot offline. Catalog changes reach reviewers only after a maintainer
+runs `./x providers` and reviews the diff.
 
 | Provider (`--provider`) | Key variable | Default model |
 | --- | --- | --- |
@@ -95,12 +96,18 @@ never into the prompt, a subprocess environment, the result or saved history.
 
 ## Provider protocols
 
-The `diffuse` reviewer speaks two protocols, chosen by the provider. They share one
+The `diffuse` reviewer speaks three protocols, chosen by the provider. They share one
 bounded loop, the same review tools and the same report validation. Endpoints must be HTTPS (or literal loopback HTTP); URL
 credentials, queries and fragments are rejected; there are no redirects, proxies,
 retries or fallbacks. A missing key for a hosted endpoint fails before any source is
 captured.
 
+- **OpenAI Responses** uses the `openai` preset and `OPENAI_API_KEY`. Install
+  [Bun](https://bun.sh) 1.4.5 in a trusted absolute directory on `PATH`. This
+  also applies to existing OpenAI presets after upgrading. The embedded worker
+  streams one turn at a time with `store: false` and `max_output_tokens`. It
+  keeps the conversation in memory. Only `read`, `search`, `report` and `finish`
+  are offered. A ChatGPT or Codex login cannot supply this key.
 - **Chat Completions** needs strict function tools, `max_completion_tokens` and
   `store:false` together; a model-specific restriction is an error, not a reason to
   silently change parameters. A refused tool call comes back as a tool message starting
@@ -110,10 +117,8 @@ captured.
   `tool_result` marked `is_error`.
 
 The model never writes a report document: findings and the outcome arrive through the
-`report` and `finish` tools, and a text reply before `finish` gets one reminder. Not
-supported: streaming, Gemini's native API,
-Azure OpenAI's `api-key` header, OpenAI's Responses API (Chat Completions covers OpenAI),
-Bedrock and Vertex request signing. The provider endpoints were taken from the
+`report` and `finish` tools, and a text reply before `finish` gets one reminder. Gemini's native API,
+Azure's `api-key` header, Bedrock and Vertex request signing remain unsupported. The provider endpoints were taken from the
 catalogue and the providers' documentation and tested against fakes; no live request has
 been made to any of them.
 
@@ -127,13 +132,11 @@ been made to any of them.
 The CLI never loads `.env`. Diffuse itself reads these variables, and no others:
 `DIFFUSE_HOME` (where its directory is); the key variable the config names; for
 `--publish`, the GitHub variables in [github](github.md) and `DIFFUSE_BOT_LOGIN`, the
-login the token posts as when it is not `github-actions[bot]`; `GITHUB_HEAD_REF`, the
-branch name for the author hint ([usage](usage.md#review)) when `HEAD` is detached in a
-committed review; `DIFFUSE_RELEASE_URL`,
+login the token posts as when it is not `github-actions[bot]`, `DIFFUSE_RELEASE_URL`,
 the release API base `diffuse update` checks ([update](usage.md#update)); `NO_COLOR`,
 `TERM` and `COLUMNS` for terminal output; and, during `setup`, `SSH_CONNECTION`,
 `SSH_TTY`, `DISPLAY` and `WAYLAND_DISPLAY` to tell whether a browser can open for an
-agent's sign-in. `PATH` locates Git; `TMPDIR` affects where
+agent's sign-in. `PATH` locates Git and Bun; `TMPDIR` affects where
 captured source is briefly written for diffing (removed on normal exit; a crash can leave
 files behind, so restrict access to your temporary storage). Git runs with an allowlisted
 environment, an isolated temporary `HOME`, no global or system configuration and no

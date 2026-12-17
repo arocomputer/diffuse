@@ -15,7 +15,7 @@ func TestDependenciesListThirdPartyModulesOnly(t *testing.T) {
 		}
 	}
 	// The CLI links no database driver: PostgreSQL belongs to the future server.
-	if !names["github.com/BurntSushi/toml"] || names["github.com/jackc/pgx/v5"] || names["github.com/arocomputer/diffuse"] {
+	if !names["@arocomputer/ai"] || !names["github.com/BurntSushi/toml"] || names["github.com/jackc/pgx/v5"] || names["github.com/arocomputer/diffuse"] {
 		t.Fatalf("unexpected component set: %v", names)
 	}
 }

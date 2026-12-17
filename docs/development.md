@@ -2,12 +2,21 @@
 
 ## Prerequisites
 
-Go **1.27.3** (`go.mod` is authoritative and `.go-version` must match; `./x` sets
+Go **1.27.5** (`go.mod` is authoritative and `.go-version` must match; `./x` sets
 `GOTOOLCHAIN=local` and checks the version first, so an old install fails with a clear
 message instead of downloading another compiler), Git, and a C compiler (race tests).
 Linux or macOS: CI runs Linux amd64, Linux arm64 and macOS (Apple silicon), and the agent
 sandbox needs Linux with [bubblewrap](https://github.com/containers/bubblewrap). No
 provider credentials, `.env`, database or model calls are needed.
+
+Install Bun **1.4.5** (`.bun-version`) and run
+`bun install --frozen-lockfile --ignore-scripts` in a trusted development checkout.
+The sole bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
+The lockfile currently pins the compiled 0.1.0 package by Git commit pending
+npm publication. Upgrade the dependency, NOTICE and SBOM together. Run
+`./x worker` after editing `src/agents/diffuse/worker.ts` or changing the library.
+Commit the generated JS so `go install` can embed it without fetching npm packages.
+Worker tests start Bun with a fake fetch and disposable credentials.
 
 ## Commands
 
@@ -16,7 +25,8 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 
 | Command | Behavior |
 | --- | --- |
-| `./x` / `./x check` | Formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) |
+| `./x worker` | Rebuild the embedded Bun worker |
+| `./x` / `./x check` | TypeScript, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) |
 | `./x test [args]` | Race-enabled tests; args go to `go test` and default to all packages, including `.github/release/...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` / `./x fmt [--check]` | Formatting, tidy diff, vet, actionlint and shellcheck / rewrite or check formatting |
@@ -51,8 +61,7 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   bytes, dirty edits, committed-context isolation, base discovery, hostile paths, limits,
   cancellation; the unified diff per changed file and its removal for withheld files;
   the guidance file read from the base revision within its bounds; both-revision
-  exclusions and overrides; the author hint from the reviewed range's messages and
-  branch; the verification pass (a confirmed candidate kept and an unconfirmed one
+  exclusions and overrides; the verification pass (a confirmed candidate kept and an unconfirmed one
   saved, a verifier that fails, is cancelled or did not read a candidate's file dropping
   nothing, no run without findings, the candidate list bound).
 - `engine/capture` (`load`): the loader that reads a materialized directory back
@@ -83,7 +92,7 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   unavailable; the host sentinels need a checkout outside `/tmp`).
 - `cli/review`, `cli/manage`, `cli/complete`, `cli/term`, `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
   `--verify` and `verify = true` with `show --all`, the already-reported list reaching
-  the model under `--publish`, the other family's agent taking a change its author's family would review,
+  the model under `--publish`, commit metadata unable to change the selected reviewer,
   `--publish` against a fake GitHub, agent reviewers and the `diffuse` reviewer with hosted
   and local providers, the guidance file reaching the model from the base revision,
   `doctor`; the stub model reads through `bash` on a host with a sandbox and through
@@ -180,7 +189,7 @@ Release assets are:
   `CGO_ENABLED=0`: the Linux binaries are static and the macOS binaries link only the
   system libraries. They are built with `-trimpath` and stamped using
   `-ldflags "-s -w -X github.com/arocomputer/diffuse/src/cli/manage.version=${VERSION}"`.
-- `diffuse.cdx.json`, the existing CycloneDX SBOM from `go run ./.github/release/sbom VERSION`.
+- `diffuse.cdx.json`, the CycloneDX SBOM for linked Go modules and the embedded AI client from `go run ./.github/release/sbom VERSION`.
 - `SHA256SUMS`, covering all four archives **and the SBOM**.
 - `SHA256SUMS.bundle.json`, a cosign keyless signature bundle for `SHA256SUMS`,
   using the release workflow's GitHub OIDC identity and transparency log.

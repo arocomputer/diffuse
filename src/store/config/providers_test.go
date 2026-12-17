@@ -15,7 +15,7 @@ func TestTheTableIsWellFormed(t *testing.T) {
 			t.Errorf("%q: duplicate or incomplete entry", p.ID)
 		}
 		seen[p.ID] = true
-		if p.Protocol != "chat" && p.Protocol != "messages" {
+		if p.Protocol != "chat" && p.Protocol != "messages" && p.Protocol != "responses" {
 			t.Errorf("%s: protocol %q", p.ID, p.Protocol)
 		}
 		u, err := url.Parse(p.Endpoint)
