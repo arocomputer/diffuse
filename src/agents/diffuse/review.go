@@ -112,6 +112,9 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 			result.Stats.CompletionTokens += *reply.usage.completion
 		}
 		result.Stats.UsageKnown = usageComplete
+		if len(reply.model) > 200 || strings.IndexFunc(reply.model, unicode.IsControl) >= 0 {
+			return conclude("Provider returned invalid model identity")
+		}
 		result.Stats.ReportedModel = reply.model
 		if len(reply.calls) == 0 {
 			if reminded {
@@ -125,16 +128,26 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 			return conclude("Agent exceeded tool call budget or returned invalid tool state")
 		}
 		ids := map[string]bool{}
+		for _, tool := range reply.calls {
+			for _, value := range []string{tool.id, tool.name} {
+				if strings.TrimSpace(value) == "" || len(value) > 200 || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+					return conclude("Agent returned invalid tool call identity")
+				}
+			}
+			if ids[tool.id] {
+				return conclude("Agent returned duplicate tool call identity")
+			}
+			ids[tool.id] = true
+			if !strings.HasPrefix(strings.TrimSpace(tool.arguments), "{") || tools.ValidJSON([]byte(tool.arguments)) != nil {
+				return conclude("Agent returned invalid tool arguments")
+			}
+		}
 		outputs := make([]toolResult, 0, len(reply.calls))
 		reportRefused := false
 		for _, tool := range reply.calls {
 			if ctx.Err() != nil {
 				return conclude("Review stopped")
 			}
-			if tool.id == "" || len(tool.id) > 200 || strings.IndexFunc(tool.id, unicode.IsControl) >= 0 || ids[tool.id] {
-				return conclude("Agent returned invalid or duplicate tool call identity")
-			}
-			ids[tool.id] = true
 			result.Stats.ToolCalls++
 			answer := session.Call(ctx, tool.name, []byte(tool.arguments))
 			outputs = append(outputs, toolResult{id: tool.id, output: answer.Text, isError: answer.IsError})

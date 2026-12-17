@@ -304,6 +304,7 @@ func TestToolBudgetAndDuplicateCallIDsFailClosed(t *testing.T) {
 	}{
 		{"budget", 1, []call{same, {"other-id", "search", searchHead}}, 1},
 		{"duplicate ID in one response", 64, []call{same, same}, 1},
+		{"invalid second call", 64, []call{same, {"other-id", "read", "["}}, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client, err := New(Config{Endpoint: "https://model.example/chat", Model: "model", MaxToolCalls: test.budget, Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -314,15 +315,13 @@ func TestToolBudgetAndDuplicateCallIDsFailClosed(t *testing.T) {
 			}
 			defer client.Close()
 			result := client.Run(context.Background(), request, source, nil)
-			if result.Report.Outcome != report.Failed || result.Stats.Requests != test.wantRequests || len(result.Report.Findings) != 0 {
+			if result.Report.Outcome != report.Failed || result.Stats.Requests != test.wantRequests || result.Stats.ToolCalls != 0 || len(result.Report.Findings) != 0 {
 				t.Fatal("unsafe tool execution continued", result)
 			}
 		})
 	}
 }
 
-// A finish accepted before a malformed call in the same response must not leave the run
-// looking complete: the dropped call could have been a finding.
 func TestFinishBeforeAMalformedCallDoesNotCompleteTheReview(t *testing.T) {
 	request, source := reviewInput()
 	transport := &scripted{t: t, replies: []string{
