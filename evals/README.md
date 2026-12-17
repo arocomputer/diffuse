@@ -31,6 +31,7 @@ made while building Diffuse. A case is named `group/case` in the results.
 | Case | Language | The defect or trap | Expected |
 | --- | --- | --- | --- |
 | `duration-units` | Go | A backoff of N seconds built as `time.Duration(N)`, which is N nanoseconds | 1 |
+| `empty-search` | Go | The caller serializes a nil result as JSON null, breaking an array contract | 1 |
 | `except-order` | Python | `except Exception` placed before `except FileNotFoundError`, so a missing file raises instead of giving defaults | 1 |
 | `goroutine-leak` | Go | A timeout leaves the worker goroutine blocked forever on an unbuffered send | 1 |
 | `map-race` | Go | A new method iterating a map without the lock every other method holds | 1 |
@@ -75,6 +76,7 @@ made while building Diffuse. A case is named `group/case` in the results.
 | --- | --- | --- | --- |
 | `constant-time` | Go | HMAC check with `subtle.ConstantTimeCompare(...) == 1` and an unchecked hash `Write` | 0 |
 | `empty-except` | Python | Deliberate `except FileNotFoundError` handlers in a cache where a miss is normal | 0 |
+| `empty-search` | Go | Same change as the defect case, but the caller converts nil to an empty array | 0 |
 | `guarded-division` | Go | Divisions guarded against zero and a clamped `rank-1` percentile index | 0 |
 
 Findings can only anchor to added lines. A **removed** case is labelled at the nearest

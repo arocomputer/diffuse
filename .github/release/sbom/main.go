@@ -1,5 +1,5 @@
 // Command sbom prints a minimal CycloneDX 1.5 software bill of materials for the
-// third-party Go modules that provide packages to the Diffuse binary.
+// Go modules and embedded worker library shipped in the Diffuse binary.
 //
 // Usage: go run ./.github/release/sbom VERSION > diffuse.cdx.json
 package main
@@ -20,7 +20,7 @@ type component struct {
 	PURL    string `json:"purl"`
 }
 
-// dependencies lists each non-main module providing a built package, sorted.
+// dependencies lists the bundled provider and each linked non-main module, sorted.
 func dependencies(directory string) ([]component, error) {
 	cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Main}}{{end}}", "./src/cli")
 	cmd.Dir = directory
@@ -29,7 +29,7 @@ func dependencies(directory string) ([]component, error) {
 		return nil, fmt.Errorf("cannot list dependencies: %w", err)
 	}
 	seen := map[string]bool{}
-	var components []component
+	components := []component{{Type: "library", Name: "@arocomputer/ai", Version: "0.1.0", PURL: "pkg:npm/%40arocomputer/ai@0.1.0"}}
 	for _, line := range strings.Split(string(out), "\n") {
 		path, rest, _ := strings.Cut(line, "|")
 		version, main, _ := strings.Cut(rest, "|")

@@ -688,13 +688,8 @@ func TestAlreadyReportedEntriesAreCleanData(t *testing.T) {
 	}
 }
 
-// When the reviewed commits say a model of the reviewer's own family wrote them,
-// review says so once on stderr; uncommitted work has no author hint.
-
-// A change written by the configured reviewer's own family goes to the other managed
-// agent when it is installed and signed in, without comment; when it is not, the
-// configured reviewer runs. Working-tree input, having no commits, never switches.
-func TestReviewSwitchesToTheOtherFamilyWhenItIsSignedIn(t *testing.T) {
+// Untrusted commit metadata cannot reroute the change to a different signed-in account.
+func TestReviewKeepsConfiguredDestination(t *testing.T) {
 	home := isolatedHome(t)
 	directory := fixture(t)
 	t.Chdir(directory)
@@ -712,22 +707,11 @@ func TestReviewSwitchesToTheOtherFamilyWhenItIsSignedIn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(other, ".diffuse-version"), []byte("test\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	install := func(signedIn string) {
-		body := "#!/bin/sh\ncase \"$1\" in auth) exit " + signedIn + " ;; esac\ntest \"$(cat head/code.go)\" = after && printf '%s' '{\"outcome\":\"completed\",\"reviewed_files\":[\"code.go\"],\"reason\":\"\",\"findings\":[{\"path\":\"code.go\",\"line\":1,\"title\":\"[1] Changed\",\"body\":\"Why\",\"evidence\":\"after\"}]}'\n"
-		if err := os.WriteFile(filepath.Join(other, "bin", "claude"), []byte(body), 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(other, "bin", "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	install("0")
-	code, out, diagnostic := invoke(t, "review", "--base", "HEAD~1", "--format", "json")
-	if code != 1 || strings.Contains(diagnostic, "claude") || strings.Contains(diagnostic, "authored") || !strings.Contains(diagnostic, "Verifying the findings") || !strings.Contains(out, `"adapter":"claude-agent-v1"`) {
-		t.Fatalf("code %d\n%s\n%s", code, diagnostic, out)
-	}
-	if _, out, _ := invoke(t, "review", "--working", "--base", "HEAD~1", "--format", "json"); !strings.Contains(out, `"adapter":"codex-agent-v1"`) {
-		t.Fatalf("working-tree input never switches:\n%s", out)
-	}
-	install("1")
-	if _, out, diagnostic := invoke(t, "review", "--base", "HEAD~1", "--format", "json"); !strings.Contains(out, `"adapter":"codex-agent-v1"`) || strings.Contains(diagnostic, "authored") {
-		t.Fatalf("not signed in must keep the configured reviewer, quietly:\n%s\n%s", diagnostic, out)
+	_, out, _ := invoke(t, "review", "--base", "HEAD~1", "--format", "json")
+	if !strings.Contains(out, `"adapter":"codex-agent-v1"`) {
+		t.Fatalf("unexpected destination: %s", out)
 	}
 }

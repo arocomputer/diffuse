@@ -84,29 +84,36 @@ concurrency:                             # one review per pull request at a time
 
 jobs:
   review:
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4          # pin to a commit SHA in your repository
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Install Diffuse
+        run: go install github.com/arocomputer/diffuse@COMMIT
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-      - uses: actions/setup-go@v5
-        with:
-          go-version: stable
-      - name: Install Diffuse
-        run: GOBIN=/usr/local/bin go install github.com/arocomputer/diffuse@COMMIT
+          persist-credentials: false
       - name: Configure
-        run: >-
-          diffuse setup --reviewer diffuse --provider custom --endpoint "$MODEL_ENDPOINT" --model "$MODEL"
-        env:
-          MODEL_ENDPOINT: ${{ vars.DIFFUSE_ENDPOINT }}
-          MODEL: ${{ vars.DIFFUSE_MODEL }}
+        run: diffuse setup --reviewer diffuse --provider openai
       - name: Review
-        run: diffuse review --base "origin/${{ github.event.pull_request.base.ref }}" --publish
+        run: diffuse review --base "origin/$BASE_REF" --publish
         env:
-          DIFFUSE_API_KEY: ${{ secrets.DIFFUSE_API_KEY }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
 ```
+
+Use this template only where people who can change workflows are trusted with
+the model key. It skips drafts and forks. Keep installation ahead of checkout
+and never run the PR's scripts with this token.
 
 The `concurrency` block matters: publishing is not serialized by Diffuse, so two runs on one pull request at once could post a second summary or lose a review count.
 

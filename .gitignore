@@ -13,3 +13,5 @@
 .opencode/
 .pi/
 .ask/
+
+/node_modules/

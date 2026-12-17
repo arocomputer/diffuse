@@ -12,7 +12,7 @@ it exactly. No account and no telemetry, and the CLI works without any Diffuse s
 ## Quick start
 
 ```sh
-go install .                           # Go 1.27.3 and Git; puts diffuse in go env GOBIN
+go install .                           # Go 1.27.5 and Git; puts diffuse in go env GOBIN
 
 diffuse setup                          # pick diffuse (your provider key), Claude Code or Codex
 diffuse review --dry-run               # see exactly what would be sent, and to whom
@@ -31,6 +31,11 @@ changed, and Diffuse never touches a subscription token
 Diffuse release and moves installed agent copies to this build's pinned versions.
 `diffuse update --check` only reports Diffuse versions. For the `diffuse` reviewer, export
 your provider's key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) first.
+
+For [pull request review](docs/github.md) with `--provider openai`, install
+[Bun](https://bun.sh) 1.4.5 on the runner. This preset now uses streamed
+Responses with four read-only review tools. The CLI embeds its worker, so
+reviewing a PR requires no package install in the checkout.
 
 ## Install after the first release (proposed)
 

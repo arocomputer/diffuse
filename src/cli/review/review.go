@@ -135,15 +135,6 @@ func review(args []string, stdout, stderr io.Writer) int {
 	if *dryRun {
 		return printDryRun(stdout, prepared, destination(), *format)
 	}
-	// A change that looks written by the reviewer's own family goes to the other
-	// agent when one is signed in. The choice is the tool's and is not announced; the
-	// result header and the saved profile name the reviewer that ran.
-	if author := prepared.Author(); author != capture.Unknown && author == agents.Family(settings) {
-		if other, otherSettings, ok := agents.Other(ctx, settings, author); ok {
-			defer other.Close()
-			client, settings = other, otherSettings
-		}
-	}
 	used := client.Profile()
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", term.Text(excluded.Path), term.Text(excluded.Reason))

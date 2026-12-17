@@ -1,7 +1,8 @@
 // Package diffuse is the built-in reviewer: a bounded model loop over the frozen source
 // with the review tools of tools.Session (read, search, report, finish; or, where the
-// host can sandbox a process, bash in place of read and search), speaking OpenAI-style
-// Chat Completions (this file) or Anthropic Messages (messages.go) to the provider the
+// host can sandbox Chat or Messages, bash in place of read and search), speaking OpenAI-style
+// Chat Completions (this file),
+// Anthropic Messages (messages.go) or Responses (worker.go) to the provider the
 // operator chose. The model gets the diff up front (brief.go), no network tool and no
 // host filesystem, and the report is what the tools accepted, never a document the
 // model wrote.
@@ -15,11 +16,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -52,7 +53,7 @@ const reminder = "The review has no result yet. Continue investigating with the 
 // Config is operator-owned execution configuration, never repository-discovered.
 // Endpoint is the exact request URL of the chosen protocol. APIKey is never sent to the model.
 type Config struct {
-	// Protocol is Chat (default) or Messages.
+	// Protocol is Chat (default), Messages or Responses.
 	Protocol            string
 	Endpoint            string
 	Model               string
@@ -61,7 +62,7 @@ type Config struct {
 	MaxToolCalls        int
 	MaxCompletionTokens int
 	Timeout             time.Duration
-	// Transport is optional trusted HTTP plumbing, primarily for offline tests.
+	// Transport is optional trusted HTTP plumbing for Chat and Messages tests.
 	// A custom transport is responsible for honoring context and TLS security.
 	Transport http.RoundTripper
 	// Shell, when set, gives the model the sandboxed bash tool over a materialized
@@ -75,11 +76,12 @@ type Client struct {
 	config  Config
 	profile engine.Profile
 	http    *http.Client
+	bun     string
 }
 
 // New validates configuration before source capture or provider disclosure.
 // HTTPS is required except for literal loopback HTTP; redirects and proxies are disabled.
-// Responses are not streamed, so only the Timeout bounds a slow completion.
+// The Responses worker requires an absolute Bun executable on the operator PATH.
 func New(config Config) (*Client, error) {
 	u, err := url.Parse(config.Endpoint)
 	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(config.Endpoint, "#") || u.Opaque != "" {
@@ -91,10 +93,19 @@ func New(config Config) (*Client, error) {
 			return nil, fmt.Errorf("endpoint requires HTTPS or literal loopback HTTP")
 		}
 	}
+	var bun string
 	switch config.Protocol {
 	case "":
 		config.Protocol = Chat
 	case Chat, Messages:
+	case Responses:
+		if !strings.HasSuffix(config.Endpoint, "/responses") || config.Transport != nil || config.Shell != nil {
+			return nil, errors.New("Responses requires a /responses endpoint and the read-only review tools")
+		}
+		bun, err = exec.LookPath("bun")
+		if err != nil || !filepath.IsAbs(bun) {
+			return nil, errors.New("OpenAI Responses requires Bun on PATH (use an absolute PATH entry)")
+		}
 	default:
 		return nil, fmt.Errorf("unsupported protocol %q", config.Protocol)
 	}
@@ -132,13 +143,16 @@ func New(config Config) (*Client, error) {
 		Tools                                                 []tools.Definition
 		RequestBytes, ResponseBytes, ReceivedBytes, DiffBytes int
 	}{profile, system(config.Shell != nil), closing, reminder, definitions, maxRequestBytes, maxResponseBytes, maxReceivedBytes, maxDiffBytes})
+	if config.Protocol == Responses {
+		data = append(data, workerSource...)
+	}
 	hash := sha256.Sum256(data)
 	profile.Digest = hex.EncodeToString(hash[:])
 	transport := config.Transport
 	if transport == nil {
 		transport = &http.Transport{DialContext: (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext, TLSHandshakeTimeout: 15 * time.Second, IdleConnTimeout: 30 * time.Second, MaxIdleConnsPerHost: 1, DisableCompression: true, MaxResponseHeaderBytes: 64 << 10}
 	}
-	return &Client{config: config, profile: profile, http: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &Client{config: config, profile: profile, bun: bun, http: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 // system is the system prompt: the shared instructions plus the environment line of
@@ -213,38 +227,20 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 	if err != nil || len(input) > maxRequestBytes {
 		return fail("Review input exceeds request byte budget")
 	}
-	proto := c.newProtocol()
-	proto.begin(system(c.config.Shell != nil), string(input)+"\n\n"+closing, session.Definitions())
+	proto, err := c.start(ctx, system(c.config.Shell != nil), string(input)+"\n\n"+closing, session.Definitions())
+	if err != nil {
+		return fail(err.Error())
+	}
+	defer proto.close()
 	usageComplete := true
 	reminded := false
 	for result.Stats.Requests < c.config.MaxRequests {
 		if ctx.Err() != nil {
 			return conclude("Review stopped")
 		}
-		httpRequest, err := proto.build(ctx, c.config)
-		if err != nil {
-			return conclude(err.Error())
-		}
-		result.Stats.Requests++
-		// Until a usage-bearing reply arrives, this request may have incurred unknown cost.
+		// An interrupted request may have used an unknown number of tokens.
 		result.Stats.UsageKnown = false
-		response, err := c.http.Do(httpRequest)
-		if err != nil {
-			return conclude("Provider request failed")
-		}
-		data, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
-		response.Body.Close()
-		result.Stats.ReceivedBytes += len(data)
-		if response.StatusCode != http.StatusOK {
-			return conclude(fmt.Sprintf("Provider returned HTTP %d", response.StatusCode))
-		}
-		if readErr != nil || len(data) > maxResponseBytes || result.Stats.ReceivedBytes > maxReceivedBytes {
-			return conclude("Provider response exceeds byte budget or could not be read")
-		}
-		if err := tools.ValidJSON(data); err != nil {
-			return conclude("Provider returned malformed JSON")
-		}
-		reply, err := proto.parse(data)
+		reply, err := proto.next(ctx, &result.Stats)
 		if err != nil {
 			return conclude(err.Error())
 		}

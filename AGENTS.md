@@ -1,7 +1,7 @@
 # Working on Diffuse v2
 
-Diffuse v2 is a Go codebase for a self-hosted, operator-controlled reviewer.
-Implemented: capture and disclosure filtering, two model-API protocols, sandboxed
+Diffuse v2 uses Go and TypeScript on Bun for a self-hosted, operator-controlled reviewer.
+Implemented: capture and disclosure filtering, three model-API protocols, sandboxed
 agent adapters (Claude Code, Codex), report validation, a one-reviewer config,
 local review history and CI publishing. Review quality is measured with `./x evals`
 against a labelled corpus; there is no server, UI or MCP yet.
@@ -55,7 +55,10 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 
 `go.mod` is authoritative and `.go-version` must match it (there is no container
 image). Git, a C compiler, and Linux/POSIX filesystem support are required
-for the current capture/race tests. `./x help` lists commands.
+for the current capture/race tests. Install the Bun version in `.bun-version` and run
+`bun install --frozen-lockfile --ignore-scripts` before checking. Edit
+`src/agents/diffuse/worker.ts` and regenerate its embedded JS with `./x worker`.
+`./x help` lists commands.
 
 ```sh
 ./x check           # docs/pins, formatting, module consistency, vet, race tests

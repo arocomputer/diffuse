@@ -95,11 +95,6 @@ func (p *Prepared) Exclusions() []capture.Exclusion {
 // not used, or is empty when it was used or absent.
 func (p *Prepared) GuidanceIgnored() string { return p.snapshot.GuidanceIgnored }
 
-// Author is the family hint capture.Author read from the reviewed commits: which model
-// family, if any, their messages and branch say wrote them; capture.Unknown for
-// working-tree input.
-func (p *Prepared) Author() string { return p.snapshot.Author }
-
 // Validate checks a report against the pinned identity, evidence and coverage.
 func (p *Prepared) Validate(rep report.Report) error {
 	return report.Validate(p.snapshot.Request, rep)

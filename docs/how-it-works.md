@@ -30,11 +30,6 @@ environment with no hooks, filters, filesystem monitors, lazy fetches or externa
 - Capture is not an atomic filesystem transaction: it fails on per-file changes and
   `HEAD`/index movement it observes, but stop writers during capture when cross-file
   consistency matters. It targets Linux/POSIX.
-- **Author hint.** Committed mode also reads the messages of the commits in the
-  reviewed range (at most 200) and the branch name, `GITHUB_HEAD_REF` when `HEAD` is
-  detached, and matches text for a model family (anthropic, openai, google, other or
-  unknown). Nothing is executed; the hint sends the review to the other managed agent
-  when it is signed in ([usage](usage.md#review)). Working-tree input has none.
 
 The result is a **change identity**: base and head Git IDs plus SHA-256 digests of the
 captured workspace (paths, modes, bytes), of the canonical change data, and of the
@@ -129,9 +124,22 @@ eight tool calls per completion, 8 KiB tool arguments, JSON depth 64, 256 KiB of
 in the first message. A request that does not fit fails; it is not silently reviewed
 in part.
 
+### OpenAI Responses
+
+Go starts one Bun process per review in a fresh temporary directory. The embedded
+[worker](../src/agents/diffuse/worker.ts) uses [Aro AI](https://github.com/arocomputer/ai)
+to stream replies. Its environment excludes GitHub and provider credentials.
+The selected API key, admitted brief and tool definitions arrive on private
+stdin. Go sends tool results on later turns. Only complete batches can reach
+the Go tools. A broken stream discards the pending batch, even a proposed
+`finish`. The review deadline also stops the child process.
+
+Trust the installed Bun executable. The process boundary alone provides no
+filesystem sandbox. Responses always uses measured reads and has no shell tool.
+
 ### The sandboxed `bash` tool
 
-Where the host can sandbox a process (bubblewrap on Linux; `review` proves it with a
+For Chat Completions and Messages, where the host can sandbox a process (bubblewrap on Linux; `review` proves it with a
 trivial command first, the way `doctor` starts an agent), `bash` replaces `read` and
 `search`, so the model explores with `cat`, `grep`, `sed`, `rg`, `find`, `ls` and
 `diff` instead of learning custom tools. Each call runs one `/bin/sh -c` command in its

@@ -1,0 +1,12 @@
+{
+  "name": "diffuse-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@arocomputer/ai": "https://codeload.github.com/arocomputer/ai/tar.gz/421252b24b52c1444ae1c5cb998c077febd92fab"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  }
+}
