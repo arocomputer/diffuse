@@ -5,7 +5,7 @@
     "": {
       "name": "diffuse-worker",
       "dependencies": {
-        "@arocomputer/ai": "https://codeload.github.com/arocomputer/ai/tar.gz/421252b24b52c1444ae1c5cb998c077febd92fab",
+        "@arocomputer/ai": "https://codeload.github.com/arocomputer/ai/tar.gz/a722b6c4c8106ae66f7b257209077dfb0f8ce067",
       },
       "devDependencies": {
         "@types/node": "26.6.6",
@@ -14,7 +14,7 @@
     },
   },
   "packages": {
-    "@arocomputer/ai": ["@arocomputer/ai@https://codeload.github.com/arocomputer/ai/tar.gz/421252b24b52c1444ae1c5cb998c077febd92fab", {}, "sha512-TnvIohh4GnPX3FztL23OV6doazUu+RnOwR54dmVm4JDh7fpU1W6Yao20njoWN8F6k1RTLeMjGFI8SDatiwjTAg=="],
+    "@arocomputer/ai": ["@arocomputer/ai@https://codeload.github.com/arocomputer/ai/tar.gz/a722b6c4c8106ae66f7b257209077dfb0f8ce067", {}, "sha512-UDCwBmSD7/IEHZMffHO6lm0d3DpB3OjGWLlUgtAtxj4lQcIu7kKWWqyfwpRqMsq5m33VUqdWxK/sSI9AjI/ZRA=="],
 
     "@types/node": ["@types/node@26.6.6", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-MzQj+8Kx3XI40OmUAE6Qoh58ZMNstNNMwn2nfd3qWsfe7nDNSqJNzes4njhz6AHwrSHOffSLwXU6yb474Q4aog=="],
 

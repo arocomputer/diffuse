@@ -128,10 +128,15 @@ in part.
 
 Go starts one Bun process per review in a fresh temporary directory. The embedded
 [worker](../src/agents/diffuse/worker.ts) uses [Aro AI](https://github.com/arocomputer/ai)
-to stream replies. Its environment excludes GitHub and provider credentials.
+to enforce the request and response byte budgets, request the configured output
+limit and stream replies. Go checks the cumulative byte budget. The worker
+reports the provider model ID and distinguishes zero usage from missing counts.
+Its environment excludes GitHub and provider credentials.
 The selected API key, admitted brief and tool definitions arrive on private
 stdin. Go sends tool results on later turns. Only complete batches can reach
-the Go tools. A broken stream discards the pending batch, even a proposed
+the Go tools. Across all three protocols, Go checks every call ID, name and
+JSON argument object before running the first tool in a batch. A refusal,
+duplicate ID or broken stream discards the pending batch, even a proposed
 `finish`. The review deadline also stops the child process.
 
 Trust the installed Bun executable. The process boundary alone provides no

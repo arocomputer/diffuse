@@ -102,10 +102,10 @@ func (w *worker) next(ctx context.Context, stats *engine.Stats) (turn, error) {
 	}
 	w.step = workerStep{}
 	var reply struct {
+		Model string
 		Calls []struct{ ID, Name, Arguments string }
 		Usage struct {
 			Input, Output *int64
-			Cached        int64
 		}
 		Received int
 		Failure  string
@@ -120,7 +120,7 @@ func (w *worker) next(ctx context.Context, stats *engine.Stats) (turn, error) {
 	if reply.Failure != "" {
 		return turn{}, errors.New(reply.Failure)
 	}
-	t := turn{usage: &usage{reply.Usage.Input, reply.Usage.Output}}
+	t := turn{model: reply.Model, usage: &usage{reply.Usage.Input, reply.Usage.Output}}
 	for _, c := range reply.Calls {
 		t.calls = append(t.calls, call{c.ID, c.Name, c.Arguments})
 	}

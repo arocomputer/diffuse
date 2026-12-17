@@ -28,8 +28,10 @@ func replayResponses(t *testing.T, end string) report.Report {
    const item = {type:"function_call",call_id:String(n),name:first?"read":"finish",
      arguments: first ? '` + readHead + `' : '` + finishDone + `'}
    const event = data => "data: "+JSON.stringify(data)+"\n\n"
-   const done = event({type:"response.completed",response:{status:"completed",usage:{input_tokens:100,output_tokens:10}}})
-   const events = event({type:"response.output_item.done",item}) + (first ? done : ` + end + `)
+   const done = event({type:"response.completed",response:{status:"completed",model:"actual",usage:{input_tokens:0,output_tokens:0}}})
+   const finding = {type:"function_call",call_id:"r",name:"report",arguments:'` + reportArgs("after") + `'}
+   const prefix = first ? "" : event({type:"response.output_item.done",item:finding})
+   const events = prefix + event({type:"response.output_item.done",item}) + (first ? done : ` + end + `)
    return new Response(events)
  }
  ` + original
@@ -46,18 +48,35 @@ func replayResponses(t *testing.T, end string) report.Report {
 	if result.Stats.Requests != 2 || strings.Contains(result.Log, "Bearer fake") {
 		t.Fatalf("unexpected worker result: %+v", result)
 	}
+	if end == "done" && (!result.Stats.UsageKnown || result.Stats.ReportedModel != "actual" || result.Stats.ReceivedBytes <= 0) {
+		t.Fatalf("missing provider metadata: %+v", result.Stats)
+	}
 	return result.Report
 }
 
-func TestResponsesWorkerReplaysReadBeforeFinish(t *testing.T) {
-	if r := replayResponses(t, "done"); r.Outcome != report.Completed {
+func TestResponsesWorkerReplaysReadBeforeReportAndFinish(t *testing.T) {
+	if r := replayResponses(t, "done"); r.Outcome != report.Completed || len(r.Findings) != 1 || r.Findings[0].Evidence != "after" {
 		t.Fatalf("unexpected report: %+v", r)
 	}
 }
 
 func TestResponsesWorkerRejectsTruncatedFinish(t *testing.T) {
-	if r := replayResponses(t, `""`); r.Outcome != report.Partial || len(r.ReviewedFiles) != 1 {
+	if r := replayResponses(t, `""`); r.Outcome != report.Partial || len(r.ReviewedFiles) != 1 || len(r.Findings) != 0 {
 		t.Fatalf("unexpected report: %+v", r)
+	}
+}
+
+func TestResponsesWorkerRejectsUnsafeFinish(t *testing.T) {
+	for name, end := range map[string]string{
+		"unterminated": `done.slice(0, -1)`,
+		"duplicate":    `event({type:"response.output_item.done",item}) + done`,
+		"refusal":      `event({type:"response.refusal.done"}) + done`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if r := replayResponses(t, end); r.Outcome != report.Partial || len(r.ReviewedFiles) != 1 || len(r.Findings) != 0 {
+				t.Fatalf("unexpected report: %+v", r)
+			}
+		})
 	}
 }
 
