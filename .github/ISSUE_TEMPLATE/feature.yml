@@ -13,3 +13,15 @@ body:
     attributes:
       label: What would a useful result look like?
       description: Include solo/enterprise deployment or agent requirements if relevant.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The part this is about, if you know. It labels the issue.
+      options:
+        - agents
+        - engine
+        - cli
+        - publish
+        - store
+        - evals
