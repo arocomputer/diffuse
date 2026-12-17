@@ -1,4 +1,6 @@
 version: 2
+# Every update, across ecosystems, arrives in one pull request a week; the
+# Describe updates workflow titles it by what it updates.
 multi-ecosystem-groups:
   dependencies:
     open-pull-requests-limit: 1
