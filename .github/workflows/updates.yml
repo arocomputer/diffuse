@@ -32,6 +32,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: arocomputer/actions/updates@d705b193b44d3d99fedc371bdc6f2e0aa608b08e # main
+      - uses: arocomputer/actions/updates@2f5e0e882c42ea0a38c5e564420d4271c3f7fdd3 # v1.0.0
         with:
           token: ${{ github.token }}
