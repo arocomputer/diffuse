@@ -2,7 +2,7 @@ name: Triage
 
 # Labels pull requests by the areas they change, issues by their forms' Area and
 # Platform answers, and takes "status: needs info" off when the author replies:
-# https://github.com/arocomputer/actions#triage
+# https://github.com/arocomputer/actions/tree/main/triage
 on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] -- reads metadata through the API and never checks out the pull request
     types: [opened, reopened, synchronize, edited]
@@ -27,6 +27,6 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: arocomputer/actions/triage@eb7eb5c4b6964f4498ad9e74658089d3a3867397 # main
+      - uses: arocomputer/actions/triage@14ff3b4e8358b05582c0a540bcf21d06e5ce393f # v1.1.0
         with:
           token: ${{ github.token }}
