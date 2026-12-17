@@ -1,0 +1,28 @@
+{
+  "areas": {
+    "agents": {
+      "description": "The review agents and their prompts",
+      "paths": ["src/agents/**"]
+    },
+    "engine": {
+      "description": "The review engine",
+      "paths": ["src/engine/**"]
+    },
+    "cli": {
+      "description": "The command line",
+      "paths": ["src/cli/**"]
+    },
+    "publish": {
+      "description": "Publishing reviews back to the forge",
+      "paths": ["src/publish/**"]
+    },
+    "store": {
+      "description": "Stored state and history",
+      "paths": ["src/store/**"]
+    },
+    "evals": {
+      "description": "The eval suites and their scripts",
+      "paths": ["evals/**", "scripts/evals/**"]
+    }
+  }
+}

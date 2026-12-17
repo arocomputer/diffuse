@@ -1,0 +1,33 @@
+name: Labels
+
+# Keeps this repository's labels in line with Aro's shared set and the areas and
+# platforms in .github/labels.json: https://github.com/arocomputer/actions#labels
+on:
+  push:
+    branches: [main]
+    paths: [.github/labels.json, .github/workflows/labels.yml]
+  schedule:
+    - cron: "17 6 * * 1" # weekly: retires old labels once nothing open uses them
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: arocomputer/actions/labels@eb7eb5c4b6964f4498ad9e74658089d3a3867397 # main
+        with:
+          token: ${{ github.token }}

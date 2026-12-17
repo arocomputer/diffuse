@@ -21,3 +21,15 @@ body:
       description: Include sanitized error output and which checks you ran.
     validations:
       required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The part this is about, if you know. It labels the issue.
+      options:
+        - agents
+        - engine
+        - cli
+        - publish
+        - store
+        - evals

@@ -6,10 +6,12 @@ multi-ecosystem-groups:
       interval: weekly
 updates:
   - package-ecosystem: github-actions
+    labels: [dependencies]
     directory: /
     patterns: ["*"]
     multi-ecosystem-group: dependencies
   - package-ecosystem: gomod
+    labels: [dependencies]
     directory: /
     patterns: ["*"]
     multi-ecosystem-group: dependencies
