@@ -27,6 +27,6 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: arocomputer/actions/triage@2f5e0e882c42ea0a38c5e564420d4271c3f7fdd3 # v1.0.0
+      - uses: arocomputer/actions/triage@14ff3b4e8358b05582c0a540bcf21d06e5ce393f # v1.1.0
         with:
           token: ${{ github.token }}
