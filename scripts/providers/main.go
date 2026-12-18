@@ -1,9 +1,4 @@
-// Command providers regenerates src/store/config/table.go from the models.dev catalogue
-// (https://models.dev, MIT licensed). Run it with `./x providers` when bumping a
-// release. The curated list and each provider's default model are decided here, by
-// hand: "newest tool-calling model" picks cheap, free or experimental models, so the
-// catalogue is used to confirm each choice still exists and supports tool calls, and
-// to report newer models for a person to consider.
+// Command providers checks curated model defaults against models.dev (MIT) and regenerates the provider table.
 package main
 
 import (
@@ -27,8 +22,6 @@ type entry struct {
 	Local                               bool
 }
 
-// curated is the menu order. Defaults are mid-priced flagship models, not the cheapest
-// tier and not the most expensive.
 var curated = []entry{
 	{ID: "anthropic", Protocol: "messages", Endpoint: "https://api.anthropic.com/v1/messages", Model: "claude-sonnet-5-5"},
 	{ID: "openai", Protocol: "responses", Endpoint: "https://api.openai.com/v1/responses", Model: "gpt-6.1-sol"},
@@ -93,7 +86,6 @@ func load(from string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(response.Body, 64<<20))
 }
 
-// generate renders the table and returns hints about newer models for a maintainer.
 func generate(data []byte, now time.Time) ([]byte, []string, error) {
 	var catalog catalogue
 	if err := json.Unmarshal(data, &catalog); err != nil {

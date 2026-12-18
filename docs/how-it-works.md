@@ -42,7 +42,8 @@ Before any provider sees source, both revisions are filtered by a policy the ope
 controls, never the repository:
 
 - `.env` and `.env.*`, credential filenames such as `auth.json`, private-key files, and common agent
-  instruction and configuration paths;
+  instruction and configuration paths, including private `.diffuse/` data outside
+  the rules files,
 - content with private-key markers or selected GitHub and AWS credential formats;
 - a changed file that is binary (not valid UTF-8, or holding a NUL byte) on either
   revision. The reviewer cannot inspect both versions as text. The file is listed
@@ -70,6 +71,9 @@ root takes priority, then directory rules in path order. The combined limit is
 with a diagnostic. Disclosure applies to both revisions before the reviewer
 receives any guidance. A change to a rules file appears as ordinary source and
 cannot replace the guidance for its own review.
+Local runs also accept [personal rules and scoped decisions](usage.md#personal-rules-and-feedback).
+The review ID includes these inputs, previous findings, verification mode,
+the selected site and the video URL when set.
 
 ## Investigation
 
@@ -79,8 +83,9 @@ to `added` on head or `removed` on base. Whole unified diffs with three lines of
 context fit into a 32 KiB preview in path order. The `diff_truncated` list names
 omitted patches. Preview text alone earns no coverage.
 
-The reviewer has five core tools over the same frozen source. Repeat PR reviews
-can also receive `recheck`.
+The reviewer has five core tools over the same frozen source. Local and PR reviews
+can also receive `recheck`. The optional [browser tool](browser.md) uses a
+separate live test site. It grants no evidence toward changed-line coverage.
 
 - `diff(path, start, count)` pages through a file's patch, including omitted
   patches. Start at row 1 and follow the returned `start`. Each row shows base
@@ -94,11 +99,18 @@ can also receive `recheck`.
   path order. Use `literal`, `regex` (Go syntax) or `symbol`. Symbol mode
   matches identifier tokens in Go, skipping comments and strings. Other files
   use word boundaries. Use `references` with a query such as `lib/math.go#Sum` or
-  `metrics.py#average` to narrow the results to a function and its direct
-  users. Go lookup uses parsed scopes, package names, imports and the closest
-  admitted `go.mod`. Python lookup recognizes simple imports and aliases.
-  Treat these as candidates. Build tags, dynamic dispatch, Python shadowing
-  and indirect imports can lead to misses or unrelated matches.
+  `metrics.py#average` to find uses of a function. Go lookup uses parsed scopes,
+  package names, imports and the closest admitted `go.mod`. It also follows one
+  local binding such as `lookup := position` or `var lookup = position` to
+  calls like `lookup(items, key)`. It stops at a reassignment or address-taking
+  in source order. Search also follows a single-return Go forwarding function
+  in the declaration file. Use `file.go#Type.Method` for method declarations,
+  interface members and same-named selectors. Verify the receiver manually.
+  Python lookup recognizes simple imports and aliases. TypeScript and TSX
+  lookup follows named relative imports, including aliases and `.js` specifiers.
+  It uses lexical matching and cannot resolve arbitrary re-exports or shadowing.
+  Check each candidate against the caller. The search cannot resolve control
+  flow, build tags, dynamic dispatch, Python shadowing or indirect imports.
   Start with offset 0. A page holds up to 50 matching lines, 200 lines in all
   and 64 KiB of paths and source. Continue at the returned offset. Context 0
   finds locations only. Context 1–8 merges overlapping windows and marks matches
@@ -148,14 +160,16 @@ completion, 8 KiB of tool arguments and JSON depth 64.
 
 ### Provider worker
 
-Go starts one Bun process per review in a fresh temporary directory. The embedded
-[worker](../src/harness/worker.ts) uses [Aro AI](https://github.com/arocomputer/ai)
+Go starts one Bun process per model session in a fresh temporary directory. The embedded
+[worker](../src/harness/worker.ts) uses [Ai](https://github.com/arocomputer/ai)
 to enforce the request and response byte budgets, request the configured output
-limit and stream replies. Go checks the cumulative byte budget. The worker
+limit where supported and stream replies. Go checks the cumulative byte budget. The worker
 reports the provider model ID and distinguishes zero usage from missing counts.
 Its environment excludes GitHub and provider credentials.
-The selected API key, admitted brief and tool definitions arrive on private
-stdin. Go sends tool results on later turns. Only complete batches can reach
+The selected API key or short-lived ChatGPT access token, admitted brief and
+tool definitions arrive on private stdin. A separate Bun process handles
+[ChatGPT sign-in](configuration.md#chatgpt-subscription), renewal and revocation.
+Only that process receives the renewable token from Go. Go sends tool results on later turns. Only complete batches can reach
 the Go tools. Across all three protocols, Go checks every call ID, name and
 JSON argument object before running the first tool in a batch. A refusal,
 duplicate ID or broken stream discards the pending batch, even a proposed
@@ -164,6 +178,11 @@ duplicate ID or broken stream discards the pending batch, even a proposed
 Trust the installed Bun executable. The process boundary alone provides no
 filesystem sandbox. All three protocols use the same Go tools over
 captured source. None provides a shell.
+
+When [verification](usage.md#rechecking-and-verifying) is enabled, the second
+session receives up to 32 KiB of candidate findings and must reassess them
+with fresh citations. A failed or incomplete second pass retains the findings
+and makes the review partial. Both sessions contribute to the usage totals.
 
 ## The report contract
 
@@ -229,8 +248,10 @@ automatic repairs or retries, so a failed request is never silently resent.
 ## Security model in one paragraph
 
 Diffuse trusts the operator's config and the capture path; it distrusts repository
-content and model output. Repository content cannot configure execution,
-is never executed by Diffuse, and reaches the model only after the withholding rules; root and
+content and model output. Repository content cannot configure execution.
+The source tools read captured data without running the checkout. The browser
+can execute pages served by a separately selected site. Its observations and
+videos are outside source filtering. For repository inputs, root and
 directory guidance comes from the base revision and cannot change those rules either. Model output reaches a human or GitHub only after validation, with terminal control
 characters escaped and GitHub mentions, images and HTML comments neutralized. Reporting
 vulnerabilities: [SECURITY.md](../SECURITY.md).

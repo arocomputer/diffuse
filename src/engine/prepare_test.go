@@ -12,7 +12,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// preparationFixture creates remote-free dirty input, including a withheld secret.
 func preparationFixture(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
@@ -107,8 +106,6 @@ func TestSupportingLineMustExistOnAdmittedHead(t *testing.T) {
 	}
 }
 
-// The already-reported list is request data beside the instructions, never part of
-// them, and only clean entries within the size limit are accepted.
 func TestReportedListIsDataBesideTheInstructions(t *testing.T) {
 	directory := preparationFixture(t)
 	prepared, err := Prepare(context.Background(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}, Instructions: "focus", Reported: []string{"code.go:1 Old defect"}})

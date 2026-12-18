@@ -59,6 +59,7 @@ See [development](docs/development.md) for commands and audit-tool setup.
 
 ```sh
 ./x check
+./x unused      # downloads pinned Go analyzers on first use
 go build .
 ./x audit       # additional installed tools; uses advisory network access
 ```
@@ -73,7 +74,8 @@ title such as `fix: reject ambiguous capture inputs`. State the problem, solutio
 validation, and known limitations. Link the issue when there is one. Explain
 checks you could not run; a green unit suite is not a real review.
 
-Branch protection requires PRs and the `v2-ci` gate, up-to-date branches, resolved
+Branch protection requires PRs, [all three required checks](docs/development.md#ci),
+up-to-date branches, resolved
 conversations, and linear history. Do not use admin bypasses, force pushes, or
 direct pushes to protected branches. Maintainers should stage only their own
 explicit paths and must not commit on someone's behalf without authorization.

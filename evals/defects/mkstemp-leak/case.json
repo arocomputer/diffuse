@@ -2,6 +2,7 @@
   "language": "python",
   "expected": [
     {
+      "severity": "P1",
       "path": "editor/drafts.py",
       "line": 32
     }

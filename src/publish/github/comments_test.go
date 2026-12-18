@@ -9,9 +9,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// What the bot posted, inline or folded into a review body, reads back with its
-// location and title, newest first by posting time whichever form it took; a
-// person's comment and a marker-free body do not.
 func TestReportedListsTheBotsOwnFindingsNewestFirst(t *testing.T) {
 	api := &fakeAPI{}
 	target := setup(t, api)
@@ -19,7 +16,6 @@ func TestReportedListsTheBotsOwnFindingsNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	api.reviewComments = append(api.reviewComments, posted{"planted " + "<!-- diffuse:finding:" + report.Fingerprint(defect) + " -->", false, ""})
-	// One folded review from before the inline comments, one from after them.
 	api.reviews = append(api.reviews,
 		posted{"2 new issues.\n\n---\n`pkg/a.go:4`\n\n**Folded one**\n\nwhy\n\n<!-- diffuse:finding:000000000000 -->\n\n---\n`pkg/b.go:9`\n\n🟠 **P1** · Folded two\n\nwhy\n\n<!-- diffuse:finding:000000000001 -->", true, ""},
 		posted{"1 new issue.\n\n---\n`pkg/c.go:2`\n\n**Folded later**\n\nwhy\n\n<!-- diffuse:finding:000000000002 -->", true, ""})
@@ -41,15 +37,35 @@ func TestReportedListsTheBotsOwnFindingsNewestFirst(t *testing.T) {
 func TestRemovedFindingKeepsBaseLocationThroughGitHubFallback(t *testing.T) {
 	removed := defect
 	removed.Removed = true
-	_, comments := renderReview([]report.Finding{removed}, false)
+	comments := inlineComments([]report.Finding{removed})
 	if len(comments) != 1 || comments[0].Side != "LEFT" || comments[0].Line != removed.Line {
 		t.Fatal(comments)
 	}
-	body, _ := renderReview([]report.Finding{removed}, true)
+	body := foldFindings([]report.Finding{removed})
 	if got := folded(body); len(got) != 1 || !got[0].Removed || got[0].Path != removed.Path || got[0].Line != removed.Line {
 		t.Fatal(body, got)
 	}
 	if report.Fingerprint(removed) == report.Fingerprint(defect) {
 		t.Fatal("different sides collided")
+	}
+}
+
+func TestReproductionLinkSurvivesInlineAndFoldedPublishing(t *testing.T) {
+	f := defect
+	f.Recording = strings.Repeat("a", 64) + ".webm"
+	f.VideoBase = "https://media.example.test/review"
+	for _, fold := range []bool{false, true} {
+		api := &fakeAPI{rejectLines: fold}
+		target := setup(t, api)
+		if _, err := Publish(t.Context(), target, "id", result(report.Completed, f)); err != nil {
+			t.Fatal(err)
+		}
+		comments := api.reviewComments
+		if fold {
+			comments = api.reviews
+		}
+		if len(comments) != 1 || !strings.Contains(comments[0].body, "[Watch reproduction]("+f.VideoBase+"/"+f.Recording+")") {
+			t.Fatal(comments)
+		}
 	}
 }

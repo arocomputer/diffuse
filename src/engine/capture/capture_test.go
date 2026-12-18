@@ -14,7 +14,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// fixtureGit runs only explicit fixture setup commands with no ambient Git overrides.
 func fixtureGit(t *testing.T, dir string, args ...string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -29,7 +28,6 @@ func fixtureGit(t *testing.T, dir string, args ...string) []byte {
 	return out
 }
 
-// fixture creates a committed, entirely synthetic repository without a network remote.
 func fixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -44,7 +42,6 @@ func fixture(t *testing.T) string {
 	return dir
 }
 
-// write changes only an explicitly named file within a test fixture.
 func write(t *testing.T, dir, name, text string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
@@ -260,9 +257,6 @@ func TestExecutableModeChangesArePartOfCapturedIdentity(t *testing.T) {
 	}
 }
 
-// Capture keeps the unified diff of each changed text file, with context and a header
-// naming the repository path (or /dev/null for a side the file is absent on), beside
-// the changed lines it derives from the same patch.
 func TestCaptureKeepsTheUnifiedDiffOfEachChangedTextFile(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "code.txt", "old\nnew\n")
@@ -289,8 +283,6 @@ func TestCaptureKeepsTheUnifiedDiffOfEachChangedTextFile(t *testing.T) {
 	}
 }
 
-// Guidance comes from the base revision only: a working-tree edit of it is part of
-// the change, and a file over the limit or not text is ignored with a reason.
 func TestGuidanceIsReadFromTheBaseRevisionWithinItsBounds(t *testing.T) {
 	dir := fixture(t)
 	if err := os.MkdirAll(filepath.Join(dir, ".diffuse"), 0o700); err != nil {

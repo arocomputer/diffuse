@@ -1,9 +1,4 @@
-// Command evals scores the configured reviewer against labelled changes, so a prompt, model,
-// or experiment is judged by numbers. It is development tooling run through
-// `./x evals`, not part of the diffuse binary.
-//
-// Every case's admitted source is sent to the configured provider: running
-// this is an explicit, operator-authorized act and never part of ./x check.
+// Command evals runs the configured reviewer on labelled changes and scores its findings.
 package main
 
 import (
@@ -33,6 +28,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Usage: ./x evals [flags] [DIR]\nDIR is one case (it holds case.json), or holds <case>/case.json or <group>/<case>/case.json, each with repo/ or base/ and head/ (default ./evals).")
 		flags.PrintDefaults()
 	}
+	verify := flags.Bool("verify", false, "independently verify new findings before scoring")
 	repeat := flags.Int("repeat", 1, "attempts per case, to expose run-to-run variance (1-20)")
 
 	format := flags.String("format", "text", "output format: text or json")
@@ -68,6 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	blocked := false
 attempts:
 	for _, c := range cases {
+		c.Verify = *verify
 		for attempt := 1; attempt <= *repeat; attempt++ {
 			if ctx.Err() != nil {
 				break
@@ -89,9 +86,10 @@ attempts:
 	if *format == "json" {
 		if json.NewEncoder(stdout).Encode(struct {
 			Profile string  `json:"profile"`
+			Verify  bool    `json:"verify"`
 			Runs    []Run   `json:"runs"`
 			Summary Summary `json:"summary"`
-		}{used.Digest, runs, summary}) != nil {
+		}{used.Digest, *verify, runs, summary}) != nil {
 			return 3
 		}
 	} else {
@@ -106,8 +104,6 @@ attempts:
 	return 0
 }
 
-// evalOnce reviews one case and scores the result. Failures to open or prepare a case
-// are failed runs, never silently skipped.
 func evalOnce(ctx context.Context, client engine.Investigator, c Case, attempt int) Run {
 	run := Run{Case: c.Name, Attempt: attempt, Outcome: report.Failed}
 	repo, base, working, cleanup, err := c.Open(ctx)
@@ -117,7 +113,7 @@ func evalOnce(ctx context.Context, client engine.Investigator, c Case, attempt i
 	}
 	defer cleanup()
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	prepared, err := engine.Prepare(captureCtx, repo, engine.Preparation{Capture: capture.Options{Base: base, Committed: !working}})
+	prepared, err := engine.Prepare(captureCtx, repo, engine.Preparation{Verify: c.Verify, Capture: capture.Options{Base: base, Committed: !working}})
 	cancel()
 	if err != nil {
 		run.Reason = "preparation failed"
@@ -135,8 +131,6 @@ func evalOnce(ctx context.Context, client engine.Investigator, c Case, attempt i
 	return run
 }
 
-// lastLines returns at most n trailing non-empty lines of text, the end of a
-// reviewer's log, where the error is.
 func lastLines(text string, n int) []string {
 	var lines []string
 	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
@@ -176,6 +170,8 @@ func printResults(out io.Writer, runs []Run, s Summary) {
 		return fmt.Sprintf("%.0f%%", *p*100)
 	}
 	fmt.Fprintf(out, "\n%d run(s), %d incomplete. Precision %s, recall %s (%d matched, %d unmatched, %d missed).\n", s.Runs, s.Incomplete, rate(s.Precision), rate(s.Recall), s.Matched, s.Unmatched, s.Missed)
+	fmt.Fprintf(out, "Detected %d, exact anchors %d, opposite anchors %d. Caller citations %d/%d. Severity correct %d/%d, too high %d.\n", s.Detected, s.Exact, s.Opposite, s.Cited, s.Callers, s.Correct, s.Rated, s.Overrated)
+	fmt.Fprintf(out, "Stable completed repeats %d/%d. Tool calls %d.\n", s.StableCases, s.RepeatedCases, s.ToolCalls)
 	fmt.Fprintf(out, "Clean cases scored: %d passed, %d with findings, %d inconclusive.\n", s.CleanPasses, s.CleanRunsWithNoise, s.CleanRuns-s.CleanPasses-s.CleanRunsWithNoise)
 	fmt.Fprintf(out, "Provider requests: %d; elapsed %.1fs", s.Requests, float64(s.ElapsedMillis)/1000)
 	if s.AllUsageKnown {

@@ -1,0 +1,164 @@
+package config
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"syscall"
+	"time"
+
+	"github.com/arocomputer/diffuse/src/store/home"
+)
+
+// Plan retains the host and registration across sign-outs. ID tokens and
+// email addresses are unnecessary for a subsequent authorization.
+type Plan struct {
+	Host    string   `json:"host"`
+	Client  string   `json:"client_id,omitempty"`
+	Subject string   `json:"subject,omitempty"`
+	Access  string   `json:"access_token,omitempty"`
+	Refresh string   `json:"refresh_token,omitempty"`
+	Expires int64    `json:"expires_at,omitempty"`
+	Scopes  []string `json:"scopes,omitempty"`
+	Models  []string `json:"models,omitempty"`
+}
+
+func readPlan(path string) (Plan, error) {
+	var p Plan
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return p, nil
+	}
+	data, err := readPrivate(path, 64<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		return p, nil
+	}
+	if err != nil {
+		return p, err
+	}
+	if json.Unmarshal(data, &p) != nil || !p.valid() {
+		return Plan{}, errors.New("invalid saved ChatGPT registration")
+	}
+	return p, nil
+}
+
+func (p Plan) valid() bool {
+	if p.Host == "" || (p.Client == "") != (p.Subject == "") {
+		return false
+	}
+	if p.Access == "" && p.Refresh == "" {
+		return true
+	}
+	return p.Client != "" && ValidKey(p.Access) && ValidKey(p.Refresh) && p.Expires > 0 && slices.Contains(p.Scopes, "chatgpt.tokens.use.direct")
+}
+
+// PlanModels lists models visible at the last sign-in without refreshing a token.
+func PlanModels() ([]Model, error) {
+	dir, err := home.Dir()
+	if err != nil {
+		return nil, err
+	}
+	p, err := readPlan(filepath.Join(dir, "chatgpt.key"))
+	if err != nil || p.Access == "" {
+		return nil, err
+	}
+	var models []Model
+	for _, slug := range p.Models {
+		id := ChatGPT + "/" + slug
+		if HostedModelID(id) {
+			models = append(models, Model{ID: id})
+		}
+	}
+	return models, nil
+}
+
+func (s Settings) planCredential() (string, string, error) {
+	path, err := s.KeyPath()
+	if err != nil {
+		return "", "", err
+	}
+	if path == "" {
+		return "", "", errors.New("invalid ChatGPT destination")
+	}
+	p, err := readPlan(path)
+	if err != nil {
+		return "", "", err
+	}
+	if p.Access == "" {
+		return "", "run 'diffuse login chatgpt' to sign in", nil
+	}
+	if p.Expires <= time.Now().UnixMilli() {
+		return p.Access, "saved ChatGPT session, renewal required on next review", nil
+	}
+	return p.Access, "saved ChatGPT session", nil
+}
+
+// UpdatePlan serializes the whole exchange. A rotating refresh token must
+// reach disk before another process reads it. Lock the directory because
+// atomic writes replace the credential file's inode.
+func UpdatePlan(ctx context.Context, update func(*Plan) error) error {
+	s := Settings{Provider: ChatGPT, Endpoint: plan.Endpoint}
+	path, err := s.LoginPath()
+	if err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	for {
+		err = syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("timed out waiting for another ChatGPT session")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	p, err := readPlan(path)
+	if err != nil {
+		return err
+	}
+	save := func() error {
+		if _, err := s.LoginPath(); err != nil {
+			return err
+		}
+		if !p.valid() {
+			return errors.New("invalid ChatGPT session")
+		}
+		data, err := json.Marshal(p)
+		if err != nil || len(data) > 64<<10 {
+			return errors.New("could not encode ChatGPT session within size limit")
+		}
+		return home.WriteFile(path, data)
+	}
+	if p.Host == "" {
+		var id [16]byte
+		rand.Read(id[:])
+		id[6] = id[6]&15 | 64
+		id[8] = id[8]&63 | 128
+		p.Host = fmt.Sprintf("urn:uuid:%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+		if err := save(); err != nil {
+			return err
+		}
+	}
+	before := p
+	if err := update(&p); err != nil {
+		return err
+	}
+	if reflect.DeepEqual(before, p) {
+		return nil
+	}
+	return save()
+}

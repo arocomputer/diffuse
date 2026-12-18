@@ -13,8 +13,7 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// Policy is operator-supplied, never loaded from repository configuration.
-// Exact-path allows override automatic rules, but cannot conflict with Deny.
+// Policy specifies operator overrides for exact repository paths.
 type Policy struct {
 	Allow []string
 	Deny  []string
@@ -26,9 +25,7 @@ type Exclusion struct {
 	Reason string `json:"reason"`
 }
 
-// Disclose clones admitted source from both sides and strips withheld diff quotes and
-// diffs. Changed files with a binary revision cannot receive full text coverage.
-// The rules are conservative heuristics and can miss sensitive data.
+// Disclose filters both revisions and binds the admitted bytes and exclusions to the change identity.
 func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	allow, deny := map[string]bool{}, map[string]bool{}
 	for i, list := range [][]string{policy.Allow, policy.Deny} {
@@ -125,7 +122,6 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 		}
 	}
 	out.directoryGuides(ordered, withheld)
-	// Sort policy copies, not caller-owned slices, for stable scope identity.
 	policy.Allow = append([]string(nil), policy.Allow...)
 	sort.Strings(policy.Allow)
 	policy.Deny = append([]string(nil), policy.Deny...)
@@ -165,15 +161,28 @@ func (s *Snapshot) directoryGuides(paths []string, withheld map[string]bool) {
 	}
 }
 
-// binaryChange checks both sides because full coverage requires a textual diff.
 func binaryChange(name string, base, head map[string]File) bool {
 	return !textSource(base[name].Content) || !textSource(head[name].Content)
+}
+
+// CheckGuidance applies the same size, text and credential checks to personal rules.
+func CheckGuidance(text string) error {
+	if why := guidanceProblem([]byte(text)); why != "" {
+		return fmt.Errorf("invalid local rules: %s", why)
+	}
+	if why := sensitive(GuidancePath, []byte(text)); why != "" {
+		return fmt.Errorf("invalid local rules: %s", why)
+	}
+	return nil
 }
 
 // sensitive examines both revisions so deleting a credential cannot disclose it.
 func sensitive(name string, contents ...[]byte) string {
 	lower := strings.ToLower(name)
 	base := path.Base(lower)
+	if strings.Contains("/"+lower, "/.diffuse/") && !strings.HasSuffix("/"+lower, "/"+GuidancePath) {
+		return "private Diffuse data"
+	}
 	if base == ".env" || strings.HasPrefix(base, ".env.") || base == "credentials" || base == "credentials.json" || base == "auth.json" || base == "id_rsa" || base == "id_ed25519" || strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") || strings.HasSuffix(base, ".p12") {
 		return "sensitive path"
 	}

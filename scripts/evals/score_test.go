@@ -16,7 +16,6 @@ func finding(path string, line int) report.Finding {
 	return report.Finding{Path: path, Line: line, Title: "t"}
 }
 
-// counts is a score's four numbers: findings, matched, unmatched, missed.
 func counts(s Score) [4]int { return [4]int{s.Findings, s.Matched, s.Unmatched, s.Missed} }
 
 func TestMatchPairsEachFindingWithAtMostOneExpectedDefect(t *testing.T) {
@@ -127,9 +126,6 @@ func TestLoadValidatesCases(t *testing.T) {
 	}
 }
 
-// TestSharedCorpusLabelsPointAtRealChangedLines builds every shipped case into a Git
-// repository, captures it as `review` would, and checks each expected defect is a
-// commentable changed line, so a label can never silently drift off its code.
 func TestSharedCorpusLabelsPointAtRealChangedLines(t *testing.T) {
 	cases, err := Load("../../evals")
 	if err != nil {
@@ -154,8 +150,10 @@ func TestSharedCorpusLabelsPointAtRealChangedLines(t *testing.T) {
 			t.Errorf("%s: the change is empty", c.Name)
 		}
 		for _, e := range c.Expected {
+			alternate := e.Alternate == 0
 			found := false
 			for _, line := range request.Lines {
+				alternate = alternate || line.Path == e.Path && line.Line == e.Alternate && line.Removed != e.Removed
 				found = found || (line.Path == e.Path && line.Line == e.Line && line.Removed == e.Removed)
 			}
 			if ref := e.Support; ref.Path != "" {
@@ -164,9 +162,30 @@ func TestSharedCorpusLabelsPointAtRealChangedLines(t *testing.T) {
 					t.Errorf("%s: missing caller %+v", c.Name, ref)
 				}
 			}
-			if !found {
+			if !found || !alternate {
 				t.Errorf("%s: expected defect %+v is not a changed line", c.Name, e)
 			}
 		}
+	}
+}
+
+func TestDiagnosticsNeverRelaxThePrimaryMatch(t *testing.T) {
+	ref := report.Citation{Path: "caller.go", Line: 2}
+	c := Case{Expected: []Expected{{Path: "a.go", Line: 5, Alternate: 7, Severity: report.P1, Support: ref}}}
+	score := Match(c, []report.Finding{{Path: "a.go", Line: 7, Removed: true, Severity: report.P0}})
+	if score.Matched != 0 || score.Missed != 1 || score.Unmatched != 1 || score.Detected != 1 || score.Opposite != 1 || score.Cited != 0 || score.Callers != 1 || score.Overrated != 1 {
+		t.Fatal(score)
+	}
+}
+
+func TestStableCasesRequireCompletedReviewsAndConsistentPriorities(t *testing.T) {
+	a := Run{Case: "one", Outcome: report.Completed, Findings: []report.Finding{{Line: 2, Severity: report.P1}}}
+	b := Run{Case: "two", Outcome: report.Completed}
+	c := Run{Case: "three", Outcome: report.Partial}
+	changed := a
+	changed.Findings = []report.Finding{{Line: 2, Severity: report.P0}}
+	got := Summarize(nil, []Run{a, changed, b, b, c, c})
+	if got.RepeatedCases != 3 || got.StableCases != 1 {
+		t.Fatal(got)
 	}
 }

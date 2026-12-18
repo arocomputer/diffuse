@@ -119,6 +119,9 @@ func accountMenu(pick picker, disconnect bool, out, stderr io.Writer) error {
 		note := ""
 		if stored {
 			note = "saved key"
+			if p.ID == config.ChatGPT {
+				note = "signed in"
+			}
 		}
 		if os.Getenv(p.KeyEnv) != "" {
 			note = p.KeyEnv + " set"
@@ -137,21 +140,30 @@ func accountMenu(pick picker, disconnect bool, out, stderr io.Writer) error {
 		return err
 	}
 	provider := choices[i].Label
-	args := []string{"login", provider}
+
 	if disconnect || provider == "opencode" {
 		action := "Save an unverified OpenCode key offline"
-		args = append(args, "--offline")
 		if disconnect {
-			action = "Remove saved key for " + provider
-			args = []string{"logout", provider}
+			action = "Sign out of " + provider
 		}
 		confirm, err := pick(action+"?", []term.Choice{{Label: "Cancel"}, {Label: action}}, 0)
 		if err != nil || confirm == 0 {
 			return err
 		}
 	}
-	auth(args, out, stderr)
-	return nil
+	if disconnect {
+		logout(provider, out, stderr)
+		return nil
+	}
+	if provider == config.ChatGPT {
+		_, err := signInChatGPT(stderr, "")
+		return err
+	}
+	profile, err := (config.Settings{Provider: provider}).Resolve()
+	if err != nil {
+		return err
+	}
+	return enterKey(profile, stderr, provider == "opencode")
 }
 
 func saveSettings(path string, s config.Settings) error {
@@ -201,6 +213,11 @@ func chooseModel(t *term.Term, path string, s config.Settings, multi bool) error
 	if err != nil {
 		t.Warn("Using built-in models", term.Text(err.Error()))
 	}
+	planModels, err := config.PlanModels()
+	if err != nil {
+		return err
+	}
+	models = append(models, planModels...)
 	if len(models) == 0 {
 		t.Say("Use Refresh models for more choices.")
 	}
@@ -262,7 +279,9 @@ func modelChoices(s config.Settings, saved []string, models []config.Model, mult
 		if p.ID == s.Provider && s.APIKeyEnv != "" && s.APIKeyEnv != p.KeyEnv {
 			connected[p.ID] = os.Getenv(s.APIKeyEnv) != ""
 		}
-		entries[p.ID+"/"+p.Model] = "Built-in · tools"
+		if p.Model != "" {
+			entries[p.ID+"/"+p.Model] = "Built-in · tools"
+		}
 	}
 	for _, id := range s.Models {
 		if entries[id] == "" {

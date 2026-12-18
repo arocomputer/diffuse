@@ -1,5 +1,3 @@
-// The check run: an honest conclusion for the commit without blocking merges.
-
 package github
 
 import (
@@ -10,10 +8,7 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// checkOutput maps the result to a check: success only for a completed review with no
-// findings, failure only when the review failed, neutral otherwise, so the check
-// informs without blocking merges. The title carries the counts in one line and says
-// when the review is partial; the summary then gives the reason.
+// checkOutput reserves success for complete reviews without issues.
 func checkOutput(result engine.ReviewResult, view engine.View) (title, summary, conclusion string) {
 	rep := result.Report
 	coverage := view.Coverage()
@@ -21,9 +16,6 @@ func checkOutput(result engine.ReviewResult, view engine.View) (title, summary, 
 	case report.Failed:
 		return "Review failed", safe("The review could not be completed: "+rep.Reason, 1000), "failure"
 	case report.Cancelled:
-		// GitHub's own value for a run stopped before it concluded. `neutral` would say
-		// the review ran and took no position; a cancelled one took none because it
-		// never finished, and the check should read that way.
 		return "Cancelled", "The review was cancelled.", "cancelled"
 	}
 	conclusion = "neutral"

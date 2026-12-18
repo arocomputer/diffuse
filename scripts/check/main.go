@@ -1,7 +1,4 @@
-// Command check checks local documentation links, shared toolchain pins, dependency
-// licenses, the import rules between the packages under src (described in
-// src/README.md) and that their Go files are named one lowercase word.
-// It uses only the standard library and never fetches documentation URLs.
+// Command check validates documentation links, dependencies and source layout.
 package main
 
 import (
@@ -20,8 +17,7 @@ import (
 var markdownLink = regexp.MustCompile(`!?\[[^\]]*\]\(([^\s)]+)\)`)
 var goDirective = regexp.MustCompile(`(?m)^go ([0-9]+\.[0-9]+\.[0-9]+)$`)
 
-// checkLinks validates file destinations of inline Markdown links, not anchors,
-// reference-style links, external URLs or proposed command examples.
+// checkLinks checks inline links to local files, ignoring URL fragments.
 func checkLinks(root string) error {
 	return filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -62,8 +58,6 @@ func checkLinks(root string) error {
 	})
 }
 
-// checkPins keeps the developer version file on the exact patch release declared in
-// go.mod, so ./x, CI and the release workflow all use one toolchain.
 func checkPins(root string) error {
 	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
@@ -83,11 +77,8 @@ func checkPins(root string) error {
 	return nil
 }
 
-// allowedLicenses are the permissive licenses a dependency may use. A dependency
-// under anything else, or with no recognizable license file, fails the check.
 var allowedLicenses = map[string]bool{"MIT": true, "BSD-2-Clause": true, "BSD-3-Clause": true, "ISC": true, "Apache-2.0": true}
 
-// classifyLicense names a license from its text, or returns "" when unrecognized.
 func classifyLicense(text string) string {
 	switch {
 	case strings.Contains(text, "Apache License") && strings.Contains(text, "Version 2.0"):
@@ -104,7 +95,6 @@ func classifyLicense(text string) string {
 	return ""
 }
 
-// moduleLicense reads a module directory's license file and classifies it.
 func moduleLicense(dir string) string {
 	for _, name := range []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "LICENCE"} {
 		if data, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
@@ -114,9 +104,7 @@ func moduleLicense(dir string) string {
 	return ""
 }
 
-// checkLicenses requires every third-party module that provides a built package to
-// carry an allowed license, so a dependency update cannot silently change what
-// Diffuse's Apache-2.0 distribution includes.
+// checkLicenses verifies licenses for modules that supply built packages.
 func checkLicenses(root string) error {
 	cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{.Module.Path}}|{{.Module.Dir}}|{{.Module.Main}}{{end}}", "./...")
 	cmd.Dir = root
@@ -139,29 +127,24 @@ func checkLicenses(root string) error {
 	return nil
 }
 
-// imports lists, for each package under src, the packages of this module it may
-// import; nil means any (the cli program wires everything together). Dependencies
-// point from the CLI through the harness to the engine and captured source.
+// imports defines the allowed dependencies between application packages.
 var imports = map[string][]string{
 	"engine/report":  {},
 	"engine/capture": {"engine/report"},
 	"engine":         {"engine/report", "engine/capture"},
-	"harness/tools":  {"engine/report", "engine/capture"},
+	"harness/tools":  {"engine/report", "engine/capture", "store/home"},
 	"harness":        {"harness/tools", "engine", "engine/report", "engine/capture", "store/config"},
 	"store/home":     {},
 	"store/config":   {"store/home"},
 	"store/reviews":  {"store/home", "engine", "engine/report"},
 	"publish/github": {"engine", "engine/report"},
 	"cli/term":       {},
-	"cli/review":     {"cli/term", "cli/manage", "harness", "engine", "engine/report", "engine/capture", "publish/github", "store/config", "store/reviews"},
+	"cli/review":     {"store/home", "cli/term", "cli/manage", "harness", "engine", "engine/report", "engine/capture", "publish/github", "store/config", "store/reviews"},
 	"cli/manage":     {"cli/term", "harness", "store/config", "store/home"},
 	"cli/complete":   {"store/config"},
 	"cli":            nil,
 }
 
-// importProblems compares the rules with the real import graph. actual maps each
-// package under src to the module packages it imports; every package needs a rule,
-// every rule a package, and no package may import beyond its rule.
 func importProblems(rules, actual map[string][]string) []string {
 	var problems []string
 	for pkg, imported := range actual {
@@ -188,7 +171,6 @@ func importProblems(rules, actual map[string][]string) []string {
 	return problems
 }
 
-// checkImports enforces the dependency boundaries in src/README.md.
 func checkImports(root string) error {
 	list := exec.Command("go", "list", "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./src/...")
 	list.Dir = root
@@ -214,8 +196,6 @@ func checkImports(root string) error {
 	return nil
 }
 
-// nameProblems returns the Go files among names whose base name is not one lowercase
-// word: an underscore is allowed only as the _test.go suffix.
 func nameProblems(names []string) []string {
 	var problems []string
 	for _, name := range names {
@@ -229,8 +209,6 @@ func nameProblems(names []string) []string {
 	return problems
 }
 
-// checkNames keeps Go file names under src one lowercase word (plus _test.go), so the
-// folder and the package say what a prefix used to.
 func checkNames(root string) error {
 	var names []string
 	err := filepath.WalkDir(filepath.Join(root, "src"), func(name string, entry fs.DirEntry, err error) error {
@@ -248,7 +226,6 @@ func checkNames(root string) error {
 	return nil
 }
 
-// main runs the check from the repository root supplied by ./x.
 func main() {
 	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkImports, checkNames} {
 		if err := check("."); err != nil {

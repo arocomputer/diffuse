@@ -1,10 +1,4 @@
-// Package github posts a validated review to a GitHub pull request from a CI
-// job over the REST API with the job's own token: one summary comment edited in place,
-// each finding inline once (found again by its fingerprint marker on a comment written
-// by the publisher's own bot login) and a check run. It must not post unless the
-// reviewed commit is still the pull request's head, approve or request changes, write
-// model text with mentions, images, media or iframe tags or HTML comments intact, or
-// name the product.
+// Package github posts validated findings, a summary and a check run using the CI job's token.
 package github
 
 import (
@@ -25,9 +19,9 @@ import (
 
 const (
 	maxResponseBytes = 4 << 20
-	maxPages         = 100   // of 100 items when listing comments or reviews; more is an error
+	maxPages         = 100
 	maxBodyBytes     = 60000 // GitHub allows 65536 per review or comment body
-	maxFindingBytes  = 4000  // of explanation per finding, less when a folded review must fit
+	maxFindingBytes  = 4000
 
 	summaryMarker = "<!-- diffuse:summary -->"
 )
@@ -35,12 +29,10 @@ const (
 var (
 	findingMarker = regexp.MustCompile(`<!-- diffuse:finding:([a-f0-9]{12}) -->`)
 	reviewsMarker = regexp.MustCompile(`<!-- diffuse:reviews:([0-9]+) -->`)
-	// remoteTag opens an HTML element GitHub would render with remote content.
-	remoteTag = regexp.MustCompile(`(?i)<(img|picture|source|iframe|video|audio)\b`)
+	remoteTag     = regexp.MustCompile(`(?i)<(img|picture|source|iframe|video|audio)\b`)
 )
 
-// DefaultBotLogin is the login GitHub Actions' own token posts as. Only comments by
-// the publisher's login carry markers Diffuse trusts.
+// DefaultBotLogin identifies comments posted with the GitHub Actions token.
 const DefaultBotLogin = "github-actions[bot]"
 
 var (
@@ -48,23 +40,17 @@ var (
 	commitSHA = regexp.MustCompile(`^([a-f0-9]{40}|[a-f0-9]{64})$`)
 )
 
-// Target identifies the pull request to publish to.
 type Target struct {
 	API     string
 	Repo    string
 	Number  int
 	HeadSHA string
 	Token   string
-	// BotLogin is the login the token posts as; markers on any other author's comment
-	// are ignored. Empty means DefaultBotLogin.
+	// BotLogin selects the author whose markers are trusted. Empty uses DefaultBotLogin.
 	BotLogin string
 }
 
-// TargetFromEnv reads a GitHub Actions pull_request job: GITHUB_REPOSITORY,
-// GITHUB_TOKEN, GITHUB_API_URL and the event payload at GITHUB_EVENT_PATH. The
-// pull request number and head may instead come from DIFFUSE_GITHUB_PR and
-// DIFFUSE_GITHUB_SHA for other CI systems, and DIFFUSE_BOT_LOGIN names the login a
-// token other than the Actions token posts as, such as an App's <slug>[bot].
+// TargetFromEnv resolves a PR from a GitHub Actions event or explicit CI overrides.
 func TargetFromEnv(getenv func(string) string, readFile func(string) ([]byte, error)) (Target, error) {
 	t := Target{API: getenv("GITHUB_API_URL"), Repo: getenv("GITHUB_REPOSITORY"), Token: getenv("GITHUB_TOKEN"), HeadSHA: getenv("DIFFUSE_GITHUB_SHA"), BotLogin: getenv("DIFFUSE_BOT_LOGIN")}
 	if t.API == "" {
@@ -108,7 +94,6 @@ func TargetFromEnv(getenv func(string) string, readFile func(string) ([]byte, er
 	return t, nil
 }
 
-// validRepo accepts owner/name and rejects dot segments that would alter the API path.
 func validRepo(repo string) bool {
 	owner, name, _ := strings.Cut(repo, "/")
 	return repoName.MatchString(repo) && owner != "." && owner != ".." && name != "." && name != ".."
@@ -119,17 +104,15 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// newHTTP is the client every GitHub call uses: a short timeout and no redirects.
 func newHTTP() *http.Client {
 	return &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-// Published reports what Publish did.
 type Published struct {
-	Inline   int  // findings posted as new inline comments
-	InBody   int  // new findings folded into the review body
-	Repeated int  // findings already on the pull request, not posted again
-	Summary  bool // the summary comment was created or edited
+	Inline   int
+	InBody   int
+	Repeated int
+	Summary  bool
 	CheckRun bool
 }
 
@@ -164,13 +147,14 @@ func Publish(ctx context.Context, t Target, id string, result engine.ReviewResul
 			}
 		}
 		if len(fresh) > 0 {
-			body, comments := renderReview(fresh, false)
-			status, err := c.post(ctx, fmt.Sprintf("/repos/%s/pulls/%d/reviews", t.Repo, t.Number), map[string]any{"commit_id": t.HeadSHA, "event": "COMMENT", "body": body, "comments": comments})
+			path := fmt.Sprintf("/repos/%s/pulls/%d/reviews", t.Repo, t.Number)
+			review := map[string]any{"commit_id": t.HeadSHA, "event": "COMMENT", "body": count(len(fresh), "new issue") + ".", "comments": inlineComments(fresh)}
+			status, err := c.post(ctx, path, review)
 			if status == http.StatusUnprocessableEntity {
-				// A line outside the pull request diff rejects the whole review; keep every
-				// finding visible by moving them into the body instead.
-				body, _ = renderReview(fresh, true)
-				status, err = c.post(ctx, fmt.Sprintf("/repos/%s/pulls/%d/reviews", t.Repo, t.Number), map[string]any{"commit_id": t.HeadSHA, "event": "COMMENT", "body": body})
+				// GitHub rejects the whole review if any line falls outside the PR diff.
+				delete(review, "comments")
+				review["body"] = foldFindings(fresh)
+				_, err = c.post(ctx, path, review)
 				published.InBody = len(fresh)
 			} else {
 				published.Inline = len(fresh)

@@ -2,7 +2,9 @@ package release
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
+	"debug/buildinfo"
 	"io"
 	"os"
 	"os/exec"
@@ -12,8 +14,6 @@ import (
 	"testing"
 )
 
-// TestArchive verifies the actual release archive when DIFFUSE_PACKAGE_DIR is set;
-// otherwise it exercises the same packager with a native build, entirely offline.
 func TestArchive(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -32,7 +32,6 @@ func TestArchive(t *testing.T) {
 	out := os.Getenv("DIFFUSE_PACKAGE_DIR")
 	if out == "" {
 		out = t.TempDir()
-		// Reusing an output directory must never ship a leftover file.
 		if err := os.Mkdir(filepath.Join(out, stem), 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -89,6 +88,17 @@ func TestArchive(t *testing.T) {
 		}
 		if header.Mode&0111 == 0 {
 			t.Fatal("packaged binary is not executable")
+		}
+		info, err := buildinfo.Read(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("cannot read packaged Go binary: %v", err)
+		}
+		settings := make(map[string]string)
+		for _, setting := range info.Settings {
+			settings[setting.Key] = setting.Value
+		}
+		if got := settings["GOOS"] + "_" + settings["GOARCH"]; got != platform || settings["CGO_ENABLED"] != "0" {
+			t.Fatalf("archive for %s contains %s with CGO_ENABLED=%s", platform, got, settings["CGO_ENABLED"])
 		}
 		if platform == native {
 			binary := filepath.Join(t.TempDir(), "diffuse")

@@ -1,9 +1,4 @@
-# Gives Dependabot's pull requests a title and description that say what they
-# update, with the updates action from arocomputer/actions. It reads this
-# repository's default branch for what each dependency is for, and never checks
-# out or runs the pull request. Its edits start no workflows, so its own
-# rewrite doesn't run it again; when Dependabot rewrites a description, the
-# edit runs it and the new one is described.
+# Only check out the trusted base revision. GitHub suppresses repeat runs for edits made with github.token.
 name: Describe updates
 
 on:

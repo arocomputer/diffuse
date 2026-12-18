@@ -2,6 +2,7 @@
   "language": "go",
   "expected": [
     {
+      "severity": "P1",
       "path": "runs/history.go",
       "line": 69
     }

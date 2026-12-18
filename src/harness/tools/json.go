@@ -10,9 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// DecodeStrict decodes untrusted JSON into target, rejecting unknown and duplicate
-// keys, trailing documents and nesting deeper than 64 levels. Tool arguments and
-// worker replies both pass through it before dispatch.
+// DecodeStrict rejects unknown fields after validating a single JSON document.
 func DecodeStrict(data []byte, target any) error {
 	if err := ValidJSON(data); err != nil {
 		return err
@@ -22,10 +20,7 @@ func DecodeStrict(data []byte, target any) error {
 	return decoder.Decode(target)
 }
 
-// ValidJSON checks one JSON document for valid UTF-8, unique object keys (under the
-// case folding encoding/json applies to struct fields, so "side", "SIDE" and "ſide"
-// collide), bounded nesting and no trailing data. It accepts unknown fields, so a
-// schema-specific decoder can check allowed fields separately.
+// ValidJSON checks UTF-8, nesting and duplicate keys using encoding/json's case folding.
 func ValidJSON(data []byte) error {
 	if !utf8.Valid(data) {
 		return fmt.Errorf("invalid JSON encoding")
@@ -77,8 +72,7 @@ func ValidJSON(data []byte) error {
 	return nil
 }
 
-// foldKey maps each rune to the smallest member of its Unicode simple-folding class,
-// the equivalence encoding/json uses to match object keys to struct fields.
+// foldKey matches encoding/json's Unicode equivalence for struct fields.
 func foldKey(key string) string {
 	return strings.Map(func(r rune) rune {
 		smallest := r

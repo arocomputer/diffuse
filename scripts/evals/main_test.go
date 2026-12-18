@@ -29,9 +29,6 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-// TestEvalToolScoresAProfileAgainstLabelledCases drives the whole tool: a profile, two
-// cases built from base/head trees, a stub provider that always reports the same
-// finding, and the resulting precision, recall and clean-case noise.
 func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +103,6 @@ func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 	}
 }
 
-// A billing rejection should neither repeat across cases nor score as a missed bug.
 func TestProviderPaymentRequiredStopsEvaluation(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

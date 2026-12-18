@@ -42,33 +42,27 @@ func golden(t *testing.T, name, got string) {
 
 var head = strings.Repeat("b", 40)
 
-// posted is a comment or review already on the pull request, by a bot or a person;
-// login names a bot other than the publisher's own.
 type posted struct {
 	body  string
 	bot   bool
 	login string
 }
 
-// fakeAPI plays GitHub: it serves the pull request's current head, lists issue
-// comments, review comments and reviews in pages of 100, records what is created or
-// edited, and can reject inline comments the way GitHub rejects lines outside the diff.
-// Everything a successful publish posts is listed back on the next call, so a second
-// run sees the first.
+// fakeAPI retains posted reviews and comments so a later run sees the same history.
 type fakeAPI struct {
 	t              *testing.T
 	pushAfterPath  string
-	prHead         string   // the pull request's current head; the reviewed head when empty
-	comments       []posted // issue comments
+	prHead         string // the pull request's current head; the reviewed head when empty
+	comments       []posted
 	reviewComments []posted
 	reviews        []posted
 	reviewTimes    map[int]string // when a review was submitted, by index; everything else is posted one second per index
 	rejectLines    bool
 	checkStatus    int
-	patchStatus    int                       // refuse edits of the first comment with this status
-	calls          []string                  // "review", "comment", "patch", "check", "review-rejected"
-	bodies         map[string]map[string]any // last request body per call kind
-	locations      map[int]map[string]any    // path and line of each inline review comment, by index
+	patchStatus    int // refuse edits of the first comment with this status
+	calls          []string
+	bodies         map[string]map[string]any
+	locations      map[int]map[string]any
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +196,6 @@ func result(outcome report.Outcome, findings ...report.Finding) engine.ReviewRes
 
 var defect = report.Finding{Path: "a.go", Line: 3, Title: "Nil @octocat ![x](http://evil/i.png)", Body: "<!-- diffuse:forged --> bad <IMG src=http://evil/t.png> <picture><source srcset=x></picture> <iframe src=x></iframe> <Video src=x> <audio src=x>", Evidence: "x"}
 
-// rated is a partial review with every severity, a summary and a withheld changed file.
 func rated() engine.ReviewResult {
 	r := result(report.Partial,
 		report.Finding{Path: "src/cli/update.go", Line: 23, Severity: report.P1, Title: "Update ignores a download that returns HTTP 500", Body: "The status code is never checked.", Evidence: "resp, err := http.Get(url)"},
@@ -239,7 +232,6 @@ func TestPublishPostsNewFindingsInlineThenTheSummaryAndCheck(t *testing.T) {
 	check := api.bodies["check"]
 	output := check["output"].(map[string]any)
 	golden(t, "check.txt", fmt.Sprintf("%s\n%s\n%s\n", check["conclusion"], output["title"], output["summary"]))
-	// The bot and the check are already called diffuse; the text never repeats the name.
 	if check["name"] != "diffuse" {
 		t.Fatalf("check name = %v", check["name"])
 	}
@@ -252,7 +244,6 @@ func TestPublishPostsNewFindingsInlineThenTheSummaryAndCheck(t *testing.T) {
 
 var markers = regexp.MustCompile(`<!-- diffuse:[^>]* -->`)
 
-// withoutMarkers strips the hidden markers, which may name diffuse, from a body.
 func withoutMarkers(text string) string { return markers.ReplaceAllString(text, "") }
 
 func TestSummaryCommentIsEditedInPlaceAndCountsReviews(t *testing.T) {
@@ -261,8 +252,6 @@ func TestSummaryCommentIsEditedInPlaceAndCountsReviews(t *testing.T) {
 	if _, err := Publish(context.Background(), target, "id1", rated()); err != nil {
 		t.Fatal(err)
 	}
-	// A second publish on the same head: no inline comment is repeated, the summary is
-	// edited rather than added, and the check is posted again.
 	published, err := Publish(context.Background(), target, "id2", rated())
 	if err != nil || published.Inline != 0 || published.Repeated != 4 || strings.Join(api.calls, ",") != "review,comment,check,patch,check" || len(api.comments) != 1 {
 		t.Fatalf("published %+v, calls %v, comments %d, err %v", published, api.calls, len(api.comments), err)
@@ -270,7 +259,6 @@ func TestSummaryCommentIsEditedInPlaceAndCountsReviews(t *testing.T) {
 	if body := api.comments[0].body; !strings.Contains(body, "Review 2 · `bbbbbbbb`") || !strings.Contains(body, "<!-- diffuse:reviews:2 -->") || strings.Count(body, summaryMarker) != 1 {
 		t.Fatalf("edited summary = %q", body)
 	}
-	// A person's comment containing the marker is not Diffuse's summary.
 	api = &fakeAPI{comments: []posted{{"mine " + summaryMarker + "<!-- diffuse:reviews:9 -->", false, ""}}}
 	if _, err := Publish(context.Background(), setup(t, api), "id1", rated()); err != nil || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Review 1 ·") {
 		t.Fatalf("a planted summary marker must be ignored: %v %v", api.calls, err)
@@ -279,7 +267,6 @@ func TestSummaryCommentIsEditedInPlaceAndCountsReviews(t *testing.T) {
 
 func TestFindingsAlreadyPostedByABotAreNotRepeated(t *testing.T) {
 	marker := "<!-- diffuse:finding:" + report.Fingerprint(defect) + " -->"
-	// A bot comment with the marker, found on the second page of the listing.
 	filler := make([]posted, 100)
 	for i := range filler {
 		filler[i] = posted{"unrelated", true, ""}
@@ -289,21 +276,17 @@ func TestFindingsAlreadyPostedByABotAreNotRepeated(t *testing.T) {
 	if err != nil || published.Inline != 0 || published.Repeated != 1 || strings.Join(api.calls, ",") != "comment,check" {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
-	// The same marker planted by a person must not suppress the finding.
 	api = &fakeAPI{reviewComments: []posted{{"planted " + marker, false, ""}}}
 	published, err = Publish(context.Background(), setup(t, api), "id1", result(report.Completed, defect))
 	if err != nil || published.Inline != 1 || published.Repeated != 0 || api.calls[0] != "review" {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
-	// A finding folded into a bot's review body counts as posted too.
 	api = &fakeAPI{reviews: []posted{{"folded " + marker, true, ""}}}
 	if published, err = Publish(context.Background(), setup(t, api), "id1", result(report.Completed, defect)); err != nil || published.Repeated != 1 {
 		t.Fatalf("published %+v, err %v", published, err)
 	}
 }
 
-// A marker on any page of the listing counts, however long the pull request's history;
-// a listing past the hard limit is refused outright rather than deduplicated in part.
 func TestEveryPageOfExistingCommentsIsRead(t *testing.T) {
 	marker := "<!-- diffuse:finding:" + report.Fingerprint(defect) + " -->"
 	filler := func(n int) []posted {
@@ -340,14 +323,11 @@ func TestModelTextIsNeutralizedInEveryBody(t *testing.T) {
 			}
 		}
 	}
-	// The inline comment still carries its own marker and the finding's words.
 	if !strings.Contains(inline, "<!-- diffuse:finding:") || !strings.Contains(inline, "IMG src") {
 		t.Fatalf("inline = %q", inline)
 	}
 }
 
-// Markers count only on comments by the publisher's own login: another bot's marker is
-// ignored, and its summary, which this token cannot edit, is left alone for a new one.
 func TestMarkersOfAnotherBotAreIgnoredAndAnUneditableSummaryIsReplaced(t *testing.T) {
 	marker := "<!-- diffuse:finding:" + report.Fingerprint(defect) + " -->"
 	api := &fakeAPI{reviewComments: []posted{{"theirs " + marker, true, "other[bot]"}}, comments: []posted{{"theirs " + summaryMarker + "<!-- diffuse:reviews:9 -->", true, "other[bot]"}}}
@@ -355,22 +335,18 @@ func TestMarkersOfAnotherBotAreIgnoredAndAnUneditableSummaryIsReplaced(t *testin
 	if err != nil || published.Inline != 1 || published.Repeated != 0 || strings.Join(api.calls, ",") != "review,comment,check" || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Review 1 ·") {
 		t.Fatalf("published %+v, calls %v, comments %d, err %v", published, api.calls, len(api.comments), err)
 	}
-	// Under an App's login the same comments are the publisher's own.
 	api = &fakeAPI{reviewComments: []posted{{"theirs " + marker, true, "other[bot]"}}, comments: []posted{{"theirs " + summaryMarker + "<!-- diffuse:reviews:9 -->", true, "other[bot]"}}}
 	target := setup(t, api)
 	target.BotLogin = "other[bot]"
 	if published, err := Publish(context.Background(), target, "id", result(report.Completed, defect)); err != nil || published.Repeated != 1 || strings.Join(api.calls, ",") != "patch,check" || !strings.Contains(api.comments[0].body, "Review 10 ·") {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
-	// The bot's own summary that GitHub refuses to edit gets a successor, not a failed run.
 	api = &fakeAPI{patchStatus: http.StatusForbidden, comments: []posted{{"mine " + summaryMarker + "<!-- diffuse:reviews:3 -->", true, ""}}}
 	if published, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed)); err != nil || !published.Summary || strings.Join(api.calls, ",") != "patch-refused,comment,check" || len(api.comments) != 2 {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
 }
 
-// Once an uneditable summary has its successor, every later run edits the successor,
-// the newest trusted summary; the old one is neither retried nor replaced again.
 func TestTheNewestSummaryIsEditedAndAnOldUneditableOneIsNotReplacedAgain(t *testing.T) {
 	api := &fakeAPI{patchStatus: http.StatusForbidden, comments: []posted{
 		{"old " + summaryMarker + "<!-- diffuse:reviews:3 -->", true, ""},
@@ -396,8 +372,6 @@ func TestPublishFoldsFindingsIntoTheBodyWhenGitHubRejectsTheLines(t *testing.T) 
 	}
 }
 
-// When GitHub rejects inline lines, a folded body over the size limit shortens each
-// explanation but keeps every fingerprint marker, so no finding is posted twice later.
 func TestFoldedReviewKeepsEveryMarkerWhenTruncated(t *testing.T) {
 	var findings []report.Finding
 	for i := range 16 {
@@ -433,7 +407,6 @@ func TestPublishRefusesAReviewOfAnotherCommit(t *testing.T) {
 	if _, err := Publish(context.Background(), setup(t, api), "id", stale); err == nil || len(api.calls) != 0 {
 		t.Fatalf("published a review of a different commit: %v %v", err, api.calls)
 	}
-	// The job's own head matches, but the pull request has moved on since.
 	api = &fakeAPI{prHead: strings.Repeat("d", 40)}
 	if _, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed, defect)); err == nil || !strings.Contains(err.Error(), "is not the pull request head dddddddddddd") || len(api.calls) != 0 {
 		t.Fatalf("published a review of a superseded head: %v %v", err, api.calls)
@@ -453,8 +426,6 @@ func TestPushDuringPublicationStopsRemainingWrites(t *testing.T) {
 	}
 }
 
-// A partial review always says so in the summary and the check and gives its reason,
-// even when it lists every changed file as reviewed and withheld nothing.
 func TestPartialReviewSaysSoInTheSummaryAndTheCheck(t *testing.T) {
 	api := &fakeAPI{}
 	partial := result(report.Partial)
@@ -488,7 +459,6 @@ func TestOutcomesMapToHonestChecksAndCancelledPostsNothingElse(t *testing.T) {
 			t.Errorf("%s: a review without new findings posts no review", outcome)
 		}
 	}
-	// Findings make a completed review neutral; the title says how many and how rated.
 	api := &fakeAPI{}
 	completed := rated()
 	completed.Report.Outcome, completed.Report.Reason = report.Completed, ""
@@ -548,8 +518,6 @@ func TestPersistentIssueKeepsCheckNeutralWithoutReposting(t *testing.T) {
 	}
 }
 
-// A path can contain Markdown punctuation. The target must still select the
-// exact base file and line, and no repository text may supply a trusted marker.
 func TestSummaryLinksRemovedLinesToEscapedBasePath(t *testing.T) {
 	base := strings.Repeat("a", 40)
 	r := result(report.Completed, report.Finding{Removed: true, Path: "src/old #1`.go", Line: 9, Title: "A | B", Body: "A missing guard."})

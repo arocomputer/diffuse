@@ -29,13 +29,10 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 )
 
-// version is stamped at release time with
-// -ldflags "-X github.com/arocomputer/diffuse/src/cli/manage.version=v0.1.0"; the
-// updater replaces only a stamped build.
+// Release builds set version through the linker's -X flag.
 var version string
 
-// Version reports the stamped release, else the module version a
-// `go install pkg@version` build records, else "dev" for a local build.
+// Version falls back to Go module build information for source installs.
 func Version() string {
 	if version != "" {
 		return version
@@ -46,10 +43,8 @@ func Version() string {
 	return "dev"
 }
 
-// executablePath finds the running binary; tests point it at a disposable file.
 var executablePath = os.Executable
 
-// update checks GitHub releases and replaces the CLI only on request.
 func update(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("update", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -84,10 +79,8 @@ func update(args []string, out, stderr io.Writer) int {
 
 const releaseDownloadLimit = 128 << 20
 
-// releaseTag accepts only canonical v0.MINOR.PATCH releases, without prereleases.
 var releaseTag = regexp.MustCompile(`^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
-// diffuseRelease is the subset of GitHub release metadata needed by the updater.
 type diffuseRelease struct {
 	Tag        string `json:"tag_name"`
 	Draft      bool   `json:"draft"`
@@ -98,10 +91,7 @@ type diffuseRelease struct {
 	} `json:"assets"`
 }
 
-// updateDiffuse checks the release channel only on explicit invocation. Development
-// and package-managed builds get manual instructions; checks never touch the binary.
-// executable is the running binary (os.Executable) and invoked the path the user ran,
-// from invokedPath; a replacement happens only when both name the same unlinked file.
+// updateDiffuse replaces only a direct archive installation, never during --check.
 func updateDiffuse(ctx context.Context, current, executable, invoked string, check bool, out io.Writer) error {
 	base := os.Getenv("DIFFUSE_RELEASE_URL")
 	if base == "" {
@@ -234,8 +224,7 @@ func compareRelease(a, b string) int {
 	return 0
 }
 
-// releaseURL follows managed downloads' HTTPS-only policy, with literal loopback
-// HTTP allowed for offline fakes. Redirects additionally require HTTPS throughout.
+// releaseURL permits plain HTTP only for literal loopback addresses.
 func releaseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
@@ -303,9 +292,7 @@ func releaseChecksum(sums, archive string) (string, error) {
 	return want, nil
 }
 
-// invokedPath returns the absolute path the user ran, given os.Args[0] (searched on PATH
-// when it has no slash), or "" when it cannot be found. On Linux os.Executable is already
-// resolved, so only this path can show that the install is reached through a symlink.
+// Linux resolves symlinks in os.Executable. Check argv[0] separately to detect a linked installation.
 func invokedPath(arg0 string) string {
 	if !strings.Contains(arg0, "/") {
 		found, err := exec.LookPath(arg0)
@@ -321,10 +308,6 @@ func invokedPath(arg0 string) string {
 	return path
 }
 
-// manualInstallReason conservatively avoids source builds, symlinks, known package
-// stores and system directories. The invoked path must equal the executable and
-// neither it nor any parent directory may be a symlink. A failed write is handled
-// separately.
 func manualInstallReason(executable, invoked string) string {
 	if version == "" {
 		return "this source or go install build must be updated using its original installation method"
@@ -345,10 +328,7 @@ func manualInstallReason(executable, invoked string) string {
 	return ""
 }
 
-// replaceDiffuse extracts only the expected regular binary and renames a unique
-// executable beside the running binary, keeping the old binary's permission bits
-// (at least owner-executable) and syncing the file and directory so the swap survives
-// a crash. Archive paths never become filesystem paths.
+// replaceDiffuse stages the verified binary beside the executable for an atomic rename.
 func replaceDiffuse(archive io.Reader, executable, member string) error {
 	current, err := os.Stat(executable)
 	if err != nil {
@@ -409,8 +389,6 @@ func replaceDiffuse(archive io.Reader, executable, member string) error {
 	}
 }
 
-// manualRelease prints runnable release-install steps without escalating privileges
-// or assuming which package manager owns a binary. Go installations keep their path.
 func manualRelease(out io.Writer, tag, reason string) {
 	archive := fmt.Sprintf("diffuse_%s_%s_%s.tar.gz", tag, runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(out, "Manual update: %s.\nFor a package-manager install, use that manager's upgrade command.\n", reason)

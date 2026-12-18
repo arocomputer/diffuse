@@ -32,7 +32,6 @@ func TestProfileIsExplicitBoundedAndCredentialIndependent(t *testing.T) {
 	if a.profile.Digest != b.profile.Digest || a.profile.Digest == c.profile.Digest {
 		t.Fatal("profile identity does not distinguish scope from credentials")
 	}
-	// The digest follows the instructions, so a changed prompt is a different reviewer.
 	original := instructions
 	instructions += "\nBe brief."
 	d, err := New(Config{Endpoint: a.config.Endpoint, Model: "local"})

@@ -1,6 +1,3 @@
-// The GitHub REST calls: one authenticated client, paging, and the listing of what the
-// publisher's own bot already posted.
-
 package github
 
 import (
@@ -48,7 +45,6 @@ func (c *client) do(ctx context.Context, method, path string, body any) (int, []
 	return response.StatusCode, data, nil
 }
 
-// post sends a JSON body and returns the status; any non-2xx status is also an error.
 func (c *client) post(ctx context.Context, path string, body any) (int, error) {
 	return c.send(ctx, http.MethodPost, path, body)
 }
@@ -73,12 +69,7 @@ func (c *client) send(ctx context.Context, method, path string, body any) (int, 
 	return status, nil
 }
 
-// item is what matters about a listed comment or review: who wrote it, its text, when
-// it was posted (CreatedAt for a comment, SubmittedAt for a review; GitHub writes both
-// as UTC RFC 3339, so they order as strings) and, for an inline comment, where it sits
-// (Line is null once the line is outdated; OriginalLine keeps it). Only the
-// publisher's own bot login counts for Diffuse's own markers, so neither a person nor
-// another bot can suppress a finding or hijack the summary by planting one.
+// GitHub clears Line on outdated comments. OriginalLine keeps their original location.
 type item struct {
 	ID           int64  `json:"id"`
 	Body         string `json:"body"`
@@ -94,12 +85,10 @@ type item struct {
 	} `json:"user"`
 }
 
-// own reports whether the publisher's own bot wrote it.
 func (c *client) own(it item) bool {
 	return it.User.Type == "Bot" && it.User.Login == c.target.BotLogin
 }
 
-// currentHead asks GitHub for the pull request's head commit as it is now.
 func (c *client) currentHead(ctx context.Context) (string, error) {
 	status, data, err := c.do(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d", c.target.Repo, c.target.Number), nil)
 	if err != nil {
@@ -119,9 +108,7 @@ func (c *client) currentHead(ctx context.Context) (string, error) {
 	return pull.Head.SHA, nil
 }
 
-// list pages through a comment or review listing until a short page, so no marker is
-// missed. A listing longer than maxPages pages is an error rather than a partial
-// answer: deduplicating against part of it would post findings again.
+// list fails on incomplete pagination because a missing marker could duplicate a finding.
 func (c *client) list(ctx context.Context, path string) ([]item, error) {
 	kind := path[strings.LastIndex(path, "/")+1:]
 	var all []item
@@ -147,8 +134,6 @@ func (c *client) list(ctx context.Context, path string) ([]item, error) {
 	}
 }
 
-// postedFindings collects the fingerprints of findings already on the pull request,
-// from the bot's own inline review comments and review bodies (the fallback form).
 func (c *client) postedFindings(ctx context.Context) (map[string]bool, error) {
 	posted := map[string]bool{}
 	for _, path := range []string{fmt.Sprintf("/repos/%s/pulls/%d/comments", c.target.Repo, c.target.Number), fmt.Sprintf("/repos/%s/pulls/%d/reviews", c.target.Repo, c.target.Number)} {

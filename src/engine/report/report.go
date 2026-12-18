@@ -1,8 +1,4 @@
-// Package report is the report contract every reviewer, renderer and publisher shares:
-// the request (what may be commented on), the change identity, findings with their
-// severity and fingerprint, outcomes and the deterministic validation in validate.go
-// that stays the final authority on whether a report may be shown. It does no I/O and
-// imports nothing from the module.
+// Package report defines review inputs and findings and validates them without I/O.
 package report
 
 import (
@@ -27,9 +23,7 @@ func (l ChangedLine) Side() string {
 	return "head"
 }
 
-// ChangeIdentity binds base/head commits and the SHA-256 digests of the captured
-// workspace, canonical change data and admitted disclosure context. HeadSHA alone
-// cannot identify dirty edits or operator policy.
+// ChangeIdentity distinguishes changes at the same HEAD by their base, working bytes, diff and disclosure policy.
 type ChangeIdentity struct {
 	BaseSHA         string `json:"base_sha"`
 	HeadSHA         string `json:"head_sha"`
@@ -44,33 +38,39 @@ type DirectoryGuide struct {
 	Text      string `json:"text"`
 }
 
-// Request binds a review's commentable lines to captured source content.
-// It is not the full agent context; other source files may be read during investigation.
+// Feedback describes a local decision for future changes to one file.
+type Feedback struct {
+	Path     string `json:"path"`
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+}
+
+func (f Feedback) Valid() bool {
+	return validPath(f.Path) && (f.Decision == "accept" || f.Decision == "dismiss") && len(f.Reason) <= 500 && ValidTitle(f.Reason, 500)
+}
+
+// Request defines the changed lines eligible for findings and the review guidance.
 type Request struct {
 	Identity      ChangeIdentity `json:"identity"`
-	ChangedFiles  []string       `json:"changed_files"` // Includes deletion-only files.
+	ChangedFiles  []string       `json:"changed_files"`
 	Lines         []ChangedLine  `json:"lines"`
-	ExcludedFiles []string       `json:"excluded_files,omitempty"` // Changed files withheld by disclosure policy.
-	// Instructions is operator guidance for this run (--instructions). Unlike
-	// repository content it is trusted, but it cannot change disclosure or output rules.
+	ExcludedFiles []string       `json:"excluded_files,omitempty"`
+	// Instructions supplies operator guidance for this run.
 	Instructions string `json:"instructions,omitempty"`
-	// Guidance is the repository's own review guidance, .diffuse/rules.md as committed
-	// in the base revision. It is trusted like Instructions and follows them, and like
-	// them it cannot change disclosure, output rules or the exclusions.
+	// Guidance comes from the base revision and cannot override disclosure policy.
 	Guidance       string           `json:"guidance,omitempty"`
 	ScopedGuidance []DirectoryGuide `json:"scoped_guidance,omitempty"`
-	// Reported lists the findings earlier runs already posted on the pull request, one
-	// "path:line title" entry each, newest first. It is data for the reviewer, never
-	// instructions. Rechecks use its order to identify each prior finding.
+	LocalRules     string           `json:"local_rules,omitempty"`
+	Feedback       []Feedback       `json:"feedback,omitempty"`
+	Site           string           `json:"site,omitempty"`
+	VideoBase      string           `json:"video_base,omitempty"`
+	Verify         bool             `json:"verify,omitempty"`
+	Verifying      bool             `json:"-"`
+	// Reported contains untrusted prior findings.
 	Reported []string `json:"already_reported,omitempty"`
 }
 
-// Severity is the reviewer's priority badge for a finding. It is optional: the empty
-// value means unrated, and how to show each badge is renderer policy.
-//
-//   - P0, critical: irreversible data loss, unauthorized access or widespread outage.
-//   - P1, material regression affecting a realistic use case.
-//   - P2, limited impact or unlikely trigger.
+// Severity ranks critical impact (P0), material regressions (P1) and minor issues (P2). Empty means unrated.
 type Severity string
 
 const (
@@ -98,20 +98,20 @@ type Citation struct {
 	Line int    `json:"line"`
 }
 
-// Finding anchors a failure to an added head line or a removed base line.
-// Evidence quotes the anchor line verbatim; matching it does not prove the explanation.
+// Finding quotes the exact added head line or deleted base line behind a reported failure.
 type Finding struct {
-	Support  Citation `json:"support,omitzero"`
-	Removed  bool     `json:"removed,omitempty"`
-	Path     string   `json:"path"`
-	Line     int      `json:"line"`
-	Severity Severity `json:"severity,omitempty"`
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	Evidence string   `json:"evidence"`
+	Recording string   `json:"recording,omitempty"`
+	VideoBase string   `json:"video_base,omitempty"`
+	Support   Citation `json:"support,omitzero"`
+	Removed   bool     `json:"removed,omitempty"`
+	Path      string   `json:"path"`
+	Line      int      `json:"line"`
+	Severity  Severity `json:"severity,omitempty"`
+	Title     string   `json:"title"`
+	Body      string   `json:"body"`
+	Evidence  string   `json:"evidence"`
 }
 
-// SideLabel distinguishes removed lines in compact human-readable locations.
 func (f Finding) SideLabel() string {
 	if f.Removed {
 		return " (base)"
@@ -119,10 +119,7 @@ func (f Finding) SideLabel() string {
 	return ""
 }
 
-// Fingerprint is a stable short identity for a finding: twelve hex characters of a
-// SHA-256 over its removal marker (if any), path, its lowercased whitespace-collapsed title and its trimmed
-// evidence line, NUL-separated. It ignores the line number, so the same finding keeps
-// its identity when edits above it move the line.
+// Fingerprint excludes line numbers so moving unchanged evidence does not duplicate a comment.
 func Fingerprint(f Finding) string {
 	title := strings.ToLower(strings.Join(strings.Fields(f.Title), " "))
 	key := f.Path
@@ -143,13 +140,14 @@ const (
 	Cancelled Outcome = "cancelled"
 )
 
-// MaxTitle keeps a suggested change title readable in a PR list.
 const MaxTitle = 80
 
-// MaxSummary bounds a report's summary in bytes.
 const MaxSummary = 1000
 
-// Recheck binds one earlier PR comment to current head evidence.
+// FixedPrefix records that the last local assessment found a fix.
+const FixedPrefix = "[previously fixed] "
+
+// Recheck binds one earlier finding to current head evidence.
 // Unverified entries have no citation and keep the review partial.
 type Recheck struct {
 	Previous string `json:"previous"`
@@ -160,9 +158,7 @@ type Recheck struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
-// Report carries declared coverage separately from findings. Non-completed
-// reports require a reason. Title and Summary describe the change separately
-// from review status. Interrupted and older reports may lack either.
+// Report separates coverage from findings. Interrupted reviews may lack a title or summary.
 type Report struct {
 	Identity      ChangeIdentity `json:"identity"`
 	Outcome       Outcome        `json:"outcome"`
@@ -179,7 +175,7 @@ type Report struct {
 func (r Report) IssueCount() int {
 	n := len(r.Findings)
 	for _, check := range r.Rechecks {
-		if check.Status == "persists" {
+		if check.Status == "persists" || check.Status == "regressed" {
 			n++
 		}
 	}

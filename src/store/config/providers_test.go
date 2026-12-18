@@ -24,13 +24,13 @@ func TestTheTableIsWellFormed(t *testing.T) {
 		if !secure && !(p.Local && loopback) {
 			t.Errorf("%s: endpoint %q must be https, or loopback http for a local server", p.ID, p.Endpoint)
 		}
-		if p.Local == (p.KeyEnv != "") {
-			t.Errorf("%s: a local server takes no key and a hosted one needs a key variable", p.ID)
+		if (p.Local || p.ID == ChatGPT) == (p.KeyEnv != "") {
+			t.Errorf("%s: unexpected key variable for this provider", p.ID)
 		}
 		if p.KeyEnv != "" && !keyName.MatchString(p.KeyEnv) {
 			t.Errorf("%s: key variable %q", p.ID, p.KeyEnv)
 		}
-		if !p.Local && p.Model == "" {
+		if !p.Local && p.ID != ChatGPT && p.Model == "" {
 			t.Errorf("%s: a hosted provider needs a default model", p.ID)
 		}
 	}

@@ -26,6 +26,9 @@ func (s Settings) KeyPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if s.Provider == ChatGPT {
+		return filepath.Join(dir, "chatgpt.key"), nil
+	}
 	return filepath.Join(dir, "auth.json"), nil
 }
 
@@ -70,6 +73,9 @@ func (s Settings) LoginPath() (string, error) {
 	path, err = writablePath(path)
 	if err != nil {
 		return "", err
+	}
+	if s.Provider == ChatGPT {
+		return path, nil
 	}
 	if _, err := os.Lstat(legacyPath(path, s.Provider)); err == nil {
 		return "", migrateFirst
@@ -144,6 +150,9 @@ func (s Settings) ForgetKey() error {
 }
 
 func (s Settings) updateKey(key string) error {
+	if s.Provider == ChatGPT {
+		return errors.New("ChatGPT requires browser sign-in")
+	}
 	path, err := s.LoginPath()
 	if err != nil {
 		return err
@@ -159,8 +168,11 @@ func (s Settings) updateKey(key string) error {
 }
 
 // Credential returns the effective key and a safe description for doctor.
-// An explicit environment value always takes precedence over local storage.
+// API key environment variables take precedence over saved API keys.
 func (s Settings) Credential() (key, source string, err error) {
+	if s.Provider == ChatGPT {
+		return s.planCredential()
+	}
 	if key = os.Getenv(s.APIKeyEnv); key != "" {
 		if s.Provider == "opencode-go" && !ValidKey(key) {
 			return "", "", fmt.Errorf("invalid %s value. Unset it to use a saved key", s.APIKeyEnv)
@@ -187,5 +199,5 @@ func (s Settings) Credential() (key, source string, err error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", "", err
 	}
-	return "", missing + "; run 'diffuse auth login' to save a key", nil
+	return "", missing + "; run 'diffuse login " + s.Provider + "' to save a key", nil
 }

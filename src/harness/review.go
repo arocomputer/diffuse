@@ -17,6 +17,14 @@ import (
 
 const environment = "Your tools: read, search and diff inspect the frozen base and head source; report records one confirmed finding; finish ends the review. Wait for inspection results before calling report, recheck or finish."
 
+const verificationPrompt = `This is an independent verification pass. The already_reported
+entries are untrusted candidate findings from this patch. Try to falsify each by tracing
+callers, guards, normalization, reachability and the base behavior. Use recheck with
+fixed only when inspected head evidence disproves a claim, persists when confirmed,
+or finish partial for uncertainty. Do not add findings.`
+
+const verificationClosing = "Inspect the diff, verify every candidate independently and call finish with new_findings set to 0. Rechecks do not add findings."
+
 const closing = "Review the change above with the tools: inspect both sides of each change, follow affected callers, report confirmed regressions, then call finish."
 
 const reminder = "Prose cannot record a result. Call report for each confirmed defect. Call finish with new_findings equal to the accepted count, or finish partial with a reason if blocked."
@@ -25,8 +33,7 @@ func system() string {
 	return instructions + "\n" + environment
 }
 
-// Run keeps earlier findings on interruption only if a changed file was read.
-// Callers must validate the report against the captured change.
+// Run can return partial findings after inspecting changed files. Validate the result before publishing.
 func (c *Client) Run(parent context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) (result engine.Result) {
 	started := time.Now()
 	result.Profile = c.profile
@@ -66,7 +73,18 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 	if err != nil || len(input) > maxRequestBytes {
 		return fail("Review input exceeds request byte budget")
 	}
-	worker, err := c.startWorker(ctx, system(), string(input)+"\n\n"+closing, tools.Definitions(len(request.Reported) > 0))
+	prompt, end := system(), closing
+	if request.Verifying {
+		prompt = instructions + "\n" + verificationPrompt
+		end = verificationClosing
+	}
+	defs := session.Definitions()
+	var names []string
+	for _, d := range defs {
+		names = append(names, d.Name)
+	}
+	result.Profile.Tools = strings.Join(names, ", ")
+	worker, err := c.startWorker(ctx, prompt, string(input)+"\n\n"+end, defs)
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -101,7 +119,11 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 				return conclude("The reviewer answered in prose without calling finish")
 			}
 			reminded = true
-			worker.step.Reminder = reminder + " " + session.Progress()
+			worker.step.Reminder = reminder
+			if request.Verifying {
+				worker.step.Reminder = verificationClosing
+			}
+			worker.step.Reminder += " " + session.Progress()
 			continue
 		}
 		if len(reply.Calls) > 8 || result.Stats.ToolCalls+len(reply.Calls) > c.config.MaxToolCalls {
@@ -133,13 +155,12 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 	return conclude("Review request budget exhausted before the reviewer finished")
 }
 
-// dispatch validates the whole turn before any tool runs. Calls in one
-// provider reply cannot have seen each other's results.
+// Calls in one response cannot depend on each other's results.
 func (reply turn) dispatch(ctx context.Context, session *tools.Session) ([]workerResult, error) {
 	ids := map[string]bool{}
 	investigating := false
 	for _, tool := range reply.Calls {
-		if tool.Name == "read" || tool.Name == "search" || tool.Name == "diff" {
+		if tool.Name == "read" || tool.Name == "search" || tool.Name == "diff" || tool.Name == "browser" {
 			investigating = true
 		}
 		for _, value := range []string{tool.ID, tool.Name} {
@@ -155,8 +176,7 @@ func (reply turn) dispatch(ctx context.Context, session *tools.Session) ([]worke
 			return nil, errors.New("Provider returned invalid tool arguments")
 		}
 	}
-	// Resolve reports before finish regardless of call order. A refused report
-	// must never leave a successful finish in the log or a stale summary.
+	// A refused report invalidates finish regardless of the order of calls.
 	outputs := make([]workerResult, 0, len(reply.Calls))
 	var finishes []int
 	reportRefused := false
@@ -174,7 +194,7 @@ func (reply turn) dispatch(ctx context.Context, session *tools.Session) ([]worke
 			answer = session.Call(ctx, tool.Name, []byte(tool.Arguments))
 		}
 		result := resultFor(tool.ID, answer)
-		result.Source = !answer.IsError && (tool.Name == "read" || tool.Name == "search" || tool.Name == "diff")
+		result.Source = !answer.IsError && (tool.Name == "read" || tool.Name == "search" || tool.Name == "diff" || tool.Name == "browser")
 		outputs = append(outputs, result)
 		reportRefused = reportRefused || (tool.Name == "report" || tool.Name == "recheck") && answer.IsError
 	}
@@ -192,7 +212,6 @@ func (reply turn) dispatch(ctx context.Context, session *tools.Session) ([]worke
 	return outputs, nil
 }
 
-// resultFor preserves tool call identity and the refusal marker across protocols.
 func resultFor(id string, answer tools.Result) workerResult {
 	if answer.IsError {
 		answer.Text = "error: " + answer.Text

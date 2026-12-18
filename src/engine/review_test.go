@@ -9,14 +9,11 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// stubInvestigator stands in for any reviewer: it records what source it was given and
-// returns a fixed report, so the engine's filtering and validation are tested alone.
 type stubInvestigator struct {
 	seen   []string
 	report func(report.Request) report.Report
 }
 
-func (s *stubInvestigator) Profile() Profile { return Profile{Adapter: "stub"} }
 func (s *stubInvestigator) Run(ctx context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) Result {
 	for _, entry := range source.Manifest() {
 		for _, side := range []string{"base", "head"} {
@@ -35,14 +32,47 @@ func TestSharedReviewFiltersSourceAndValidatesResult(t *testing.T) {
 	reviewer := &stubInvestigator{report: func(request report.Request) report.Report {
 		return report.Report{Identity: request.Identity, Outcome: report.Partial, Reason: "Sensitive source excluded", ReviewedFiles: []string{"code.go"}, Findings: []report.Finding{{Path: "code.go", Line: 1, Title: "Example defect", Body: "Example triggering conditions", Evidence: "admitted"}}}
 	}}
-	result, err := Review(context.Background(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}}, reviewer)
+	prepared, err := Prepare(t.Context(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	result := prepared.Review(t.Context(), reviewer)
+	if len(result.ChangedFiles) != 2 || len(result.Exclusions) != 1 {
+		t.Fatalf("changed %v, exclusions %v", result.ChangedFiles, result.Exclusions)
 	}
 	if strings.Contains(strings.Join(reviewer.seen, "\n"), "secret") {
 		t.Fatal("excluded source reached the reviewer")
 	}
-	if result.Report.Outcome != report.Partial || len(result.Report.Findings) != 1 || len(result.Exclusions) != 1 || result.Stats.Requests != 1 {
+	if result.Report.Outcome != report.Partial || len(result.Report.Findings) != 1 || result.Stats.Requests != 1 {
 		t.Fatal("shared review did not run correctly", result)
+	}
+}
+
+func TestVerificationRequiresACompleteRebuttalOnTheFrozenHead(t *testing.T) {
+	for _, quote := range []string{"admitted", "unseen"} {
+		prepared, err := Prepare(t.Context(), preparationFixture(t), Preparation{Capture: capture.Options{Base: "HEAD"}, Verify: true, Disclosure: capture.Policy{Allow: []string{".env"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reviewer := &stubInvestigator{report: func(r report.Request) report.Report {
+			rep := report.Report{Identity: r.Identity, Outcome: report.Completed, ReviewedFiles: r.ChangedFiles}
+			if r.Verifying {
+				rep.Rechecks = []report.Recheck{{Previous: r.Reported[0], Status: "fixed", Reason: "The guard handles this case", Evidence: quote, Path: "code.go", Line: 1}}
+			} else {
+				rep.Findings = []report.Finding{{Path: "code.go", Line: 1, Title: "Missing guard", Body: "Empty input fails", Evidence: "admitted"}}
+			}
+			return rep
+		}}
+		got := prepared.Review(t.Context(), reviewer)
+		if got.Stats.Requests != 2 || got.Verification == nil {
+			t.Fatalf("verification did not run: %+v", got)
+		}
+		if quote == "admitted" {
+			if got.Report.Outcome != report.Completed || len(got.Report.Findings) != 0 || len(got.Verification.Unconfirmed) != 1 {
+				t.Fatalf("rebuttal missing: %+v", got)
+			}
+		} else if got.Report.Outcome != report.Partial || len(got.Report.Findings) != 1 {
+			t.Fatalf("lost finding on failed verification: %+v", got)
+		}
 	}
 }

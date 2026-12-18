@@ -1,13 +1,12 @@
 name: Labels
 
-# Keeps this repository's labels in line with Aro's shared set and the areas and
-# platforms in .github/labels.json: https://github.com/arocomputer/actions/tree/main/labels
+# Sync shared labels and the areas defined in .github/labels.json.
 on:
   push:
     branches: [main]
     paths: [.github/labels.json, .github/workflows/labels.yml]
   schedule:
-    - cron: "17 6 * * 1" # weekly: retires old labels once nothing open uses them
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions: {}

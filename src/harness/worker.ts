@@ -1,5 +1,5 @@
-// One Bun process per review. Go owns tool execution,
-// cancellation, coverage and completion. Only completed turns cross stdout.
+// One worker owns the provider transcript for one review. Go validates and executes tool calls.
+import { exchange } from "./chatgpt.js"
 import { createInterface } from "node:readline"
 import {
   anthropic, chat, ProviderError, responses,
@@ -7,6 +7,7 @@ import {
 } from "@arocomputer/ai"
 
 type Start = {
+  subscription?: boolean
   protocol: "chat" | "messages" | "responses"
   system: string
   user: string
@@ -27,8 +28,7 @@ const inspections: { item: Inspection; size: number }[] = []
 let sourceBytes = 0
 const historyBudget = 192 * 1024
 
-/** Keep every call/result pair and the entire latest batch. Only older source
- * payloads may be replaced, after the provider has seen them at least once. */
+// Preserve call/result pairs. Only evict source the model has already seen.
 function appendResults(results: NonNullable<Step["results"]>) {
   const previous = inspections.length
   for (const result of results) {
@@ -96,7 +96,6 @@ function transport({ endpoint, protocol, requestLimit }: Start): Endpoint["fetch
   }
 }
 
-/** Native transcript items stay with the client that produced them. */
 function provider(start: Start): Provider {
   const endpoint: Endpoint = {
     baseURL: new URL(start.endpoint).origin,
@@ -106,13 +105,12 @@ function provider(start: Start): Provider {
     limits: { request: start.requestLimit, response: start.responseLimit, event: start.responseLimit },
   }
   switch (start.protocol) {
-    case "responses": return responses(endpoint, true)
+    case "responses": return responses(endpoint, true, start.subscription ? "diffuse" : undefined)
     case "messages": return anthropic(endpoint)
     case "chat": return chat(endpoint)
   }
 }
 
-/** Return a complete batch for Go to validate before dispatch. */
 async function next(step: Step) {
   const start = step.start
   if (start) {
@@ -150,7 +148,12 @@ async function next(step: Step) {
 for await (const line of createInterface({ input: process.stdin })) {
   received = 0
   try {
-    console.log(JSON.stringify(await next(JSON.parse(line))))
+    const step = JSON.parse(line)
+    if (step.plan) {
+      console.log(JSON.stringify(await exchange(step.plan)))
+      break
+    }
+    console.log(JSON.stringify(await next(step)))
   } catch (error) {
     // Provider errors may echo source or credentials. Only locally defined errors leave here.
     if (error instanceof ProviderError && error.code === "request_limit") failure = "Conversation exceeds request byte budget"

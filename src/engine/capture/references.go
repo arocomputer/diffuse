@@ -12,14 +12,16 @@ import (
 	"strings"
 )
 
-// references narrows an identifier search to a particular declaration and its
-// direct imports. A matcher is built per file, without loading a live package.
 func references(files map[string]File, query string) (func(string, []byte) lineMatcher, error) {
 	i := strings.LastIndexByte(query, '#')
-	if len(query) > 1024 || i <= 0 || !safePath(query[:i]) || !token.IsIdentifier(query[i+1:]) {
+	if len(query) > 1024 || i <= 0 || !safePath(query[:i]) {
 		return nil, fmt.Errorf("references requires path#identifier")
 	}
 	file, name := query[:i], query[i+1:]
+	recv, method, qualified := strings.Cut(name, ".")
+	if !token.IsIdentifier(recv) || qualified && (path.Ext(file) != ".go" || !token.IsIdentifier(method)) {
+		return nil, fmt.Errorf("use path#function or file.go#Type.Method")
+	}
 	data := files[file].Content
 	if len(data) == 0 || !textSource(data) {
 		return nil, fmt.Errorf("declaration file is not admitted text")
@@ -27,10 +29,12 @@ func references(files map[string]File, query string) (func(string, []byte) lineM
 	switch path.Ext(file) {
 	case ".go":
 		return goReferences(files, file, name)
+	case ".ts", ".tsx":
+		return tsReferences(file, name, data)
 	case ".py":
 		return pythonReferences(file, name, data)
 	}
-	return nil, fmt.Errorf("references supports Go package functions and Python module functions; use symbol for other identifiers")
+	return nil, fmt.Errorf("references supports Go, TypeScript and Python; use symbol for other identifiers")
 }
 
 // modulePath finds the closest captured go.mod. Never run go list or resolve
@@ -57,12 +61,13 @@ func modulePath(files map[string]File, dir string) string {
 	return ""
 }
 
-// goReferences uses physical positions and parser scopes to exclude locals,
-// unrelated selectors, methods, comments and strings. Build tags are inactive.
 func goReferences(files map[string]File, decl, name string) (func(string, []byte) lineMatcher, error) {
-	origin, err := parser.ParseFile(token.NewFileSet(), decl, files[decl].Content, parser.SkipObjectResolution)
+	origin, err := parser.ParseFile(token.NewFileSet(), decl, files[decl].Content, 0)
 	if err != nil {
 		return nil, fmt.Errorf("cannot parse declaration file; try symbol")
+	}
+	if recv, method, ok := strings.Cut(name, "."); ok {
+		return goMethods(origin, decl, recv, method)
 	}
 	found := false
 	for _, node := range origin.Decls {
@@ -74,10 +79,11 @@ func goReferences(files map[string]File, decl, name string) (func(string, []byte
 	if !found {
 		return nil, fmt.Errorf("no package function with that name; try symbol")
 	}
+	names := goWrappers(origin, name)
 	dir, pkg := path.Dir(decl), origin.Name.Name
 	target := modulePath(files, dir)
 	return func(file string, data []byte) lineMatcher {
-		if !strings.HasSuffix(file, ".go") || !bytes.Contains(data, []byte(name)) {
+		if !strings.HasSuffix(file, ".go") || len(names) == 1 && !bytes.Contains(data, []byte(name)) {
 			return nil
 		}
 		fs := token.NewFileSet()
@@ -107,28 +113,74 @@ func goReferences(files map[string]File, decl, name string) (func(string, []byte
 		}
 		lines := map[int]bool{}
 		mark := func(id *ast.Ident) { lines[fs.PositionFor(id.Pos(), false).Line-1] = true }
+		matches := func(expr ast.Expr) bool {
+			switch v := ast.Unparen(expr).(type) {
+			case *ast.Ident:
+				return direct && names[v.Name] && (v.Obj == nil || file == decl && v.Obj.Kind == ast.Fun)
+			case *ast.SelectorExpr:
+				id, ok := v.X.(*ast.Ident)
+				return ok && aliases[id.Name] && id.Obj == nil && names[v.Sel.Name]
+			}
+			return false
+		}
 		if direct {
 			for _, id := range f.Unresolved {
-				if id.Name == name {
+				if names[id.Name] {
 					mark(id)
 				}
 			}
 		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			switch v := n.(type) {
-			case *ast.Ident:
-				if file == decl && v.Name == name && v.Obj != nil && v.Obj.Kind == ast.Fun {
-					mark(v)
-				}
-			case *ast.SelectorExpr:
-				if id, ok := v.X.(*ast.Ident); ok && aliases[id.Name] && id.Obj == nil && v.Sel.Name == name {
-					mark(v.Sel)
-				}
-			}
-			return true
-		})
+		markGoUses(f, matches, mark)
 		return func(index int, _ string) bool { return lines[index] }
 	}, nil
+}
+
+func markGoUses(f *ast.File, matches func(ast.Expr) bool, mark func(*ast.Ident)) {
+	locals := map[*ast.Object]bool{}
+	forget := func(expr ast.Expr) {
+		if id, ok := ast.Unparen(expr).(*ast.Ident); ok {
+			delete(locals, id.Obj)
+		}
+	}
+	for n := range ast.Preorder(f) {
+		switch v := n.(type) {
+		case *ast.Ident:
+			if v.Obj != nil && matches(v) {
+				mark(v)
+			}
+		case *ast.SelectorExpr:
+			if matches(v) {
+				mark(v.Sel)
+			}
+		case *ast.AssignStmt:
+			for _, lhs := range v.Lhs {
+				forget(lhs)
+			}
+			if v.Tok == token.DEFINE && len(v.Lhs) == 1 && len(v.Rhs) == 1 && matches(v.Rhs[0]) {
+				if id, ok := v.Lhs[0].(*ast.Ident); ok && id.Obj != nil && id.Obj.Decl == v {
+					locals[id.Obj] = true
+				}
+			}
+		case *ast.ValueSpec:
+			if len(v.Names) == 1 && len(v.Values) == 1 && matches(v.Values[0]) {
+				id := v.Names[0]
+				if id.Obj != nil && f.Scope.Lookup(id.Name) != id.Obj {
+					locals[id.Obj] = true
+				}
+			}
+		case *ast.RangeStmt:
+			forget(v.Key)
+			forget(v.Value)
+		case *ast.UnaryExpr:
+			if v.Op == token.AND {
+				forget(v.X)
+			}
+		case *ast.CallExpr:
+			if id, ok := ast.Unparen(v.Fun).(*ast.Ident); ok && locals[id.Obj] {
+				mark(id)
+			}
+		}
+	}
 }
 
 var pythonWord = regexp.MustCompile(`[\pL\pN_.]+`)

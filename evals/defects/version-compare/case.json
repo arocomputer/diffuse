@@ -2,6 +2,7 @@
   "language": "go",
   "expected": [
     {
+      "severity": "P1",
       "path": "update/version.go",
       "line": 55
     }

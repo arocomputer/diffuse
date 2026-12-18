@@ -15,8 +15,7 @@ absolute directory on `PATH`. From a trusted checkout, run the following.
 
 ```sh
 go install .
-diffuse setup                          # choose a provider and model
-diffuse auth login                     # verify and save a hosted provider key
+diffuse login                          # choose a hosted provider and sign in
 diffuse settings                       # switch models, manage accounts and set a timeout
 diffuse doctor                         # check configuration without a model call
 diffuse review --dry-run --base main   # inspect the change and destination
@@ -30,10 +29,10 @@ Open [settings](docs/configuration.md#reviewer-settings) and choose **Refresh mo
 to download the list of tool-capable models from models.dev. Search by provider
 or model ID. Reviews and offline checks never refresh this list.
 
-Run `diffuse auth login <provider>` for each account and `diffuse auth list`
-to see [saved providers](docs/configuration.md#save-a-provider-key).
-You can also export the variable named by setup. A loopback server can run
-without a key. All three [provider protocols](docs/configuration.md#provider-protocols)
+Use `diffuse login chatgpt` for a [ChatGPT subscription](docs/configuration.md#chatgpt-subscription)
+or `diffuse login openai` or `diffuse login anthropic` for an API key.
+Use `diffuse setup` for environment keys, model selection, local servers and custom URLs.
+A loopback server can run without a key. All three [provider protocols](docs/configuration.md#provider-protocols)
 require streaming and tool calls. The CLI embeds the TypeScript worker. The
 [CI job](docs/github.md) needs Bun and no package install in the reviewed source.
 
@@ -67,10 +66,13 @@ Follow a review through the [source map](src/README.md).
   configuration) are withheld by default, `--dry-run` shows the result, and nothing is
   sent until you run `review`.
 - **Read-only tools.** The model can read, search and diff admitted source,
-  report findings, recheck earlier PR comments and finish. It cannot run repository code.
+  report findings and recheck earlier issues. Use `--verify` to challenge new findings.
+- **Optional [browser reproduction](docs/browser.md).** Enable a disposable local site
+  with `--site` to let the reviewer investigate UI bugs and record evidence.
 - **The repository can brief the reviewer.** A committed `.diffuse/rules.md`, read
   from the base branch, tells every reviewer the conventions that matter
-  ([usage](docs/usage.md#repository-guidance)).
+  ([usage](docs/usage.md#repository-guidance)). Personal rules and
+  [feedback](docs/usage.md#personal-rules-and-feedback) can guide local runs.
 
 ## Documentation
 

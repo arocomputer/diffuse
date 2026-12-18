@@ -19,9 +19,6 @@ import (
 	"testing"
 )
 
-// fakeDiffuseRelease serves one complete release over loopback and returns a
-// disposable installed binary plus an asset request counter. No real API is used.
-// The binary's directory is symlink-free, as macOS temporary directories are not.
 func fakeDiffuseRelease(t *testing.T, tag string, mismatch bool) (string, *atomic.Int32) {
 	t.Helper()
 	previous := version
@@ -64,7 +61,6 @@ func fakeDiffuseRelease(t *testing.T, tag string, mismatch bool) (string, *atomi
 	return target, &assets
 }
 
-// resolvedTempDir is a temporary directory named without symlinks.
 func resolvedTempDir(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -74,7 +70,6 @@ func resolvedTempDir(t *testing.T) string {
 	return dir
 }
 
-// releaseArchive makes a tarball whose sole member can exercise extraction limits.
 func releaseArchive(t *testing.T, member string, kind byte, content string) []byte {
 	t.Helper()
 	var data bytes.Buffer
@@ -101,7 +96,6 @@ func releaseArchive(t *testing.T, member string, kind byte, content string) []by
 	return data.Bytes()
 }
 
-// TestUpdateDiffuseNewerReplacesAtomically checks content, kept mode and staging cleanup.
 func TestUpdateDiffuseNewerReplacesAtomically(t *testing.T) {
 	target, assets := fakeDiffuseRelease(t, "v0.2.0", false)
 	if err := os.Chmod(target, 0o750); err != nil {
@@ -120,7 +114,6 @@ func TestUpdateDiffuseNewerReplacesAtomically(t *testing.T) {
 	}
 }
 
-// TestUpdateDiffuseNeverDowngrades includes a minor version's numeric boundary.
 func TestUpdateDiffuseNeverDowngrades(t *testing.T) {
 	for _, current := range []string{"v0.2.0", "v0.10.0"} {
 		t.Run(current, func(t *testing.T) {
@@ -133,7 +126,6 @@ func TestUpdateDiffuseNeverDowngrades(t *testing.T) {
 	}
 }
 
-// TestUpdateDiffuseRejectsNonReleaseTags keeps the updater on the v0 release channel.
 func TestUpdateDiffuseRejectsNonReleaseTags(t *testing.T) {
 	for _, tag := range []string{"v1.0.0", "v0.2.0-rc.1", "v0.02.0"} {
 		t.Run(tag, func(t *testing.T) {
@@ -146,7 +138,6 @@ func TestUpdateDiffuseRejectsNonReleaseTags(t *testing.T) {
 	}
 }
 
-// TestUpdateDiffuseMismatchLeavesBinaryUntouched pins the integrity boundary.
 func TestUpdateDiffuseMismatchLeavesBinaryUntouched(t *testing.T) {
 	target, _ := fakeDiffuseRelease(t, "v0.2.0", true)
 	err := updateDiffuse(context.Background(), "v0.1.0", target, target, false, io.Discard)
@@ -157,7 +148,6 @@ func TestUpdateDiffuseMismatchLeavesBinaryUntouched(t *testing.T) {
 	}
 }
 
-// TestUpdateDiffuseUnwritableDirectoryPrintsManualSteps also works as root.
 func TestUpdateDiffuseUnwritableDirectoryPrintsManualSteps(t *testing.T) {
 	target, assets := fakeDiffuseRelease(t, "v0.2.0", false)
 	dir := filepath.Dir(target)
@@ -175,8 +165,6 @@ func TestUpdateDiffuseUnwritableDirectoryPrintsManualSteps(t *testing.T) {
 	}
 }
 
-// TestUpdateCheckSkipsDownload exercises the public command path
-// against a replaceable binary that --check must leave alone.
 func TestUpdateCheckSkipsDownload(t *testing.T) {
 	dir := isolatedHome(t)
 	target, assets := fakeDiffuseRelease(t, "v0.2.0", false)
@@ -193,7 +181,6 @@ func TestUpdateCheckSkipsDownload(t *testing.T) {
 	}
 }
 
-// TestUpdateDiffuseDevelopmentAndGoInstallsRemainManual protects local builds.
 func TestUpdateDiffuseDevelopmentAndGoInstallsRemainManual(t *testing.T) {
 	for _, current := range []string{"dev", "v0.1.0"} {
 		t.Run(current, func(t *testing.T) {
@@ -207,9 +194,6 @@ func TestUpdateDiffuseDevelopmentAndGoInstallsRemainManual(t *testing.T) {
 	}
 }
 
-// TestUpdateDiffuseSymlinkInstallIsManual avoids bypassing package-manager ownership
-// when diffuse is run from PATH through a linked binary or a linked directory, while
-// the executable is the resolved target, as os.Executable reports it on Linux.
 func TestUpdateDiffuseSymlinkInstallIsManual(t *testing.T) {
 	for _, linkDirectory := range []bool{false, true} {
 		t.Run(fmt.Sprint("directory=", linkDirectory), func(t *testing.T) {
@@ -235,7 +219,6 @@ func TestUpdateDiffuseSymlinkInstallIsManual(t *testing.T) {
 	}
 }
 
-// TestUpdateDiffuseRefusesHTTPRedirect proves rejection before any remote contact.
 func TestUpdateDiffuseRefusesHTTPRedirect(t *testing.T) {
 	var reached atomic.Bool
 	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -246,7 +229,6 @@ func TestUpdateDiffuseRefusesHTTPRedirect(t *testing.T) {
 		http.Redirect(w, r, destination.URL, http.StatusFound)
 	}))
 	t.Cleanup(source.Close)
-	// Trust only the local TLS fake; production still uses the normal root config.
 	previous := http.DefaultTransport
 	http.DefaultTransport = source.Client().Transport
 	t.Cleanup(func() { http.DefaultTransport = previous })
@@ -257,7 +239,6 @@ func TestUpdateDiffuseRefusesHTTPRedirect(t *testing.T) {
 	}
 }
 
-// TestReleaseFetchBoundsChunkedResponses enforces the bound without Content-Length.
 func TestReleaseFetchBoundsChunkedResponses(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.(http.Flusher).Flush()
@@ -270,7 +251,6 @@ func TestReleaseFetchBoundsChunkedResponses(t *testing.T) {
 	}
 }
 
-// TestReleaseRejectsUnsafeMembers leaves the old binary for missing files and links.
 func TestReleaseRejectsUnsafeMembers(t *testing.T) {
 	for _, test := range []struct {
 		name string
@@ -289,7 +269,6 @@ func TestReleaseRejectsUnsafeMembers(t *testing.T) {
 	}
 }
 
-// TestUpdateDiffuseNoPublishedReleaseIsSuccessful supports the pre-release period.
 func TestUpdateDiffuseNoPublishedReleaseIsSuccessful(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()

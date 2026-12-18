@@ -2,6 +2,7 @@
   "language": "go",
   "expected": [
     {
+      "severity": "P0",
       "path": "projects/handler.go",
       "line": 41,
       "removed": true

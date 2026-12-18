@@ -8,7 +8,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// messagesTurn emits signed thinking followed by streamed tool input.
 func messagesTurn(calls ...call) string {
 	var events strings.Builder
 	event := func(data string) { fmt.Fprintf(&events, "data: %s\n\n", data) }

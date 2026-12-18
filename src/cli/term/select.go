@@ -11,8 +11,6 @@ import (
 	"golang.org/x/term"
 )
 
-// Choice is one entry of a Select. Detail is quiet text after the label; Note is a short
-// highlighted fact such as "key found".
 type Choice struct {
 	Label, Detail, Note string
 }
@@ -26,8 +24,7 @@ var ErrNotInteractive = errors.New("not an interactive terminal")
 type key int
 
 const (
-	keyNone key = iota
-	keyUp
+	keyUp key = iota + 1
 	keyDown
 	keyEnter
 	keyCancel
@@ -41,7 +38,7 @@ func parseKeys(b []byte, search bool) []key {
 	for i := 0; i < len(b); i++ {
 		switch c := b[i]; {
 		case c == 0x1b:
-			if i+2 < len(b) && (b[i+1] == '[' || b[i+1] == 'O') {
+			if i+1 < len(b) && (b[i+1] == '[' || b[i+1] == 'O') {
 				i += 2
 				for i < len(b) && b[i] >= 0x20 && b[i] <= 0x3f {
 					i++
@@ -80,11 +77,7 @@ func parseKeys(b []byte, search bool) []key {
 	return keys
 }
 
-// Select shows a titled list on a terminal and returns the index chosen with the arrow
-// keys and Enter. The block is redrawn in place and, once chosen, collapses to a single
-// check-marked line, so a finished setup reads as a short record of what was decided.
-// It needs a terminal on both ends; callers handle ErrNotInteractive by asking for a
-// flag instead.
+// Select returns the chosen index, ErrCancelled on Escape or ErrNotInteractive without a terminal.
 func (t *Term) Select(title string, choices []Choice, selected int, in *os.File) (int, error) {
 	if !t.tty || in == nil || !term.IsTerminal(int(in.Fd())) {
 		return 0, ErrNotInteractive
@@ -114,8 +107,7 @@ func readKeys(in *os.File, search bool) func() ([]key, error) {
 				return nil, err
 			}
 			buf = append(buf, chunk[:n]...)
-			// A key can arrive in pieces (over SSH, or across a read boundary). Give an
-			// unfinished escape sequence a moment to complete before treating it as Esc.
+			// Arrow keys may arrive across separate reads. Wait briefly to distinguish them from Escape.
 			if !incomplete(buf) || len(buf) > 48 || !waitReadable(int(in.Fd()), escapeWait) {
 				return parseKeys(buf, search), nil
 			}
@@ -123,18 +115,14 @@ func readKeys(in *os.File, search bool) func() ([]key, error) {
 	}
 }
 
-// escapeWait is how long a lone ESC waits for the rest of an arrow key.
 const escapeWait = 100 * time.Millisecond
 
-// waitReadable reports whether the descriptor has input within d.
 func waitReadable(fd int, d time.Duration) bool {
 	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	n, err := unix.Poll(fds, int(d.Milliseconds()))
 	return err == nil && n > 0
 }
 
-// incomplete reports whether b ends partway through an escape sequence: a bare ESC, or
-// ESC [ / ESC O with no final byte yet.
 func incomplete(b []byte) bool {
 	i := len(b) - 1
 	for i >= 0 && b[i] != 0x1b {
@@ -156,7 +144,6 @@ func incomplete(b []byte) bool {
 	return last >= 0x20 && last <= 0x3f // parameter or intermediate byte: more is coming
 }
 
-// selectLoop is Select without the terminal plumbing, so tests can script the keys.
 func (t *Term) selectLoop(title string, choices []Choice, selected, width int, next func() ([]key, error)) (int, error) {
 	drawn := 0
 	render := func() { drawn = t.frame(drawn, t.selectLines(title, choices, selected, width)) }
@@ -186,7 +173,6 @@ func (t *Term) selectLoop(title string, choices []Choice, selected, width int, n
 	}
 }
 
-// selectLines draws the title, the choices with the selected one marked, and the hint.
 func (t *Term) selectLines(title string, choices []Choice, selected, width int) []string {
 	longest := 0
 	for _, c := range choices {
@@ -213,7 +199,6 @@ func (t *Term) selectLines(title string, choices []Choice, selected, width int) 
 	return append(lines, "", indent+t.Dim("↑/↓ to move · Enter to choose · Esc to cancel"))
 }
 
-// collapse erases the drawn block and leaves one summary line in its place.
 func (t *Term) collapse(drawn int, mark, title, result string) {
 	up := ""
 	if drawn > 0 {

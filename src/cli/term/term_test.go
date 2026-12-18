@@ -2,6 +2,7 @@ package term
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -36,14 +37,16 @@ func TestTerminalOutputUsesMarksAndColorOnlyWhenAsked(t *testing.T) {
 	}
 }
 
-func TestNoColorAndDumbTerminalsAreHonored(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
-	if New(&bytes.Buffer{}).color {
-		t.Fatal("NO_COLOR ignored")
+func TestNonTerminalDeviceUsesPlainOutput(t *testing.T) {
+	t.Setenv("TERM", "xterm")
+	t.Setenv("NO_COLOR", "")
+	file, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A non-file writer is never treated as a terminal.
-	if New(&bytes.Buffer{}).tty {
-		t.Fatal("a buffer is not a terminal")
+	defer file.Close()
+	if out := New(file); out.tty || out.Colored() {
+		t.Fatal("unexpected terminal formatting for the null device")
 	}
 }
 

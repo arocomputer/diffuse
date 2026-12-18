@@ -2,6 +2,8 @@
   "language": "go",
   "expected": [
     {
+      "severity": "P1",
+      "opposite_line": 10,
       "path": "page/page.go",
       "line": 9
     }

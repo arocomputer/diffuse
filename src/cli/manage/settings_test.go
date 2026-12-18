@@ -10,7 +10,7 @@ import (
 
 func TestModelChoicesRespectProviderBoundaries(t *testing.T) {
 	for _, p := range config.All() {
-		if !p.Local {
+		if p.KeyEnv != "" {
 			t.Setenv(p.KeyEnv, "")
 		}
 	}

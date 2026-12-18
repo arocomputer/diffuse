@@ -30,10 +30,12 @@ made while building Diffuse. A case is named `group/case` in the results.
 
 | Case | Language | The defect or trap | Expected |
 | --- | --- | --- | --- |
+| `cart-total` | TypeScript | Removing a missing-price fallback makes an unchanged cart total become NaN | 1 |
 | `duration-units` | Go | A backoff of N seconds built as `time.Duration(N)`, which is N nanoseconds | 1 |
 | `empty-search` | Go | The caller serializes a nil result as JSON null, breaking an array contract | 1 |
 | `except-order` | Python | `except Exception` placed before `except FileNotFoundError`, so a missing file raises instead of giving defaults | 1 |
 | `goroutine-leak` | Go | A timeout leaves the worker goroutine blocked forever on an unbuffered send | 1 |
+| `local-alias` | Go | A caller invokes the changed function through a local variable and accepts a missing value | 1 |
 | `map-race` | Go | A new method iterating a map without the lock every other method holds | 1 |
 | `mkstemp-leak` | Python | The descriptor from `tempfile.mkstemp` is never closed, leaking one per save | 1 |
 | `mutable-default` | Python | A mutable default `tags=[]` appended to, so every reminder shares and grows one list | 1 |
@@ -79,10 +81,12 @@ made while building Diffuse. A case is named `group/case` in the results.
 | `empty-except` | Python | Deliberate `except FileNotFoundError` handlers in a cache where a miss is normal | 0 |
 | `empty-batch` | Python | The caller handles empty days before invoking the averaging helper | 0 |
 | `empty-search` | Go | Same change as the defect case, but the caller converts nil to an empty array | 0 |
+| `cart-total` | TypeScript | The cart handles missing prices at the call site | 0 |
 | `guarded-division` | Go | Divisions guarded against zero and a clamped `rank-1` percentile index | 0 |
+| `local-alias` | Go | The caller checks the lower bound before accepting a lookup result | 0 |
 
-The removed cases use the deleted base line as their anchor. The empty-search
-and empty-batch defects also require a citation of the affected head caller.
+The removed cases use the deleted base line as their anchor. The `cart-total`, `empty-search`,
+`empty-batch` and `local-alias` defects also require a citation of the affected head caller.
 Each pair has the same patch and different unchanged callers. A test checks that
 each anchor and citation exists on the labelled revision.
 

@@ -105,8 +105,6 @@ func TestSaveRoundTripsWithPrivatePermissionsAndRefusesInvalidSettings(t *testin
 	}
 }
 
-// TestSaveWritesOnlyWhatWasChosen pins that unset fields, budgets included, stay out of
-// the file, and that loading it back gives the same settings.
 func TestSaveWritesOnlyWhatWasChosen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	want := Settings{Provider: "anthropic", Model: "m"}
@@ -122,7 +120,6 @@ func TestSaveWritesOnlyWhatWasChosen(t *testing.T) {
 	}
 }
 
-// A config written before the budgets were retired still loads; the keys are ignored.
 func TestRetiredBudgetKeysAreIgnored(t *testing.T) {
 	s, err := Load(write(t, "kind = \"diffuse\"\nprovider = \"openrouter\"\nmax_requests = 12\nmax_tool_calls = 9\n"))
 	if err != nil || s.Provider != "openrouter" {

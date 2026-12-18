@@ -2,6 +2,8 @@
   "language": "go",
   "expected": [
     {
+      "severity": "P1",
+      "opposite_line": 30,
       "path": "notes/create.go",
       "line": 28,
       "removed": true

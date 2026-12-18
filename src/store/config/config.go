@@ -1,11 +1,9 @@
-// Package config reads and writes the operator's reviewer settings, one flat file at
-// ~/.diffuse/config.toml, and holds the provider table the diffuse reviewer chooses
-// from (providers.go and the generated table.go). Repository files never write or
-// override the config, and keys stay outside config.toml.
+// Package config resolves operator-owned provider settings from ~/.diffuse/config.toml. Provider keys live separately.
 package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"net"
@@ -27,21 +25,18 @@ type Settings struct {
 	Endpoint  string   `toml:"endpoint,omitempty"`
 	APIKeyEnv string   `toml:"api_key_env,omitempty"`
 	Timeout   string   `toml:"timeout,omitempty"`
-	// Protocol is the provider's wire format ("chat", "responses" or "messages"), filled by Resolve
-	// from the provider table; it is never a file key.
+	// Protocol comes from the provider table and cannot be set in the file.
 	Protocol string `toml:"-"`
 }
 
 // ErrNotConfigured means no reviewer has been chosen yet; `diffuse setup` fixes it.
 var ErrNotConfigured = errors.New("no reviewer is set up yet; run 'diffuse setup'")
 
-// DefaultAPIKeyEnv is read when the provider has no key variable of its own and the
-// config names none.
+// DefaultAPIKeyEnv applies when neither the preset nor the operator names a key variable.
 const DefaultAPIKeyEnv = "DIFFUSE_API_KEY"
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// Path returns the configuration file location.
 func Path() (string, error) {
 	dir, err := home.Dir()
 	if err != nil {
@@ -50,8 +45,7 @@ func Path() (string, error) {
 	return filepath.Join(dir, "config.toml"), nil
 }
 
-// Load reads the file; a missing file is empty settings. Unknown keys are errors, so a
-// typo cannot silently change how a review runs, and a file in an old format says so.
+// Load returns empty settings for a missing file and rejects unknown keys.
 func Load(name string) (Settings, error) {
 	data, err := os.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -79,7 +73,7 @@ func Load(name string) (Settings, error) {
 	}
 	for _, key := range meta.Undecoded() {
 		if key[0] == "verify" {
-			return Settings{}, fmt.Errorf("%s: reviews now run once; remove the verify setting", name)
+			return Settings{}, fmt.Errorf("%s: remove the verify setting and use diffuse review --verify instead", name)
 		}
 		if !retired[key[0]] {
 			return Settings{}, fmt.Errorf("%s: unknown setting %s", name, key[0])
@@ -91,9 +85,7 @@ func Load(name string) (Settings, error) {
 	return s, nil
 }
 
-// retired names settings that earlier versions wrote and this one ignores: the three
-// request, tool-call and token budgets, replaced by timeout as the one bound. A config
-// that has them still loads, so an upgrade never needs a hand edit.
+// Older configs may contain these limits. Only timeout remains configurable.
 var retired = map[string]bool{"max_requests": true, "max_tool_calls": true, "max_completion_tokens": true}
 
 // Save atomically writes the settings with private permissions.
@@ -108,7 +100,6 @@ func Save(name string, s Settings) error {
 	return home.WriteFile(name, buffer.Bytes())
 }
 
-// validate keeps endpoint overrides exclusive to custom providers.
 func (s Settings) validate() error {
 	if s.Provider == "" {
 		return ErrNotConfigured
@@ -131,6 +122,9 @@ func (s Settings) validate() error {
 		}
 		seen[id] = true
 	}
+	if s.Provider == ChatGPT && s.APIKeyEnv != "" {
+		return errors.New("ChatGPT uses diffuse login chatgpt and cannot take an API key")
+	}
 	if s.APIKeyEnv != "" && !envName.MatchString(s.APIKeyEnv) {
 		return errors.New("invalid api_key_env")
 	}
@@ -149,7 +143,6 @@ func ValidateEndpoint(endpoint string) error {
 	return nil
 }
 
-// Current resolves the operator's provider without touching the checkout.
 func Current() (Settings, error) {
 	path, err := Path()
 	if err != nil {
@@ -168,7 +161,6 @@ func (s Settings) NeedsKey() bool {
 	return err != nil || !net.ParseIP(u.Hostname()).IsLoopback()
 }
 
-// Resolve fills provider defaults before the first request.
 func (s Settings) Resolve() (Settings, error) {
 	if err := s.validate(); err != nil {
 		return s, err
@@ -176,21 +168,17 @@ func (s Settings) Resolve() (Settings, error) {
 	s.Protocol = "chat"
 	if preset, ok := Find(s.Provider); ok {
 		s.Protocol, s.Endpoint = preset.Protocol, preset.Endpoint
-		s.APIKeyEnv = first(s.APIKeyEnv, preset.KeyEnv)
-		s.Model = first(s.Model, preset.Model)
+		s.APIKeyEnv = cmp.Or(s.APIKeyEnv, preset.KeyEnv)
+		s.Model = cmp.Or(s.Model, preset.Model)
 	}
-	s.APIKeyEnv = first(s.APIKeyEnv, DefaultAPIKeyEnv)
+	if s.Provider != ChatGPT {
+		s.APIKeyEnv = cmp.Or(s.APIKeyEnv, DefaultAPIKeyEnv)
+	}
+	if s.Provider == ChatGPT && s.Model == "" {
+		return s, errors.New("run diffuse login chatgpt to select a model from your plan")
+	}
 	if s.Model == "" {
 		return s, fmt.Errorf("provider %s has no default model; set one in the config or pass --model to 'diffuse setup'", s.Provider)
 	}
 	return s, nil
-}
-
-func first(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }

@@ -13,14 +13,14 @@ import (
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-// Run handles one management command: args[0] names it and the rest are its arguments.
+// Run dispatches management commands with the command name in args[0].
 func Run(args []string, stdout, stderr io.Writer) int {
 	rest := args[1:]
 	switch args[0] {
 	case "settings":
 		return settings(rest, stdout, stderr)
-	case "auth":
-		return auth(rest, stdout, stderr)
+	case "login", "logout":
+		return account(args[0], rest, stdout, stderr)
 	case "setup":
 		return setup(rest, stdout, stderr)
 	case "doctor":
@@ -36,7 +36,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-// setup validates a provider before replacing the local configuration.
 func setup(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("setup", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -95,6 +94,8 @@ func setup(args []string, out, stderr io.Writer) int {
 		key, source, err := resolved.Credential()
 		if err != nil {
 			t.Warn("Cannot read saved key", err.Error())
+		} else if key == "" && resolved.Provider == config.ChatGPT {
+			t.Warn(source, "")
 		} else if key == "" {
 			t.Warn(source, "export "+resolved.APIKeyEnv+" to use an environment key")
 		} else {
@@ -111,7 +112,6 @@ func setup(args []string, out, stderr io.Writer) int {
 	return 0
 }
 
-// providerIDs lists the presets accepted by setup.
 func providerIDs() string {
 	var ids []string
 	for _, p := range config.All() {

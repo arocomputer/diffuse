@@ -17,7 +17,6 @@ func (s *Session) record(event Event) {
 	s.write(event)
 }
 
-// extend groups adjacent evidence into one log entry per contiguous range.
 func (s *Session) extend(span *Event, path string, line int) {
 	if span.Start != 0 && (span.Path != path || span.End+1 != line) {
 		s.record(*span)
