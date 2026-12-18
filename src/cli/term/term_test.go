@@ -58,6 +58,28 @@ func TestPromptLeavesTheCursorAfterTheQuestion(t *testing.T) {
 	}
 }
 
+func TestCallbackPromptMasksTheURLWithoutChangingIt(t *testing.T) {
+	in, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	const address = "http://127.0.0.1:1455/auth/callback?code=private-code&state=private-state"
+	_, err = write.WriteString(address + "\r")
+	write.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	got, err := readCallback(t.Context(), in, &out)
+	if err != nil || got != address {
+		t.Fatalf("callback was not received intact: %v", err)
+	}
+	if !strings.Contains(out.String(), "Paste callback URL: #") || strings.Contains(out.String(), "private-") {
+		t.Fatal("expected a visible paste prompt with masked input")
+	}
+}
+
 func TestWidthHonorsColumnsAndIsUnknownOffATerminal(t *testing.T) {
 	t.Setenv("COLUMNS", "")
 	if w := New(&bytes.Buffer{}).Width(); w != 0 {

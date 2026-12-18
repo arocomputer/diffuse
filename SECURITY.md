@@ -13,16 +13,20 @@ and has no shell. The optional [browser tool](docs/browser.md) drives a
 user-selected loopback site. Its pages can execute scripts and their visible
 contents may reach the provider. Use synthetic data and isolate the site,
 browser and network. Recordings are local unless you host them separately.
- The only hosted piece is the GitHub App's endpoints at `api.aro.computer/diffuse`, which the CLI never contacts and which never receive source code, findings, or model keys. There is no published v2
-release/support matrix or bug bounty.
+The CLI never contacts the GitHub App endpoints at `api.aro.computer/diffuse`.
+Those endpoints acknowledge signed events and redirect setup requests.
+Keep source code, findings and model keys out of this service. There is no
+published v2 release/support matrix or bug bounty.
 Do not infer a response-time SLA from these reporting instructions.
 
 ## Implemented controls
 
 - Local Git/source capture uses bounded reads, confined root file access,
   explicit source-path/mode validation, and owned source copies.
-- Symlinks, unsupported index entries, conflicts and over-limit input fail
-  rather than being silently omitted as if coverage were complete.
+- Capture records symlink text for identity without reading through the link.
+  Both revisions of that path are withheld. Changed links force partial coverage.
+  Symlinked parent directories, unsupported index entries, conflicts and
+  over-limit input fail capture.
 - Git children do not inherit credential-bearing environment or directory/index
   overrides. Hooks, filesystem monitors, filters, external diffs, text converters,
   lazy fetches and replacement objects are not used for capture.
@@ -61,9 +65,10 @@ changes, not every possible cross-file race. Source maps are mutable trusted Go
 data, not a signed transport. Evidence/coverage checks do not prove a claimed
 defect is real or that an agent understood every file.
 
-No remote service API, webhook server, archive transport or multi-user
-authorization exists. No source is intentionally uploaded by `review --dry-run`. The
-`review` command (and the `./x evals` tool) intentionally send admitted source to the selected
+The CLI has no remote review API, webhook listener, archive transport or
+multi-user authorization. The [App proposal](docs/github.md#optional-diffuse-github-app-proposal)
+describes the separate integration service. No source is intentionally uploaded by `review --dry-run`. The
+`review` command intentionally sends admitted source to the selected
 model endpoint, and `review --publish` posts findings to a GitHub pull
 request with the job's own token. Its heuristics can miss secrets, and provider retention policy
 is not enforced by local validation. See [how it works](docs/how-it-works.md).

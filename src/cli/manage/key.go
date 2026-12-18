@@ -18,12 +18,13 @@ func enterKey(s config.Settings, stderr io.Writer, offline bool) error {
 		return err
 	}
 	override := os.Getenv(s.APIKeyEnv) != ""
-	fmt.Fprintf(stderr, "Save or replace the %s key in %s (unencrypted, mode 0600).\n", s.Provider, term.Text(path))
+	t := term.New(stderr)
+	t.Say("%s  %s", t.Bold(s.Provider), t.Code(keyPages[s.Provider]))
+	t.Say("%s", t.Dim(term.Text(path)+" · unencrypted · 0600"))
 	if override {
 		fmt.Fprintln(stderr, s.APIKeyEnv+" takes precedence. Unset it to use the saved key.")
 	}
-	fmt.Fprintln(stderr, "Get a key at", keyPages[s.Provider])
-	prompt := "API key (hidden): "
+	prompt := "  API key (hidden): "
 	if s.Provider == "opencode" {
 		fmt.Fprintln(stderr, "OpenCode Zen has no key verification endpoint.")
 		prompt = "Save unverified Zen API key (hidden): "
@@ -57,8 +58,9 @@ func verifyAndSave(s config.Settings, out io.Writer, offline bool, prompt func()
 			continue
 		}
 		if !offline {
-			fmt.Fprintln(out, "Checking provider access without running a model…")
+			stop := term.New(out).Working("Checking provider access")
 			err = verify(context.Background(), s.Provider, key)
+			stop()
 			if errors.Is(err, credentials.ErrRejected) {
 				fmt.Fprintln(out, err)
 				continue
@@ -66,7 +68,7 @@ func verifyAndSave(s config.Settings, out io.Writer, offline bool, prompt func()
 			if err != nil {
 				return fmt.Errorf("%w. No key saved. Use --offline only to store an unverified key", err)
 			}
-			fmt.Fprintln(out, "Provider access confirmed. Model access was not tested.")
+			term.New(out).OK("Key verified", "Model access untested")
 		}
 		return s.SaveKey(key)
 	}

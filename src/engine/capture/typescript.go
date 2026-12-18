@@ -58,6 +58,6 @@ func tsReferences(decl, name string, data []byte) (func(string, []byte) lineMatc
 			row += bytes.Count(word, []byte{'\n'})
 			data = data[loc[1]:]
 		}
-		return func(i int, _ string) bool { return lines[i] }
+		return func(i int, _ []byte) bool { return lines[i] }
 	}, nil
 }

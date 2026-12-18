@@ -14,6 +14,7 @@ var hunk = regexp.MustCompile(`^@@ -([0-9]+)(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? 
 
 // DiffLine maps one patch row to its original line numbers. Zero means absent.
 type DiffLine struct {
+	Path                 string
 	Base, Head           int
 	HunkStart, NoNewline bool
 	Text                 string
@@ -94,10 +95,11 @@ func (s *Source) Patch(ctx context.Context, name string, start, count int) ([]Di
 		if index < start {
 			return true
 		}
-		if len(rows) == count || used+len(row.Text) > maxToolBytes {
+		if len(rows) == count || used+len(row.Text) > MaxToolBytes {
 			more = true
 			return false
 		}
+		row.Path = name
 		rows = append(rows, row)
 		used += len(row.Text)
 		return true

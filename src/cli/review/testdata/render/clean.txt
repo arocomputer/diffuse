@@ -1,6 +1,7 @@
-  --working · gpt-5
+  Code review
 
-No findings recorded · 2 of 2 files reviewed
+  No findings recorded
 
-34s
-diffuse review show 0123456789abcdef
+  Coverage   2 of 2 files reviewed
+  Review     Working tree · gpt-5 · 34s
+  Reopen     diffuse review show 0123456789abcdef

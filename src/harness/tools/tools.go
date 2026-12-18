@@ -21,8 +21,10 @@ type Definition struct {
 
 // Result returns tool output or a refusal the reviewer can correct.
 type Result struct {
-	Text    string
-	IsError bool
+	Text         string
+	IsError      bool
+	Spans        []Event
+	MatchedFiles int
 }
 
 const maxArgumentBytes = 8192
@@ -31,37 +33,35 @@ const maxListed = 20
 
 type fileSide struct{ path, side string }
 
-// Session tracks one frozen review. The harness dispatches calls serially.
+// Session tracks one frozen review. Only Inspect may run concurrently.
 type Session struct {
-	source     *capture.Source
-	request    report.Request
-	exclusions []capture.Exclusion
-	events     io.Writer
+	source  *capture.Source
+	request report.Request
+	events  io.Writer
 
 	changed  []string
 	withheld map[string]bool
-	deleted  map[string]bool
 	lines    map[fileSide]map[int]string
 
-	reads          map[fileSide]map[int]bool
-	findings       []report.Finding
-	rechecks       []report.Recheck
-	recordings     map[string][]byte
-	browserCalls   int
-	fingerprints   map[string]int
-	rejected       string
-	finished       bool
-	outcome        report.Outcome
-	reason         string
-	title, summary string
+	unique, repeated int
+	reads            map[fileSide]map[int]bool
+	findings         []report.Finding
+	rechecks         []report.Recheck
+	recordings       map[string][]byte
+	browserCalls     int
+	fingerprints     map[string]int
+	rejected         string
+	finished         bool
+	outcome          report.Outcome
+	reason           string
+	title, summary   string
 }
 
 // NewSession tracks admitted evidence and optionally streams accepted events as JSON lines.
-func NewSession(source *capture.Source, request report.Request, exclusions []capture.Exclusion, events io.Writer) *Session {
+func NewSession(source *capture.Source, request report.Request, events io.Writer) *Session {
 	s := &Session{
-		source: source, request: request, exclusions: exclusions, events: events,
+		source: source, request: request, events: events,
 		withheld:     make(map[string]bool),
-		deleted:      make(map[string]bool),
 		lines:        make(map[fileSide]map[int]string),
 		reads:        make(map[fileSide]map[int]bool),
 		fingerprints: make(map[string]int),
@@ -72,20 +72,11 @@ func NewSession(source *capture.Source, request report.Request, exclusions []cap
 	for _, name := range request.ExcludedFiles {
 		s.withheld[name] = true
 	}
-	head := map[string]bool{}
-	for _, entry := range source.Manifest() {
-		if entry.Side == "head" {
-			head[entry.Path] = true
-		}
-	}
 	for _, name := range request.ChangedFiles {
 		if s.withheld[name] {
 			continue
 		}
 		s.changed = append(s.changed, name)
-		if !head[name] {
-			s.deleted[name] = true
-		}
 	}
 	for _, line := range request.Lines {
 		key := fileSide{line.Path, line.Side()}
@@ -110,7 +101,7 @@ func Definitions(prior, browser bool) []Definition {
 
 var readDefinition = Definition{
 	Name:        "read",
-	Description: "Read lines of one captured file. side is base (before the change) or head (after); start is the first line and count how many (at most 200, and at most 64 KiB). Lines come back as number<TAB>text; a final line [truncated: continue at start=N] means more remains. Inspect all added lines on head and all deleted lines on base. Use diff to see both at once.",
+	Description: "Read an enclosing function or guard in one captured file. Start near the relevant line, typically 15-40 lines. For callers use search with context first. side is base (before the change) or head (after); start is the first line and count how many (at most 200, and at most 64 KiB). Lines come back as number<TAB>text; a final line [truncated: continue at start=N] means more remains. Inspect all added lines on head and all deleted lines on base. Use diff to see both at once.",
 	Schema:      json.RawMessage(`{"type":"object","properties":{"side":{"type":"string","enum":["base","head"]},"path":{"type":"string"},"start":{"type":"integer","minimum":1},"count":{"type":"integer","minimum":1,"maximum":200}},"required":["side","path","start","count"],"additionalProperties":false}`),
 }
 
@@ -142,12 +133,12 @@ func (s *Session) Call(ctx context.Context, name string, arguments []byte) Resul
 	switch name {
 	case "browser":
 		return s.browser(ctx, arguments)
-	case "read":
-		return s.read(ctx, arguments)
+	case "read", "search":
+		result := s.Inspect(ctx, name, arguments)
+		s.RecordInspection(result)
+		return result
 	case "diff":
 		return s.diff(ctx, arguments)
-	case "search":
-		return s.search(ctx, arguments)
 	case "recheck":
 		return s.recheck(arguments)
 	case "report":
@@ -188,13 +179,35 @@ func (s *Session) Withdraw() {
 func (s *Session) Report() report.Report {
 	out := report.Report{Identity: s.request.Identity, ReviewedFiles: []string{}, Findings: append([]report.Finding{}, s.findings...), Title: s.title, Summary: s.summary}
 	out.Rechecks = append([]report.Recheck(nil), s.rechecks...)
-	out.ReviewedFiles, out.PartialFiles, _ = s.coverage()
+	coverage := s.Coverage()
+	out.ReviewedFiles, out.PartialFiles = coverage.Reviewed, coverage.Partial
 	if s.finished {
 		out.Outcome, out.Reason = s.outcome, s.reason
 	} else {
 		out.Outcome, out.Reason = report.Partial, "the reviewer did not finish"
 	}
 	return out
+}
+
+// Inspect reads only frozen source. Apply its evidence in call order with RecordInspection.
+func (s *Session) Inspect(ctx context.Context, name string, arguments []byte) Result {
+	if len(arguments) > maxArgumentBytes {
+		return refuse("tool arguments exceed %d bytes", maxArgumentBytes)
+	}
+	switch name {
+	case "search":
+		return s.search(ctx, arguments)
+	case "read":
+		return s.read(ctx, arguments)
+	}
+	return refuse("expected read or search")
+}
+
+// RecordInspection publishes evidence and log entries after parallel work has joined.
+func (s *Session) RecordInspection(result Result) {
+	for _, span := range result.Spans {
+		s.record(span)
+	}
 }
 
 func (s *Session) read(ctx context.Context, arguments []byte) Result {
@@ -218,9 +231,8 @@ func (s *Session) read(ctx context.Context, arguments []byte) Result {
 	} else if args.Start != 1 {
 		return Result{Text: "[end of file]"}
 	}
-	s.record(event)
 	if len(result.Lines) == 0 {
-		return Result{Text: "[end of file]"}
+		return Result{Text: "[end of file]", Spans: []Event{event}}
 	}
 	var text strings.Builder
 	for _, line := range result.Lines {
@@ -229,7 +241,7 @@ func (s *Session) read(ctx context.Context, arguments []byte) Result {
 	if result.Truncated {
 		fmt.Fprintf(&text, "[truncated: continue at start=%d]", event.End+1)
 	}
-	return Result{Text: strings.TrimSuffix(text.String(), "\n")}
+	return Result{Text: strings.TrimSuffix(text.String(), "\n"), Spans: []Event{event}}
 }
 
 func (s *Session) finish(arguments []byte) Result {
@@ -272,8 +284,7 @@ func (s *Session) finish(arguments []byte) Result {
 				break
 			}
 		}
-		_, _, unread := s.coverage()
-		if len(unread) > 0 {
+		if unread := s.Coverage().missing; len(unread) > 0 {
 			problems = append(problems, fmt.Sprintf("completed requires every changed file read; still unread: %s. Read them, or finish partial with a reason", list(unread)))
 		}
 	}
@@ -297,11 +308,10 @@ func (s *Session) finish(arguments []byte) Result {
 
 func (s *Session) withheldReason() string {
 	names := s.request.ExcludedFiles
-	verb := "was"
-	if len(names) > 1 {
-		verb = "were"
+	if len(names) == 1 {
+		return names[0] + " was excluded and was not reviewed."
 	}
-	return fmt.Sprintf("%s %s excluded and %s not reviewed.", join(names), verb, verb)
+	return fmt.Sprintf("%d changed files were excluded from review.", len(names))
 }
 
 func list(items []string) string {

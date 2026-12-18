@@ -13,18 +13,22 @@ import (
 	"github.com/arocomputer/diffuse/src/publish/github"
 )
 
-func previousFindings(ctx context.Context, target github.Target, stderr io.Writer) []string {
+func previousFindings(ctx context.Context, target github.Target, stderr io.Writer) ([]string, string) {
 	fetching, done := context.WithTimeout(ctx, time.Minute)
 	defer done()
 	posted, err := github.Reported(fetching, target)
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review: could not read the pull request's earlier findings, reviewing without them:", err)
-		return nil
+		return nil, "Earlier findings could not be loaded for reassessment."
 	}
-	return alreadyReported(posted)
+	entries := alreadyReported(posted)
+	if omitted := len(posted) - len(entries); omitted > 0 {
+		return entries, fmt.Sprintf("The review history exceeded %d bytes. Earlier findings omitted from reassessment: %d.", engine.MaxReported, omitted)
+	}
+	return entries, ""
 }
 
-func publish(ctx context.Context, target github.Target, id string, result engine.ReviewResult, stderr io.Writer) error {
+func publish(ctx context.Context, target github.Target, result engine.ReviewResult, stderr io.Writer) error {
 	// Publish a cancellation check even when the review context has expired.
 	parent, timeout := ctx, 2*time.Minute
 	if ctx.Err() != nil {
@@ -32,7 +36,7 @@ func publish(ctx context.Context, target github.Target, id string, result engine
 	}
 	publishing, finish := context.WithTimeout(parent, timeout)
 	defer finish()
-	published, err := github.Publish(publishing, target, id, result)
+	published, err := github.Publish(publishing, target, result)
 	if err != nil {
 		return err
 	}

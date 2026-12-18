@@ -14,8 +14,19 @@ diffuse completions  bash | zsh | fish
 diffuse version
 ```
 
+Interactive commands show progress after a short delay. During review,
+`Analyzing changes` and elapsed time stay above the last three inspections.
+When the model returns public text, the latest update appears in up to three
+lines. Some models only call tools. These updates are temporary and may
+quote source code. The final report replaces the live view.
+Animated updates and reviews hide the cursor between steps and restore it
+when the command finishes or you press Ctrl-C.
+Set `NO_COLOR=1` to disable color and animation. Piped output, CI, JSON and
+Markdown skip progress animation.
+
 Run `diffuse login` for a provider menu or pass the provider directly.
-Use [diffuse login chatgpt](configuration.md#chatgpt-subscription) for plan access.
+Use [diffuse login chatgpt](configuration.md#chatgpt-subscription) for plan access,
+including from an SSH session.
 Use [diffuse login anthropic](configuration.md#save-a-provider-key) or `diffuse login openai`
 for a hidden API key prompt. [diffuse login opencode](configuration.md#opencode)
 asks you to choose Zen or Go. To skip that question, use `diffuse login opencode-zen`
@@ -38,7 +49,7 @@ run `diffuse doctor`.
 ## Install
 
 **Nothing has been released yet. These install methods work once the first release is
-published.** Until then, use `go build .` in a source checkout.
+published.** Until then, follow the [quick start](../README.md#quick-start) in a trusted checkout.
 
 With Homebrew, on macOS or Linux:
 
@@ -77,6 +88,8 @@ Put `$HOME/.local/bin` on `PATH` for either download. Reviews need Git and Bun o
 
 `diffuse update` explicitly checks the latest published release of
 `arocomputer/diffuse` on GitHub. There is no background update check.
+In a terminal, a vertical line connects the version change and result.
+A spinner marks the active step.
 `DIFFUSE_RELEASE_URL` overrides the API base URL (default `https://api.github.com`);
 offline tests use a literal loopback HTTP server.
 
@@ -102,7 +115,8 @@ manual [attestation verification](development.md#releasing) authenticates the ar
 the release workflow. An install run through a symlink (the binary or any parent
 directory, as found from the command you ran and `PATH`), a path that does not match the
 running executable, known system/package-manager directories, Go installations and
-unwritable directories get manual steps and exit `0`.
+unwritable directories get a manual update notice and exit `0`. In a terminal,
+the notice links to the release. Piped output includes the installation commands.
 Use the original package manager for its installations; no privilege escalation is attempted.
 
 ## Housekeeping
@@ -137,9 +151,9 @@ diffuse review --dry-run             # show what would be sent, call nothing
 | `--recheck ID` | Check a saved review against current code. Local only. |
 | `--no-local` | Skip personal rules and feedback. Incompatible with `--recheck`. |
 | `--format text\|markdown\|json` | Markdown includes the change title, description, findings and expandable coverage. Dry runs support text and JSON only. JSON includes the validated report, reviewer digest, statistics, changed files and exclusions, plus `review_id` when the result was saved to history. |
-| `--publish` | Post the result to the GitHub pull request this CI job runs for ([github](github.md)). |
+| `--publish` | Post the result to the GitHub pull request this CI job runs for ([github](github.md)). Incompatible with `--working`. |
 | `--dry-run` | Print the changed files, commentable lines, withheld files, repository guidance and destination, then stop. No model call, no history, and no working profile needed. |
-| `--allow-path P` / `--exclude-path P` | Send one exact withheld file anyway / withhold one exact file. Repeatable. Allowing a sensitive file can disclose credentials. |
+| `--allow-path P` / `--exclude-path P` | Send one exact withheld file anyway / withhold one exact file. Repeatable. Allowing a sensitive file can disclose credentials. Symlinks and changed binary files stay withheld. |
 
 A review sends admitted source to the endpoint you set up. Withheld files
 (see [how it works](how-it-works.md#what-is-withheld)) are shown on stderr before the
@@ -180,7 +194,7 @@ recognized credential markers fail preparation. Do not include secrets. The
 model receives the rules as text. Explicit instructions for this review take
 priority over personal preferences, then repository guidance. Preview them
 with `diffuse review --working --dry-run --format json`. Omit personal inputs
-with `--no-local`. Publication and labelled evaluations omit them automatically.
+with `--no-local`. Publication omits them automatically.
 
 Record the reason for accepting or dismissing a saved finding. Use its position
 in the terminal review, starting at 1 in severity order. Replace `REVIEW_ID`
@@ -224,34 +238,42 @@ Persistent issues count toward exit code 1 on completed reviews. Unverified
 issues require a partial outcome. JSON retains these assessments in `rechecks`.
 
 Removals show the base line with `(base)` and carry `"removed": true` in JSON.
-The header shows a suggested change title, range and model. A short description
-precedes the verdict and coverage. Partial reviews explain what was missing.
-“No findings recorded” means the reviewer submitted no accepted findings.
-Even a completed review can miss defects. Findings appear in severity order,
-then by path and line. An example in plain
-text follows.
+The terminal follows the PR summary order. The title and description come
+first, then any warning, findings, previous findings and coverage. Partial
+reviews explain what was missing. “No findings recorded” means the reviewer
+submitted no accepted findings. Even a completed review can miss defects.
+
+For committed changes, Diffuse links to the pull request when the GitHub
+Actions event or explicit PR settings identify the reviewed head commit.
+The link needs no token or network lookup. It appears even without
+`--publish`. A working tree review stays local. See the
+[GitHub guide](github.md) for PR settings.
+
+Findings appear in severity order, then by path and line. Each includes its
+location, explanation and the relevant source line. A plain text example follows.
 
 ```text
   Return a nil slice when no names match
-  main…HEAD · deepseek-v4.1-flash
 
   The search handler now sends null for an empty result.
 
-1 issue · 1 of 1 file reviewed
+  Findings (1)
 
-[P1] Empty searches return null
-  search.go:7
-  When no names match, the handler encodes a nil slice as null. Clients
-  expect an array. Initialize hits to an empty slice.
+    [P1] Empty searches return null
+    search.go:7
+    When no names match, the handler encodes a nil slice as null. Clients
+    expect an array. Initialize hits to an empty slice.
 
-  See handler.go:8.
+    7 │ var hits []string
 
-  7 │ var hits []string
+  Coverage   1 of 1 file reviewed
+  Review     main…HEAD · deepseek-v4.1-flash · 34s
+  Reopen     diffuse review show 0123456789abcdef
 ```
 
-The footer lists withheld files, elapsed time, token counts when available and
-the saved review ID. Set `NO_COLOR` for plain output. Source text and model
-output are escaped and indented to keep them distinct from status lines.
+The footer also lists withheld files, verification and token counts when
+available. Set `NO_COLOR` for plain output. Diffuse escapes terminal controls
+in source text and model output.
 
 ## Saved reviews
 
@@ -269,13 +291,15 @@ Records quote changed source: protect
 `~/.diffuse`. They hold no credentials or full source trees. Beside each record,
 `<id>.log` keeps up to 64 KiB of recent tool events. An initial `…` marks a truncated log.
 
-`diffuse review show [ID]` reopens one with the same output as `review`, the base and
-head commits standing in for the range: with no ID, the newest for `HEAD`; a unique
-prefix of four or more characters of an ID works. Use `--format json` for scripts.
+`diffuse review show [ID]` reopens a result with its saved PR link, base and
+head commits and the path to its tool log when available. With no ID it
+selects the newest review for `HEAD`. A unique prefix of four or more
+characters of an ID works. Use `--format json` for scripts.
 To preview the review locally without a model call, run
 `diffuse review show --format markdown`. The standalone version includes each
 explanation inline and omits GitHub links and tracking markers.
-For verified reviews, `--all` also shows unconfirmed findings. Diffuse keeps
+For verified reviews, `--all` shows unconfirmed findings separately in text
+and Markdown. JSON always includes the verification details. Diffuse keeps
 the newest 50 reviews per repository and deletes older ones as new reviews finish, while feedback and videos persist.
 `diffuse uninstall --all` removes saved reviews, feedback, videos and config.
 It preserves personal rules and the optional browser installation.

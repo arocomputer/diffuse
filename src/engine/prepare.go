@@ -134,8 +134,8 @@ func (p *Prepared) Validate(rep report.Report) error {
 		if ref == (report.Citation{}) {
 			continue
 		}
-		if _, ok := p.snapshot.Files[ref.Path].Line(ref.Line); !ok {
-			return fmt.Errorf("supporting line is absent from admitted head")
+		if !p.snapshot.Files[ref.Path].CallerLine(ref.Path, ref.Line) {
+			return fmt.Errorf("supporting line is absent or lacks caller code on admitted head")
 		}
 	}
 	return nil

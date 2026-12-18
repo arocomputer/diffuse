@@ -11,7 +11,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine"
 )
 
-// publishSummary edits the newest trusted summary. If GitHub refuses the edit, create a successor.
 func (c *client) publishSummary(ctx context.Context, result engine.ReviewResult, view engine.View) error {
 	comments, err := c.list(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number))
 	if err != nil {
@@ -24,18 +23,26 @@ func (c *client) publishSummary(ctx context.Context, result engine.ReviewResult,
 		}
 	}
 	repo := c.target.repositoryURL()
+	reviews := 0
 	if newest != nil {
-		reviews := 0
 		if match := reviewsMarker.FindStringSubmatch(newest.Body); match != nil {
 			reviews, _ = strconv.Atoi(match[1])
 		}
 		status, err := c.send(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", c.target.Repo, newest.ID), map[string]any{"body": renderSummary(result, view, repo, reviews+1)})
-		if err == nil || status < 400 {
+		if status != http.StatusForbidden && status != http.StatusNotFound {
 			return err
 		}
 	}
-	_, err = c.post(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number), map[string]any{"body": renderSummary(result, view, repo, 1)})
+	_, err = c.post(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number), map[string]any{"body": renderSummary(result, view, repo, reviews+1)})
 	return err
+}
+
+// PullRequestURL links only a review of the exact PR head.
+func (t Target) PullRequestURL(head string) string {
+	if t.Number < 1 || head != t.HeadSHA || !commitSHA.MatchString(head) {
+		return ""
+	}
+	return fmt.Sprintf("%s/pull/%d", t.repositoryURL(), t.Number)
 }
 
 // Enterprise Server serves the REST API and web UI on the same host.

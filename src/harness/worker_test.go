@@ -41,7 +41,7 @@ func replayResponses(t *testing.T, end string) report.Report {
 		t.Fatal(err)
 	}
 	request, source := reviewInput()
-	result := client.Run(context.Background(), request, source, nil)
+	result := client.Run(context.Background(), request, source)
 	if err := report.Validate(request, result.Report); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestOpenCodeGoKeepsASessionPerReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	request, source := reviewInput()
-	if r := client.Run(t.Context(), request, source, nil); !r.Concluded || r.Report.Outcome != report.Completed {
+	if r := client.Run(t.Context(), request, source); !r.Concluded || r.Report.Outcome != report.Completed {
 		t.Fatalf("Go conversation failed: %+v", r)
 	}
 }

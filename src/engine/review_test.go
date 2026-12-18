@@ -14,7 +14,7 @@ type stubInvestigator struct {
 	report func(report.Request) report.Report
 }
 
-func (s *stubInvestigator) Run(ctx context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) Result {
+func (s *stubInvestigator) Run(ctx context.Context, request report.Request, source *capture.Source) Result {
 	for _, entry := range source.Manifest() {
 		for _, side := range []string{"base", "head"} {
 			if read, err := source.Read(ctx, side, entry.Path, 1, 50); err == nil {
@@ -49,7 +49,7 @@ func TestSharedReviewFiltersSourceAndValidatesResult(t *testing.T) {
 }
 
 func TestVerificationRequiresACompleteRebuttalOnTheFrozenHead(t *testing.T) {
-	for _, quote := range []string{"admitted", "unseen"} {
+	for _, quote := range []string{"admitted", "unseen", ""} {
 		prepared, err := Prepare(t.Context(), preparationFixture(t), Preparation{Capture: capture.Options{Base: "HEAD"}, Verify: true, Disclosure: capture.Policy{Allow: []string{".env"}}})
 		if err != nil {
 			t.Fatal(err)
@@ -57,6 +57,12 @@ func TestVerificationRequiresACompleteRebuttalOnTheFrozenHead(t *testing.T) {
 		reviewer := &stubInvestigator{report: func(r report.Request) report.Report {
 			rep := report.Report{Identity: r.Identity, Outcome: report.Completed, ReviewedFiles: r.ChangedFiles}
 			if r.Verifying {
+				if len(r.Reported) != 1 {
+					t.Fatal("expected one finding to verify")
+				}
+				if quote == "" {
+					return rep
+				}
 				rep.Rechecks = []report.Recheck{{Previous: r.Reported[0], Status: "fixed", Reason: "The guard handles this case", Evidence: quote, Path: "code.go", Line: 1}}
 			} else {
 				rep.Findings = []report.Finding{{Path: "code.go", Line: 1, Title: "Missing guard", Body: "Empty input fails", Evidence: "admitted"}}

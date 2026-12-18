@@ -46,6 +46,7 @@ type Client struct {
 	config  Config
 	profile engine.Profile
 	bun     string
+	show    func(Activity)
 }
 
 // Open checks the configured provider and credentials before capture.

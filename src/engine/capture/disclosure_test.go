@@ -39,7 +39,7 @@ func TestDisclosureChecksBothSidesAndRemovesQuotes(t *testing.T) {
 	if len(allowed.Files) != 1 || allowed.Request.Identity.ContextDigest == out.Request.Identity.ContextDigest {
 		t.Fatal("override did not change admitted identity")
 	}
-	if diff, _ := NewSource(allowed).Diff(0); diff != "+clean now\n" {
+	if diff := allowed.Diffs; len(diff) != 1 || diff["code.go"] != "+clean now\n" {
 		t.Fatalf("the admitted diff must hold only the admitted file: %q", diff)
 	}
 	allowed.Files["code.go"].Content[0] = 'X'

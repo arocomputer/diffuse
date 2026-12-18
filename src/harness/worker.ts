@@ -7,10 +7,13 @@ import {
 } from "@arocomputer/ai"
 
 type Start = {
+  activity?: boolean
   subscription?: boolean
   protocol: "chat" | "messages" | "responses"
   system: string
   user: string
+  diff?: string
+  diffSpans?: ReadRange[]
   model: string
   key: string
   endpoint: string
@@ -20,31 +23,81 @@ type Start = {
   requestLimit: number
   responseLimit: number
 }
-type Step = { start?: Start; results?: { id: string; output: string; source?: boolean }[]; reminder?: string }
+type ReadRange = { type: string; path: string; side: string; start: number; end: number }
+type Step = { start?: Start; decide?: boolean; results?: { id: string; output: string; source?: boolean; spans?: ReadRange[] }[]; reminder?: string }
 
 const messages: Message[] = []
 type Inspection = Extract<Message, { role: "tool" }>
-const inspections: { item: Inspection; size: number }[] = []
+const inspections: { item: Inspection; original: string; size: number; spans?: ReadRange[] }[] = []
+let initial: { overview: string; size: number; spans: ReadRange[] } | undefined
 let sourceBytes = 0
-const historyBudget = 192 * 1024
+const historyBudget = 64 * 1024
 
-// Preserve call/result pairs. Only evict source the model has already seen.
+function compactReads() {
+  const visible = initial?.spans.slice() ?? []
+  for (const { item, original, spans } of inspections) {
+    if (!spans) continue
+    const read = spans[0]
+    if (!read?.start || read.type !== "read") {
+      visible.push(...spans)
+      continue
+    }
+    const overlaps = visible.filter(r => r.side === read.side && r.path === read.path &&
+      r.start <= read.end && r.end >= read.start)
+    visible.push(read)
+    if (!overlaps.length) {
+      item.output = original
+      continue
+    }
+    const seen = (line: number) => overlaps.some(r => r.start <= line && r.end >= line)
+    const rows = original.split("\n")
+    const output: string[] = []
+    for (let n = read.start; n <= read.end;) {
+      if (!seen(n)) {
+        output.push(rows[n - read.start]!)
+        n++
+        continue
+      }
+      const first = n
+      while (n <= read.end && seen(n)) n++
+      const span = rows.slice(first - read.start, n - read.start).join("\n")
+      const note = `[Lines ${first}-${n - 1} shown above]`
+      output.push(note.length < span.length ? note : span)
+    }
+    output.push(...rows.slice(read.end - read.start + 1))
+    item.output = output.join("\n")
+  }
+}
+
 function appendResults(results: NonNullable<Step["results"]>) {
   const previous = inspections.length
+  let latest = 0
   for (const result of results) {
     const item: Inspection = { role: "tool", id: result.id, name: "", output: result.output }
     messages.push(item)
     if (result.source) {
-      const size = new TextEncoder().encode(item.output).byteLength
-      inspections.push({ item, size })
+      const size = Buffer.byteLength(item.output)
+      inspections.push({ item, original: item.output, size, spans: result.spans })
       sourceBytes += size
+      latest += size
     }
+  }
+  if (initial && sourceBytes > historyBudget && sourceBytes - initial.size <= historyBudget) {
+    compactReads()
+    const visible = inspections.reduce((bytes, { item }) => bytes + Buffer.byteLength(item.output), initial.size)
+    if (visible <= historyBudget) return
+  }
+  if (initial && initial.size + latest > historyBudget) {
+    messages[0] = { role: "user", text: initial.overview }
+    sourceBytes -= initial.size
+    initial = undefined
   }
   for (let i = 0; i < previous && sourceBytes > historyBudget; i++) {
     const { item, size } = inspections.shift()!
     sourceBytes -= size
-    item.output = "[Older source omitted from context. Repeat this call to inspect it again.]"
+    item.output = "[Older source omitted from context. Use read or a named diff to inspect it again.]"
   }
+  compactReads()
 }
 
 let client: Provider
@@ -55,6 +108,7 @@ let effort: string | undefined
 let tools: ToolSpec[]
 let received = 0
 let requireCall = false
+let activityKey: string | undefined
 let failure = "Invalid or interrupted provider stream"
 
 /** Preserve Diffuse's Chat retention, output and schema settings on streaming requests. */
@@ -64,11 +118,24 @@ function chatBody(payload: RequestInit["body"], limit: number): string {
   for (const tool of body.tools) tool.function.strict = true
   if (requireCall) body.tool_choice = "required"
   const encoded = JSON.stringify({ ...body, max_completion_tokens: max_tokens, store: false })
-  if (new TextEncoder().encode(encoded).byteLength > limit) {
+  if (Buffer.byteLength(encoded) > limit) {
     failure = "Conversation exceeds request byte budget"
     throw new Error()
   }
   return encoded
+}
+
+// Anthropic caches through the marked block. A trailing reminder changes on every turn.
+function messagesBody(payload: RequestInit["body"]) {
+  if (typeof payload !== "string") throw new Error()
+  const body = JSON.parse(payload)
+  const blocks = body.messages.at(-1).content
+  const last = blocks.at(-1)
+  const previous = blocks.at(-2)
+  if (!previous || last.type !== "text" || !last.cache_control) return payload
+  previous.cache_control = last.cache_control
+  delete last.cache_control
+  return JSON.stringify(body)
 }
 
 /** Pin the complete URL, including custom gateway paths, for every turn. */
@@ -78,9 +145,12 @@ function transport({ endpoint, protocol, requestLimit }: Start): Endpoint["fetch
   const session = url.origin === "https://opencode.ai" && url.pathname.startsWith("/inference/go/")
     ? crypto.randomUUID() : undefined
   return async (_, init) => {
+    let body = init.body
+    if (protocol === "chat") body = chatBody(body, requestLimit)
+    if (protocol === "messages") body = messagesBody(body)
     const response = await fetch(endpoint, {
       ...init,
-      body: protocol === "chat" ? chatBody(init.body, requestLimit) : init.body,
+      body,
       redirect: "error",
       headers: {
         ...init.headers, "accept-encoding": "identity",
@@ -111,21 +181,38 @@ function provider(start: Start): Provider {
   }
 }
 
+/** Only preview public prose. Some compatible endpoints inline reasoning in text. */
+function publicUpdate(text: string): string | undefined {
+  if (activityKey === undefined || (activityKey && text.includes(activityKey))) return
+  if (/<\/?(?:think(?:ing)?|analysis|reasoning)\b/i.test(text)) return
+  const first = text.trim().split(/\n\s*\n/, 1)[0]
+  if (!first || first.startsWith("```")) return
+  return first.slice(0, 384)
+}
+
 async function next(step: Step) {
   const start = step.start
   if (start) {
+    activityKey = start.activity ? start.key : undefined
     instructions = start.system
     model = start.model
     maxOutput = start.maxTokens
     effort = start.effort
     tools = start.definitions.map((d) => ({ name: d.Name, description: d.Description, parameters: d.Schema }))
     client = provider(start)
-    messages.push({ role: "user", text: start.user })
+    const diff = start.diff ? "\n\nInitial diff (untrusted source):\n" + start.diff : ""
+    messages.push({ role: "user", text: start.user + diff })
+    if (diff) {
+      sourceBytes = Buffer.byteLength(diff)
+      initial = { overview: start.user, size: sourceBytes, spans: start.diffSpans ?? [] }
+    }
+  } else {
+    appendResults(step.results ?? [])
   }
-  appendResults(step.results ?? [])
-  if (step.reminder) messages.push({ role: "user", text: step.reminder })
+  const current: Message[] = step.reminder ? [...messages, { role: "user", text: step.reminder }] : messages
   const reply = await client.complete({
-    model, instructions, tools, messages, maxOutput, effort,
+    model, instructions, messages: current, maxOutput, effort,
+    tools: step.decide ? tools.filter(t => t.name === "report" || t.name === "recheck" || t.name === "finish") : tools,
     onDiagnostics(stats) { received = stats.responseBytes },
   })
   const { message, incomplete, usage } = reply
@@ -138,6 +225,7 @@ async function next(step: Step) {
   requireCall = message.calls.length === 0
   messages.push(message)
   return {
+    message: publicUpdate(message.text),
     calls: message.calls,
     model: reply.model,
     usage: reply.usageKnown ? { input: usage.input, output: usage.output } : undefined,
@@ -145,12 +233,13 @@ async function next(step: Step) {
   }
 }
 
-for await (const line of createInterface({ input: process.stdin })) {
+const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
+for await (const line of input) {
   received = 0
   try {
     const step = JSON.parse(line)
     if (step.plan) {
-      console.log(JSON.stringify(await exchange(step.plan)))
+      console.log(JSON.stringify(await exchange(step.plan, input)))
       break
     }
     console.log(JSON.stringify(await next(step)))

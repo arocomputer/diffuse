@@ -51,12 +51,14 @@ func review(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "diffuse review: --publish:", err)
 			return 2
 		}
+	} else if !opts.working && !opts.dryRun && os.Getenv("GITHUB_REPOSITORY") != "" {
+		target, _ = github.ReviewTargetFromEnv(os.Getenv, os.ReadFile)
 	}
 	var client *harness.Client
 	if !opts.dryRun {
 		var err error
 		if client, err = harness.Open(); errors.Is(err, config.ErrNotConfigured) && term.Interactive() {
-			fmt.Fprintln(stderr, "\n  Nothing is set up yet, so let's do that first.")
+			term.New(stderr).Say("Choose a reviewer to begin.")
 			if code := manage.Run([]string{"setup"}, stderr, stderr); code != 0 {
 				return code
 			}
@@ -69,6 +71,11 @@ func review(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	t := term.New(stdout)
+	if opts.format != "text" {
+		t = term.New(io.Discard)
+	}
+	defer t.HideCursor()()
 	input := engine.Preparation{
 		Capture:    capture.Options{Base: opts.base, Committed: !opts.working, IncludeUntracked: opts.working},
 		Disclosure: capture.Policy{Allow: opts.allow, Deny: opts.deny},
@@ -79,11 +86,14 @@ func review(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse review: preparation failed:", err)
 		return 3
 	}
+	var historyLimit string
 	if opts.publish {
-		input.Reported = previousFindings(ctx, target, stderr)
+		input.Reported, historyLimit = previousFindings(ctx, target, stderr)
 	}
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	done := t.Working("Reading changes")
 	prepared, err := engine.Prepare(captureCtx, ".", input)
+	done()
 	cancel()
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review: preparation failed:", err)
@@ -96,12 +106,24 @@ func review(args []string, stdout, stderr io.Writer) int {
 		return printDryRun(stdout, prepared, destination(), opts.format)
 	}
 	request := prepared.Request()
+	if opts.publish {
+		if err := target.CheckHead(request.Identity.HeadSHA); err != nil {
+			fmt.Fprintln(stderr, "diffuse review: --publish:", err)
+			return 3
+		}
+	}
 	printScope(stderr, prepared, request)
 	id := reviews.ID(request, client.Profile().Digest)
 	store := beginHistory(ctx, stderr, id, request.Identity.HeadSHA)
-	result := prepared.Review(ctx, client)
-	view := finishHistory(store, stderr, id, result)
-	view.Scope = "--working"
+	if store != nil && (!t.Animated() || !term.New(stderr).Interactive()) {
+		fmt.Fprintln(stderr, "Review ID:", id)
+	}
+	result := runReview(ctx, t, prepared, client)
+	if historyLimit != "" && result.Report.Outcome == report.Completed {
+		result.Report.Outcome, result.Report.Reason = report.Partial, historyLimit
+	}
+	view := reviewView{Scope: "Working tree", PullRequestURL: target.PullRequestURL(request.Identity.HeadSHA)}
+	view.ID = finishHistory(store, stderr, id, result, view.PullRequestURL)
 	if !opts.working {
 		view.Scope = fmt.Sprintf("%s…HEAD", cmp.Or(opts.base, fmt.Sprintf("%.8s", request.Identity.BaseSHA)))
 	}
@@ -110,7 +132,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		return 3
 	}
 	if opts.publish {
-		if err := publish(ctx, target, id, result, stderr); err != nil {
+		if err := publish(ctx, target, result, stderr); err != nil {
 			fmt.Fprintln(stderr, "diffuse review: --publish:", err)
 			return 3
 		}

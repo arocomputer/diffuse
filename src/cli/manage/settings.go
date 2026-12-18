@@ -54,7 +54,7 @@ func settings(args []string, out, stderr io.Writer) int {
 		if resolved, err := s.Resolve(); err == nil {
 			active = term.Text(resolved.Provider + "/" + resolved.Model)
 		}
-		list := "All models from connected providers"
+		list := "All connected models"
 		if len(s.Models) > 0 {
 			list = fmt.Sprintf("%d selected", len(s.Models))
 		}
@@ -68,10 +68,10 @@ func settings(args []string, out, stderr io.Writer) int {
 			{Label: "Connect a provider"},
 			{Label: "Disconnect a provider"},
 			{Label: "Review timeout", Detail: term.Text(timeout)},
-			{Label: "Refresh models", Detail: "Download from models.dev"},
+			{Label: "Refresh models", Detail: "models.dev"},
 			{Label: "Done"},
 		}
-		cursor, err = pick("Diffuse settings", choices, cursor)
+		cursor, err = pick("diffuse settings", choices, cursor)
 		if errors.Is(err, term.ErrCancelled) {
 			return 0
 		}
@@ -98,7 +98,9 @@ func settings(args []string, out, stderr io.Writer) int {
 }
 
 func refresh(t *term.Term) error {
+	stop := t.Working("Refreshing models")
 	count, err := config.RefreshModels()
+	stop()
 	if err == nil {
 		t.OK("Model catalog", fmt.Sprintf("%d tool-capable models", count))
 	}
@@ -228,7 +230,7 @@ func chooseModel(t *term.Term, path string, s config.Settings, multi bool) error
 	title := "Default model"
 	var checked []bool
 	if multi {
-		title = "Models · clear all to show every model"
+		title = "Models · none means all"
 		checked = make([]bool, len(choices))
 	}
 	selected := 0

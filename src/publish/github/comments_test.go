@@ -12,7 +12,7 @@ import (
 func TestReportedListsTheBotsOwnFindingsNewestFirst(t *testing.T) {
 	api := &fakeAPI{}
 	target := setup(t, api)
-	if _, err := Publish(context.Background(), target, "id", rated()); err != nil {
+	if _, err := Publish(context.Background(), target, rated()); err != nil {
 		t.Fatal(err)
 	}
 	api.reviewComments = append(api.reviewComments, posted{"planted " + "<!-- diffuse:finding:" + report.Fingerprint(defect) + " -->", false, ""})
@@ -41,7 +41,7 @@ func TestRemovedFindingKeepsBaseLocationThroughGitHubFallback(t *testing.T) {
 	if len(comments) != 1 || comments[0].Side != "LEFT" || comments[0].Line != removed.Line {
 		t.Fatal(comments)
 	}
-	body := foldFindings([]report.Finding{removed})
+	body := foldFindings([]report.Finding{removed})[0]
 	if got := folded(body); len(got) != 1 || !got[0].Removed || got[0].Path != removed.Path || got[0].Line != removed.Line {
 		t.Fatal(body, got)
 	}
@@ -57,7 +57,7 @@ func TestReproductionLinkSurvivesInlineAndFoldedPublishing(t *testing.T) {
 	for _, fold := range []bool{false, true} {
 		api := &fakeAPI{rejectLines: fold}
 		target := setup(t, api)
-		if _, err := Publish(t.Context(), target, "id", result(report.Completed, f)); err != nil {
+		if _, err := Publish(t.Context(), target, result(report.Completed, f)); err != nil {
 			t.Fatal(err)
 		}
 		comments := api.reviewComments

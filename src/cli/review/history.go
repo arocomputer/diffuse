@@ -24,21 +24,16 @@ func beginHistory(ctx context.Context, stderr io.Writer, id, head string) *revie
 		fmt.Fprintln(stderr, "diffuse review: history unavailable, result will not be saved:", err)
 		return nil
 	}
-	fmt.Fprintln(stderr, "Review ID:", id)
 	return store
 }
 
-func finishHistory(store *reviews.Store, stderr io.Writer, id string, result engine.ReviewResult) reviewView {
+func finishHistory(store *reviews.Store, stderr io.Writer, id string, result engine.ReviewResult, pullRequestURL string) string {
 	if store == nil {
-		return reviewView{}
+		return ""
 	}
-	if err := store.Finish(id, result, time.Now().UTC()); err != nil {
+	if err := store.Finish(id, result, pullRequestURL, time.Now().UTC()); err != nil {
 		fmt.Fprintln(stderr, "diffuse review: cannot save result:", err)
-		return reviewView{}
+		return ""
 	}
-	view := reviewView{ID: id}
-	if result.Log != "" {
-		view.Log = store.LogPath(id)
-	}
-	return view
+	return id
 }

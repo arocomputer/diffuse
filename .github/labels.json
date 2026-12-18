@@ -20,10 +20,6 @@
       "description": "Stored state and history",
       "paths": ["src/store/**"]
     },
-    "evals": {
-      "description": "The eval suites and their scripts",
-      "paths": ["evals/**", "scripts/evals/**"]
-    },
     "release": {
       "description": "Packaging, software bill of materials and release verification",
       "paths": ["scripts/release/**", ".github/workflows/release.yml"]

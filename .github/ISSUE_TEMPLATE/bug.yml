@@ -32,5 +32,4 @@ body:
         - cli
         - publish
         - store
-        - evals
         - release

@@ -2,26 +2,42 @@ package term
 
 import (
 	"io"
+	"slices"
+	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestSearchKeepsChoiceIdentityAcrossFilters(t *testing.T) {
 	choices := []Choice{{Label: "a/one"}, {Label: "b/qwen"}, {Label: "b/kimi"}}
-	term := With(io.Discard, true, false)
 	checked := []bool{false, false, true}
-	_, err := term.searchLoop("Models", choices, 0, checked, 80, 24, scripted(
-		parseKeys([]byte("QWEN "), true), []key{keyEscape}, parseKeys([]byte("kimi \r"), true)))
-	if err != nil || checked[0] || !checked[1] || checked[2] {
-		t.Fatal("incorrect shortlist", checked, err)
+	m := newMenu(With(io.Discard, true, false), "Models", choices, 0, true, checked)
+	m.Update(tea.KeyPressMsg{Text: "q"})
+	m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	m.Update(tea.PasteMsg{Content: "KIMI"})
+	m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+	if !slices.Equal(m.checked, []bool{false, true, false}) {
+		t.Fatal("incorrect shortlist", m.checked)
 	}
-	_, err = term.searchLoop("Models", choices, 0, checked, 80, 24, scripted(
-		parseKeys([]byte("one \x03"), true)))
-	if err != ErrCancelled || checked[0] || !checked[1] {
+	m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if !m.cancelled || m.View().Content != "" || !slices.Equal(checked, []bool{false, false, true}) {
 		t.Fatal("cancel changed the shortlist")
 	}
-	got, err := term.searchLoop("Default", choices, 0, nil, 80, 24, scripted(
-		parseKeys([]byte("nomatch\r"), true), []key{keyEscape}, parseKeys([]byte("b/\x1b[B\r"), true)))
-	if err != nil || got != 2 {
-		t.Fatal("incorrect filtered result", got, err)
+}
+
+func TestSearchIgnoresEnterUntilAResultMatches(t *testing.T) {
+	choices := []Choice{{Label: "first"}, {Label: "東京"}}
+	m := newMenu(With(io.Discard, true, false), "Default", choices, 0, true, nil)
+	m.Update(tea.PasteMsg{Content: "東京外"})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.confirmed || !strings.Contains(m.View().Content, "No matches") {
+		t.Fatal("empty results should keep search open")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.confirmed || m.matches[m.matchCursor] != 1 {
+		t.Fatal("expected the matching choice's original index")
 	}
 }

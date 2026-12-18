@@ -66,7 +66,7 @@ func goMethods(origin *ast.File, decl, receiver, name string) (func(string, []by
 				}
 			}
 		}
-		return func(i int, _ string) bool { return lines[i] }
+		return func(i int, _ []byte) bool { return lines[i] }
 	}, nil
 }
 

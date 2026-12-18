@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,9 +51,23 @@ type Target struct {
 	BotLogin string
 }
 
-// TargetFromEnv resolves a PR from a GitHub Actions event or explicit CI overrides.
+// TargetFromEnv requires a publishing token in addition to the PR context.
 func TargetFromEnv(getenv func(string) string, readFile func(string) ([]byte, error)) (Target, error) {
-	t := Target{API: getenv("GITHUB_API_URL"), Repo: getenv("GITHUB_REPOSITORY"), Token: getenv("GITHUB_TOKEN"), HeadSHA: getenv("DIFFUSE_GITHUB_SHA"), BotLogin: getenv("DIFFUSE_BOT_LOGIN")}
+	t, err := ReviewTargetFromEnv(getenv, readFile)
+	if err != nil {
+		return Target{}, err
+	}
+	t.Token = getenv("GITHUB_TOKEN")
+	if t.Token == "" {
+		return Target{}, errors.New("GITHUB_TOKEN is not set")
+	}
+	t.BotLogin = getenv("DIFFUSE_BOT_LOGIN")
+	return t, nil
+}
+
+// ReviewTargetFromEnv resolves the event or CI overrides without reading credentials.
+func ReviewTargetFromEnv(getenv func(string) string, readFile func(string) ([]byte, error)) (Target, error) {
+	t := Target{API: getenv("GITHUB_API_URL"), Repo: getenv("GITHUB_REPOSITORY"), HeadSHA: getenv("DIFFUSE_GITHUB_SHA")}
 	if t.API == "" {
 		t.API = "https://api.github.com"
 	}
@@ -73,12 +88,12 @@ func TargetFromEnv(getenv func(string) string, readFile func(string) ([]byte, er
 			return Target{}, errors.New("this job is not a pull_request event; set DIFFUSE_GITHUB_PR and DIFFUSE_GITHUB_SHA")
 		}
 		t.Number, t.HeadSHA = payload.PullRequest.Number, payload.PullRequest.Head.SHA
-	} else if _, err := fmt.Sscanf(getenv("DIFFUSE_GITHUB_PR"), "%d", &t.Number); err != nil {
+	} else if number, err := strconv.Atoi(getenv("DIFFUSE_GITHUB_PR")); err != nil {
 		return Target{}, errors.New("no pull request context: run in a pull_request workflow or set DIFFUSE_GITHUB_PR and DIFFUSE_GITHUB_SHA")
+	} else {
+		t.Number = number
 	}
 	switch {
-	case t.Token == "":
-		return Target{}, errors.New("GITHUB_TOKEN is not set")
 	case !validRepo(t.Repo):
 		return Target{}, errors.New("GITHUB_REPOSITORY must be owner/name")
 	case t.Number < 1:
@@ -116,12 +131,20 @@ type Published struct {
 	CheckRun bool
 }
 
+// CheckHead verifies the captured commit against the CI event before review or publication.
+func (t Target) CheckHead(head string) error {
+	if head != t.HeadSHA {
+		return fmt.Errorf("reviewed commit %.12s is not the pull request head %.12s; check out the head commit before reviewing", head, t.HeadSHA)
+	}
+	return nil
+}
+
 // Publish checks the job's head before publishing new findings, the summary
 // and a check. A cancelled review posts only the check.
-func Publish(ctx context.Context, t Target, id string, result engine.ReviewResult) (Published, error) {
+func Publish(ctx context.Context, t Target, result engine.ReviewResult) (Published, error) {
 	rep := result.Report
-	if rep.Identity.HeadSHA != t.HeadSHA {
-		return Published{}, fmt.Errorf("reviewed commit %.12s is not the pull request head %.12s; check out the head commit before reviewing", rep.Identity.HeadSHA, t.HeadSHA)
+	if err := t.CheckHead(rep.Identity.HeadSHA); err != nil {
+		return Published{}, err
 	}
 	if rep.Outcome != report.Completed && rep.Outcome != report.Partial && rep.Outcome != report.Failed && rep.Outcome != report.Cancelled {
 		return Published{}, errors.New("unknown review outcome")
@@ -153,14 +176,17 @@ func Publish(ctx context.Context, t Target, id string, result engine.ReviewResul
 			if status == http.StatusUnprocessableEntity {
 				// GitHub rejects the whole review if any line falls outside the PR diff.
 				delete(review, "comments")
-				review["body"] = foldFindings(fresh)
-				_, err = c.post(ctx, path, review)
+				for _, body := range foldFindings(fresh) {
+					review["body"] = body
+					if _, err = c.post(ctx, path, review); err != nil {
+						return Published{}, err
+					}
+				}
 				published.InBody = len(fresh)
+			} else if err != nil {
+				return Published{}, err
 			} else {
 				published.Inline = len(fresh)
-			}
-			if err != nil {
-				return Published{}, err
 			}
 		}
 		if err := c.publishSummary(ctx, result, view); err != nil {

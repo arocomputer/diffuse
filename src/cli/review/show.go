@@ -117,7 +117,7 @@ func show(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	identity := record.Result.Report.Identity
-	view := reviewView{Scope: fmt.Sprintf("%.8s…%.8s", identity.BaseSHA, identity.HeadSHA), ID: record.ID, All: *all}
+	view := reviewView{PullRequestURL: record.PullRequestURL, Scope: fmt.Sprintf("%.8s…%.8s", identity.BaseSHA, identity.HeadSHA), ID: record.ID, All: *all}
 	if _, err := os.Stat(history.LogPath(record.ID)); err == nil {
 		view.Log = history.LogPath(record.ID)
 	}

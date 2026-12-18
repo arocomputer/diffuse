@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"maps"
 	"sort"
-	"strings"
 	"unicode/utf8"
 )
 
-const maxToolBytes = 64 << 10
+// MaxToolBytes bounds source text returned by a single inspection.
+const MaxToolBytes = 64 << 10
 
 const clippedLineBytes = 1 << 10
 
@@ -24,6 +24,7 @@ type Source struct {
 type Entry struct {
 	Side  string `json:"side"`
 	Path  string `json:"path"`
+	Mode  string `json:"mode"`
 	Bytes int    `json:"bytes"`
 	Text  bool   `json:"text"`
 }
@@ -53,32 +54,13 @@ func NewSource(snapshot Snapshot) *Source {
 	return &Source{base: clone(snapshot.BaseFiles), head: clone(snapshot.Files), diffs: maps.Clone(snapshot.Diffs)}
 }
 
-// Diff returns whole patches in path order and lists any omitted by a positive byte limit.
-func (s *Source) Diff(limit int) (string, []string) {
-	names := make([]string, 0, len(s.diffs))
-	for name := range s.diffs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var text strings.Builder
-	var omitted []string
-	for _, name := range names {
-		if limit > 0 && text.Len()+len(s.diffs[name]) > limit {
-			omitted = append(omitted, name)
-			continue
-		}
-		text.WriteString(s.diffs[name])
-	}
-	return text.String(), omitted
-}
-
 // Manifest returns deterministic admitted file metadata, not live checkout paths.
 func (s *Source) Manifest() []Entry {
 	var entries []Entry
 	for _, side := range []string{"base", "head"} {
 		files, _ := s.files(side)
 		for name, file := range files {
-			entries = append(entries, Entry{side, name, len(file.Content), textSource(file.Content)})
+			entries = append(entries, Entry{side, name, file.Mode, len(file.Content), textSource(file.Content)})
 		}
 	}
 	sort.Slice(entries, func(i, j int) bool {
@@ -107,6 +89,12 @@ func (f File) Line(n int) (string, bool) {
 	return "", false
 }
 
+// HasHead distinguishes a deletion from an empty or mode-only change.
+func (s *Source) HasHead(path string) bool {
+	_, ok := s.head[path]
+	return ok
+}
+
 // HeadLine returns a captured head line. The caller checks whether it was inspected.
 func (s *Source) HeadLine(path string, n int) (string, bool) { return s.head[path].Line(n) }
 
@@ -130,25 +118,29 @@ func (s *Source) Read(ctx context.Context, side, name string, start, count int) 
 	if !textSource(file.Content) {
 		return ReadResult{}, fmt.Errorf("binary source is not readable as text")
 	}
-	lines := sourceLines(file.Content)
-	if start > len(lines)+1 {
-		return ReadResult{}, fmt.Errorf("start is beyond source")
-	}
 	result := ReadResult{Lines: []SourceLine{}}
-	used := 0
-	for i := start - 1; i < len(lines); i++ {
+	n, used := 0, 0
+	for raw := range bytes.Lines(file.Content) {
 		if err := ctx.Err(); err != nil {
 			return ReadResult{}, err
 		}
-		if len(result.Lines) == count || used+len(lines[i]) > maxToolBytes {
+		n++
+		if n < start {
+			continue
+		}
+		line := bytes.TrimSuffix(raw, []byte("\n"))
+		if len(result.Lines) == count || used+len(line) > MaxToolBytes {
 			if len(result.Lines) == 0 {
-				return ReadResult{}, fmt.Errorf("source line %d exceeds tool byte limit; continue at start=%d", i+1, i+2)
+				return ReadResult{}, fmt.Errorf("source line %d exceeds tool byte limit; continue at start=%d", n, n+1)
 			}
 			result.Truncated = true
 			break
 		}
-		result.Lines = append(result.Lines, SourceLine{name, i + 1, lines[i]})
-		used += len(lines[i])
+		result.Lines = append(result.Lines, SourceLine{name, n, string(line)})
+		used += len(line)
+	}
+	if start > n+1 {
+		return ReadResult{}, fmt.Errorf("start is beyond source")
 	}
 	return result, nil
 }
@@ -168,15 +160,7 @@ func (s *Source) files(side string) (map[string]File, error) {
 // textSource prevents lossy UTF-8 conversion or binary injection into tool output.
 func textSource(content []byte) bool { return utf8.Valid(content) && !bytes.ContainsRune(content, 0) }
 
-// sourceLines treats a terminal LF as a separator, not an additional empty line.
-func sourceLines(content []byte) []string {
-	if len(content) == 0 {
-		return nil
-	}
-	return strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
-}
-
-func clipLine(line string) string {
+func clipLine(line []byte) []byte {
 	n := clippedLineBytes
 	for n > 0 && !utf8.RuneStart(line[n]) {
 		n--

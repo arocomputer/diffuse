@@ -7,10 +7,10 @@ import (
 
 func TestBrowserRequiresOptInAndSessionOwnedRecordings(t *testing.T) {
 	req, source := toolsChange()
-	s := NewSession(source, req, nil, nil)
+	s := NewSession(source, req, nil)
 	reject(t, s, "browser", `{"path":"/","steps":[]}`, "disabled")
 	req.Site = "http://127.0.0.1:8080"
-	s = NewSession(source, req, nil, nil)
+	s = NewSession(source, req, nil)
 	reject(t, s, "browser", `{"path":"//example.org/","steps":[]}`, "relative")
 	reject(t, s, "browser", `{"path":"/","steps":[{"action":"execute","target":"run","value":""}]}`, "click")
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":3}`)

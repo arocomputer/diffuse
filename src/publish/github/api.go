@@ -113,9 +113,6 @@ func (c *client) list(ctx context.Context, path string) ([]item, error) {
 	kind := path[strings.LastIndex(path, "/")+1:]
 	var all []item
 	for page := 1; ; page++ {
-		if page > maxPages {
-			return nil, fmt.Errorf("the pull request has more than %d %s; not publishing", maxPages*100, kind)
-		}
 		status, data, err := c.do(ctx, http.MethodGet, fmt.Sprintf("%s?per_page=100&page=%d", path, page), nil)
 		if err != nil {
 			return nil, err
@@ -124,8 +121,11 @@ func (c *client) list(ctx context.Context, path string) ([]item, error) {
 			return nil, fmt.Errorf("GitHub returned HTTP %d listing %s", status, kind)
 		}
 		var items []item
-		if json.Unmarshal(data, &items) != nil {
+		if json.Unmarshal(data, &items) != nil || items == nil {
 			return nil, errors.New("GitHub returned an unreadable list")
+		}
+		if len(all)+len(items) > maxPages*100 {
+			return nil, fmt.Errorf("the pull request has more than %d %s; not publishing", maxPages*100, kind)
 		}
 		all = append(all, items...)
 		if len(items) < 100 {

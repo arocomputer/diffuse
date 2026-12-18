@@ -3,14 +3,19 @@
 package term
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"charm.land/lipgloss/v2"
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 )
 
@@ -18,21 +23,10 @@ var Interactive = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 
 var Input io.Reader = os.Stdin
 
-const (
-	indent = "  "
-	reset  = "\x1b[0m"
-	bold   = "\x1b[1m"
-	dim    = "\x1b[2m"
-	red    = "\x1b[31m"
-	green  = "\x1b[32m"
-	yellow = "\x1b[33m"
-	blue   = "\x1b[34m"
-	cyan   = "\x1b[36m"
-)
-
 type Term struct {
 	out        io.Writer
 	tty, color bool
+	accent     lipgloss.Style
 }
 
 func New(out io.Writer) *Term {
@@ -41,52 +35,40 @@ func New(out io.Writer) *Term {
 	return With(out, tty, tty && os.Getenv("NO_COLOR") == "")
 }
 
-func With(out io.Writer, tty, color bool) *Term { return &Term{out: out, tty: tty, color: color} }
+func With(out io.Writer, tty, color bool) *Term {
+	t := &Term{out: out, tty: tty, color: color}
+	if color {
+		t.accent = aroBlue()
+	}
+	return t
+}
 
 func (t *Term) Colored() bool { return t.color }
 
-// Width prefers a positive COLUMNS value and returns zero if the terminal size is unknown.
+// Interactive reports whether this output supports terminal layout.
+func (t *Term) Interactive() bool { return t.tty }
+
+// Width respects a narrower COLUMNS setting and returns zero if neither size is known.
 func (t *Term) Width() int {
-	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
-		return n
-	}
+	width, _ := t.size()
+	return width
+}
+
+func (t *Term) size() (width, height int) {
 	if file, ok := t.out.(*os.File); ok && t.tty {
-		if w, _, err := term.GetSize(int(file.Fd())); err == nil && w > 0 {
-			return w
-		}
+		width, height, _ = term.GetSize(int(file.Fd()))
 	}
-	return 0
+	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 && (width == 0 || n < width) {
+		width = n
+	}
+	return width, height
 }
 
-func (t *Term) style(code, text string) string {
-	if !t.color {
-		return text
-	}
-	return code + text + reset
-}
-
-func (t *Term) Bold(s string) string   { return t.style(bold, s) }
-func (t *Term) Dim(s string) string    { return t.style(dim, s) }
-func (t *Term) Code(s string) string   { return t.style(cyan, s) }
-func (t *Term) Red(s string) string    { return t.style(red, s) }
-func (t *Term) Yellow(s string) string { return t.style(yellow, s) }
-func (t *Term) Blue(s string) string   { return t.style(blue, s) }
-
-func (t *Term) mark(kind string) string {
+// Header identifies the command once, above its prompts and results.
+func (t *Term) Header(command string) {
 	if t.tty {
-		switch kind {
-		case "ok":
-			return t.style(green, "✔")
-		case "fail":
-			return t.style(red, "✖")
-		case "warn":
-			return t.style(yellow, "!")
-		case "ask":
-			return t.style(cyan, "❯")
-		}
-		return "•"
+		fmt.Fprintf(t.out, "\n%s%s  %s\n\n", indent, t.Bold("diffuse"), t.Code(command))
 	}
-	return map[string]string{"ok": "ok", "fail": "FAIL", "warn": "warn", "ask": ">"}[kind]
 }
 
 func (t *Term) Heading(title string) { fmt.Fprintf(t.out, "\n%s%s\n\n", indent, t.Bold(title)) }
@@ -98,7 +80,11 @@ func (t *Term) Say(format string, args ...any) {
 func (t *Term) Blank() { fmt.Fprintln(t.out) }
 
 func (t *Term) step(kind, label, detail string) {
-	line := fmt.Sprintf("%s%s %s", indent, t.mark(kind), label)
+	gap := " "
+	if t.tty {
+		gap = "  "
+	}
+	line := indent + t.mark(kind) + gap + label
 	if detail != "" {
 		line += "  " + t.Dim(detail)
 	}
@@ -151,4 +137,65 @@ func Password(in *os.File, out io.Writer, prompt string) (string, error) {
 		io.Writer
 	}{in, out}
 	return term.NewTerminal(rw, "").ReadPassword(prompt)
+}
+
+// CallbackURL masks pasted input while the browser can still complete sign-in.
+func CallbackURL(ctx context.Context, in *os.File, out io.Writer) (string, error) {
+	fd := int(in.Fd())
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return "", err
+	}
+	defer term.Restore(fd, state)
+	return readCallback(ctx, in, out)
+}
+
+func readCallback(ctx context.Context, in *os.File, out io.Writer) (string, error) {
+	const prompt = "Paste callback URL: "
+	const limit = 8192
+	defer fmt.Fprint(out, "\r\n")
+	fmt.Fprint(out, prompt)
+	var address []byte
+	var chunk [512]byte
+	for ctx.Err() == nil {
+		if !waitReadable(int(in.Fd()), 100*time.Millisecond) {
+			continue
+		}
+		n, err := in.Read(chunk[:])
+		if err != nil {
+			return "", ErrCancelled
+		}
+		end := bytes.IndexAny(chunk[:n], "\r\n")
+		if end >= 0 {
+			n = end
+		}
+		for _, key := range chunk[:n] {
+			switch key {
+			case 3, 4:
+				return "", ErrCancelled
+			case 8, 127:
+				address = address[:max(0, len(address)-1)]
+			case 21:
+				address = address[:0]
+			default:
+				if key >= ' ' && len(address) <= limit {
+					address = append(address, key)
+				}
+			}
+		}
+		fmt.Fprintf(out, "\r%s%-16s %d bytes   ", prompt, strings.Repeat("#", min(len(address), 16)), len(address))
+		if end >= 0 {
+			if len(address) > limit {
+				return "", fmt.Errorf("callback URL too long")
+			}
+			return string(address), nil
+		}
+	}
+	return "", ctx.Err()
+}
+
+func waitReadable(fd int, d time.Duration) bool {
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	n, err := unix.Poll(fds, int(d.Milliseconds()))
+	return err == nil && n > 0
 }

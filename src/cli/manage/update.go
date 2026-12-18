@@ -70,8 +70,16 @@ func update(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse update:", err)
 		return 1
 	}
+	ui := term.New(out)
+	defer ui.HideCursor()()
 	if err := updateDiffuse(ctx, Version(), executable, invokedPath(os.Args[0]), *check, out); err != nil {
-		fmt.Fprintln(stderr, "diffuse update:", err)
+		if t := term.New(stderr); t.Interactive() && ui.Interactive() {
+			t.Fail("Update failed", "")
+			t.Link()
+			t.End(term.Text(err.Error()))
+		} else {
+			fmt.Fprintln(stderr, "diffuse update:", err)
+		}
 		return 1
 	}
 	return 0
@@ -106,13 +114,23 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 		}
 		return releaseURL(r.URL.String())
 	}}
+	t := term.New(out)
+	t.Begin("update")
+	stop := t.WorkingStep("Checking releases")
 	var metadata bytes.Buffer
 	status, err := fetchRelease(ctx, client, strings.TrimRight(base, "/")+"/repos/arocomputer/diffuse/releases/latest", &metadata, 1<<20)
+	stop()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "diffuse current: %s\n", term.Text(current))
+	if !t.Interactive() {
+		fmt.Fprintf(out, "diffuse current: %s\n", term.Text(current))
+	}
 	if status == http.StatusNotFound {
+		if t.Interactive() {
+			t.End("No published releases  " + t.Dim(term.Text(current)))
+			return nil
+		}
 		fmt.Fprintln(out, "diffuse latest: none (no published release)\nupdate available: no")
 		return nil
 	}
@@ -123,19 +141,39 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 	if !releaseTag.MatchString(latest.Tag) || latest.Draft || latest.Prerelease {
 		return errors.New("latest release must be a published v0.MINOR.PATCH release")
 	}
-	fmt.Fprintf(out, "diffuse latest: %s\n", latest.Tag)
-	if !releaseTag.MatchString(current) {
-		fmt.Fprintln(out, "update available: manual install required (development or unsupported build; it will not be replaced)")
-		if !check {
-			manualRelease(out, latest.Tag, "installing a release would replace this development or unsupported build")
+	versioned := releaseTag.MatchString(current)
+	if versioned && compareRelease(current, latest.Tag) >= 0 {
+		if t.Interactive() {
+			if current != latest.Tag {
+				t.Note("Latest release  " + t.Dim(latest.Tag))
+			}
+			t.End("Up to date  " + t.Code(current))
+		} else {
+			fmt.Fprintf(out, "diffuse latest: %s\nupdate available: no (already current or newer; never downgrade)\n", latest.Tag)
 		}
 		return nil
 	}
-	if compareRelease(current, latest.Tag) >= 0 {
-		fmt.Fprintln(out, "update available: no (already current or newer; never downgrade)")
+	if t.Interactive() {
+		t.Note(t.Dim(term.Text(current)) + " → " + t.Code(latest.Tag))
+	} else {
+		fmt.Fprintf(out, "diffuse latest: %s\n", latest.Tag)
+	}
+	if !versioned {
+		if !t.Interactive() {
+			fmt.Fprintln(out, "update available: manual install required (development or unsupported build; it will not be replaced)")
+		} else if check {
+			t.End(t.Warning("Manual update required") + t.Dim("  Development or unsupported build"))
+		}
+		if !check {
+			manualRelease(out, latest.Tag, "development or unsupported build")
+		}
 		return nil
 	}
-	fmt.Fprintln(out, "update available: yes")
+	if !t.Interactive() {
+		fmt.Fprintln(out, "update available: yes")
+	} else if check {
+		t.End("Run " + t.Code("diffuse update") + " to install")
+	}
 	if check {
 		return nil
 	}
@@ -163,7 +201,10 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 		return fmt.Errorf("release is missing %s or SHA256SUMS", archive)
 	}
 	var sums bytes.Buffer
-	if status, err := fetchRelease(ctx, client, sumsURL, &sums, 1<<20); err != nil {
+	stop = t.WorkingStep("Fetching checksums")
+	status, err = fetchRelease(ctx, client, sumsURL, &sums, 1<<20)
+	stop()
+	if err != nil {
 		return err
 	} else if status != http.StatusOK {
 		return errors.New("release checksum manifest is missing")
@@ -183,7 +224,9 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 	defer os.Remove(download.Name())
 	defer download.Close()
 	hash := sha256.New()
+	stop = t.WorkingStep("Downloading")
 	status, err = fetchRelease(ctx, client, archiveURL, io.MultiWriter(download, hash), releaseDownloadLimit)
+	stop()
 	if err != nil {
 		return err
 	}
@@ -196,14 +239,23 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 	if _, err := download.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	if err := replaceDiffuse(download, executable, strings.TrimSuffix(archive, ".tar.gz")+"/diffuse"); err != nil {
+	stop = t.WorkingStep("Installing")
+	err = replaceDiffuse(download, executable, strings.TrimSuffix(archive, ".tar.gz")+"/diffuse")
+	stop()
+	if err != nil {
 		if os.IsPermission(err) || errors.Is(err, syscall.EROFS) {
 			manualRelease(out, latest.Tag, "the executable directory is not writable")
 			return nil
 		}
 		return err
 	}
-	fmt.Fprintf(out, "diffuse updated to %s (checksum verified; signature not verified)\n", latest.Tag)
+	if t.Interactive() {
+		t.OK("Updated", "")
+		t.Link()
+		t.End(t.Dim("Checksum verified · signature not verified"))
+	} else {
+		fmt.Fprintf(out, "diffuse updated to %s (checksum verified; signature not verified)\n", latest.Tag)
+	}
 	return nil
 }
 
@@ -390,6 +442,12 @@ func replaceDiffuse(archive io.Reader, executable, member string) error {
 }
 
 func manualRelease(out io.Writer, tag, reason string) {
+	if t := term.New(out); t.Interactive() {
+		t.Warn("Manual update required", term.Text(reason))
+		t.Link()
+		t.End(t.Code("https://github.com/arocomputer/diffuse/releases/tag/" + tag))
+		return
+	}
 	archive := fmt.Sprintf("diffuse_%s_%s_%s.tar.gz", tag, runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(out, "Manual update: %s.\nFor a package-manager install, use that manager's upgrade command.\n", reason)
 	fmt.Fprintf(out, "For go install (into your own bin directory):\n  mkdir -p \"$HOME/.local/bin\"\n  GOBIN=\"$HOME/.local/bin\" go install github.com/arocomputer/diffuse@%s\n", tag)

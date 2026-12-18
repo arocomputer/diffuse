@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"os"
@@ -10,6 +11,49 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestBatchReadsBinaryAndEmptyBlobsWithoutLosingFraming(t *testing.T) {
+	dir := fixture(t)
+	const binary = "\x00\nabc blob 0\n\nend"
+	write(t, dir, "binary", binary)
+	write(t, dir, "empty", "")
+	fixtureGit(t, dir, "add", "binary", "empty")
+	fixtureGit(t, dir, "commit", "-qm", "binary and empty blobs")
+	snapshot, err := Capture(t.Context(), dir, Options{Committed: true, Base: "HEAD^"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, ok := snapshot.Files["empty"]
+	if !ok || len(empty.Content) != 0 || string(snapshot.Files["binary"].Content) != binary || string(snapshot.Files["code.txt"].Content) != "old\n" {
+		t.Fatal("batch lost a file boundary")
+	}
+}
+
+func TestBatchRejectsMismatchedOrTruncatedBlobs(t *testing.T) {
+	for _, response := range []string{"other blob 1\nx\n", "id missing\n", "id tree 1\nx\n", "id blob 4\nx\n", "id blob 1\nx!"} {
+		if _, err := readBlob(bufio.NewReader(strings.NewReader(response)), "id", maxTotalBytes); err == nil {
+			t.Fatalf("accepted %q", response)
+		}
+	}
+}
+
+func TestBatchChecksSizeBeforeReadingContent(t *testing.T) {
+	for _, tc := range []struct {
+		header    string
+		remaining int
+	}{
+		{"id blob 4194305\n", maxTotalBytes},
+		{"id blob 5\n", 4},
+	} {
+		r := bufio.NewReader(strings.NewReader(tc.header + "bytes\n"))
+		if _, err := readBlob(r, "id", tc.remaining); err == nil {
+			t.Fatal("accepted oversized blob")
+		}
+		if next, err := r.ReadByte(); err != nil || next != 'b' {
+			t.Fatal("read the oversized blob body")
+		}
+	}
+}
 
 func TestOutputLimitCannotBeBypassedByIOCopy(t *testing.T) {
 	output := &boundedOutput{remaining: 3}
