@@ -7,11 +7,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/arocomputer/diffuse/src/engine"
-	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 // publishSummary creates the pull request's one summary comment or edits it in place,
@@ -31,97 +31,39 @@ func (c *client) publishSummary(ctx context.Context, result engine.ReviewResult,
 			newest = &comments[i]
 		}
 	}
+	repo := c.target.repositoryURL()
 	if newest != nil {
 		reviews := 0
 		if match := reviewsMarker.FindStringSubmatch(newest.Body); match != nil {
 			reviews, _ = strconv.Atoi(match[1])
 		}
-		status, err := c.send(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", c.target.Repo, newest.ID), map[string]any{"body": renderSummary(result, view, reviews+1)})
+		status, err := c.send(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", c.target.Repo, newest.ID), map[string]any{"body": renderSummary(result, view, repo, reviews+1)})
 		if err == nil || status < 400 {
 			return err
 		}
 	}
-	_, err = c.post(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number), map[string]any{"body": renderSummary(result, view, 1)})
+	_, err = c.post(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number), map[string]any{"body": renderSummary(result, view, repo, 1)})
 	return err
 }
 
-// renderSummary builds the summary comment: a verdict with counts by severity that
-// follows the report's outcome (a partial review says so and gives its reason), what
-// the change does when the reviewer said, a findings table, a collapsed coverage
-// section naming withheld files and saying how the verification pass went when there
-// was one, and the review count.
-func renderSummary(result engine.ReviewResult, view engine.View, reviews int) string {
-	rep := result.Report
-	var body strings.Builder
-	coverage := count(view.Reviewed, "file")
-	if view.Changed > 0 {
-		coverage = fmt.Sprintf("%d of %s", view.Reviewed, count(view.Changed, "file"))
+// repositoryURL maps the configured REST endpoint to its GitHub web origin.
+// Enterprise Server serves its REST API under /api/v3 on the same host.
+func (t Target) repositoryURL() string {
+	endpoint, err := url.Parse(t.API)
+	if err != nil || endpoint.Host == "" {
+		return ""
 	}
-	verdict := "No issues found"
-	if n := len(view.Findings); n > 0 {
-		verdict = count(n, "issue") + " found"
+	if endpoint.Host == "api.github.com" {
+		return "https://github.com/" + t.Repo
 	}
-	if rep.Outcome == report.Partial {
-		verdict = "Partial review · " + strings.ToLower(verdict[:1]) + verdict[1:]
-	}
-	switch {
-	case rep.Outcome == report.Failed:
-		body.WriteString("**This review could not be completed.** " + safe(rep.Reason, 1000))
-	case len(view.Findings) == 0:
-		fmt.Fprintf(&body, "**%s** in %s. This is not proof the change is correct.", verdict, coverage)
-	default:
-		fmt.Fprintf(&body, "**%s** in %s", verdict, coverage)
-		for _, severity := range []report.Severity{report.P0, report.P1, report.P2} {
-			if n := view.Count(severity); n > 0 {
-				// "🔴 P0" with the count between the dot and the badge: "🔴 1 P0".
-				body.WriteString(" · " + strings.Replace(strings.ReplaceAll(severityLabel(severity), "**", ""), " ", fmt.Sprintf(" %d ", n), 1))
-			}
-		}
-	}
-	if rep.Outcome == report.Partial && rep.Reason != "" {
-		body.WriteString("\n\n" + safe(rep.Reason, 1000))
-	}
-	if rep.Summary != "" {
-		body.WriteString("\n\n**What this PR does**\n\n" + safe(rep.Summary, report.MaxSummary))
-	}
-	if len(view.Findings) > 0 {
-		rated := view.Count("") < len(view.Findings)
-		if rated {
-			body.WriteString("\n\n| Severity | Location | Issue |\n| --- | --- | --- |")
-		} else {
-			body.WriteString("\n\n| Location | Issue |\n| --- | --- |")
-		}
-		for _, finding := range view.Findings {
-			row := fmt.Sprintf("| `%s:%d` | %s |", cell(safe(finding.Path, 300)), finding.Line, cell(safe(firstLine(finding.Title), 200)))
-			if rated {
-				row = "| " + strings.ReplaceAll(severityLabel(finding.Severity), "**", "") + " " + row
-			}
-			body.WriteString("\n" + row)
-		}
-	}
-	if rep.Outcome != report.Failed {
-		fmt.Fprintf(&body, "\n\n<details>\n<summary>%s reviewed", coverage)
-		if len(view.Withheld) > 0 {
-			fmt.Fprintf(&body, ", %s withheld", count(len(view.Withheld), "file"))
-		}
-		if view.Verification != "" {
-			body.WriteString(", " + cell(safe(view.Verification, 300)))
-		}
-		body.WriteString("</summary>\n")
-		if len(view.Withheld) == 0 {
-			body.WriteString("\nNo changed file was withheld from the reviewer.\n")
-		}
-		for _, withheld := range view.Withheld {
-			fmt.Fprintf(&body, "\n- `%s` (%s)", cell(safe(withheld.Path, 300)), safe(withheld.Reason, 200))
-		}
-		if len(view.Withheld) > 0 {
-			body.WriteString("\n")
-		}
-		body.WriteString("\n</details>")
-	}
-	fmt.Fprintf(&body, "\n\nReviews %d · last reviewed %.8s", reviews, rep.Identity.HeadSHA)
-	marker := fmt.Sprintf("%s<!-- diffuse:reviews:%d -->", summaryMarker, reviews)
-	return truncate(body.String(), marker)
+	return endpoint.Scheme + "://" + endpoint.Host + "/" + t.Repo
+}
+
+// renderSummary adds publication metadata outside the reusable Markdown body.
+func renderSummary(result engine.ReviewResult, view engine.View, repo string, reviews int) string {
+	body := markdown(result, view, repo)
+	footer := fmt.Sprintf("<sub>Review %d · `%.8s`</sub>\n\n%s<!-- diffuse:reviews:%d -->", reviews, result.Report.Identity.HeadSHA, summaryMarker, reviews)
+	return truncate(body, footer)
 }
 
 // truncate bounds a body to GitHub's limit, keeping the trailing marker intact.

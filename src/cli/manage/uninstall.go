@@ -11,14 +11,12 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 )
 
-// uninstall removes what Diffuse installed under its home directory. By default
-// that is the managed agents (the large part); --all also removes saved reviews and
-// the config. It never touches your own agents or the diffuse program itself.
+// uninstall removes only explicitly selected Diffuse data after confirmation.
 func uninstall(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	dryRun := flags.Bool("dry-run", false, "show what would be removed, and remove nothing")
-	all := flags.Bool("all", false, "also remove saved reviews and the config")
+	all := flags.Bool("all", false, "remove saved reviews and the config")
 	yes := flags.Bool("yes", false, "do not ask for confirmation")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -30,7 +28,11 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse uninstall: takes no arguments")
 		return 2
 	}
-	base, all_, err := places()
+	if !*all && !*dryRun {
+		fmt.Fprintln(stderr, "diffuse uninstall: pass --all to remove saved reviews and config, or --dry-run to preview")
+		return 2
+	}
+	base, entries, err := places()
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse uninstall:", err)
 		return 3
@@ -40,8 +42,8 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		return 2
 	}
 	var targets []place
-	for _, p := range all_ {
-		if (p.name == "agents" || *all) && inside(base, p.path) {
+	for _, p := range entries {
+		if inside(base, p.path) {
 			if _, ok := size(p.path); ok {
 				targets = append(targets, p)
 			}
@@ -86,12 +88,10 @@ func uninstall(args []string, out, stderr io.Writer) int {
 			return 1
 		}
 	}
-	if *all {
-		os.Remove(base) // only succeeds if nothing else lives there
-	}
+	os.Remove(base) // only succeeds if nothing else lives there
 	t.Blank()
 	t.OK("Removed", human(total)+" freed")
-	t.Say("Your own agents are untouched. To remove the diffuse program itself, delete it")
+	t.Say("To remove the diffuse program itself, delete it")
 	t.Say("the way you installed it.")
 	t.Blank()
 	return 0

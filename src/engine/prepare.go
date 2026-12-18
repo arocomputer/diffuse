@@ -79,6 +79,7 @@ func (p *Prepared) Request() report.Request {
 	r.ChangedFiles = append([]string(nil), r.ChangedFiles...)
 	r.ExcludedFiles = append([]string(nil), r.ExcludedFiles...)
 	r.Lines = append([]report.ChangedLine(nil), r.Lines...)
+	r.ScopedGuidance = append([]report.DirectoryGuide(nil), r.ScopedGuidance...)
 	r.Reported = append([]string(nil), r.Reported...)
 	return r
 }
@@ -95,7 +96,33 @@ func (p *Prepared) Exclusions() []capture.Exclusion {
 // not used, or is empty when it was used or absent.
 func (p *Prepared) GuidanceIgnored() string { return p.snapshot.GuidanceIgnored }
 
+// SkippedGuides lists unusable directory advice for the operator.
+func (p *Prepared) SkippedGuides() []capture.Exclusion {
+	return append([]capture.Exclusion(nil), p.snapshot.SkippedGuides...)
+}
+
 // Validate checks a report against the pinned identity, evidence and coverage.
 func (p *Prepared) Validate(rep report.Report) error {
-	return report.Validate(p.snapshot.Request, rep)
+	if err := report.Validate(p.snapshot.Request, rep); err != nil {
+		return err
+	}
+	for _, check := range rep.Rechecks {
+		if check.Status == "unverified" {
+			continue
+		}
+		line, ok := p.snapshot.Files[check.Path].Line(check.Line)
+		if !ok || line != check.Evidence {
+			return fmt.Errorf("recheck does not quote admitted head")
+		}
+	}
+	for _, finding := range rep.Findings {
+		ref := finding.Support
+		if ref == (report.Citation{}) {
+			continue
+		}
+		if _, ok := p.snapshot.Files[ref.Path].Line(ref.Line); !ok {
+			return fmt.Errorf("supporting line is absent from admitted head")
+		}
+	}
+	return nil
 }

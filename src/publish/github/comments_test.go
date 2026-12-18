@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
@@ -39,23 +38,18 @@ func TestReportedListsTheBotsOwnFindingsNewestFirst(t *testing.T) {
 	}
 }
 
-// The summary's coverage details say how the verification pass went, like the terminal footer.
-func TestSummaryDetailsReportTheVerificationPass(t *testing.T) {
-	verified := result(report.Completed)
-	verified.Verification = &engine.Verification{Unconfirmed: []report.Finding{defect}}
-	api := &fakeAPI{}
-	if _, err := Publish(context.Background(), setup(t, api), "id", verified); err != nil {
-		t.Fatal(err)
+func TestRemovedFindingKeepsBaseLocationThroughGitHubFallback(t *testing.T) {
+	removed := defect
+	removed.Removed = true
+	_, comments := renderReview([]report.Finding{removed}, false)
+	if len(comments) != 1 || comments[0].Side != "LEFT" || comments[0].Line != removed.Line {
+		t.Fatal(comments)
 	}
-	if body := api.bodies["comment"]["body"].(string); !strings.Contains(body, "<summary>1 of 1 file reviewed, 0 findings, 1 unconfirmed</summary>") {
-		t.Fatalf("summary = %q", body)
+	body, _ := renderReview([]report.Finding{removed}, true)
+	if got := folded(body); len(got) != 1 || !got[0].Removed || got[0].Path != removed.Path || got[0].Line != removed.Line {
+		t.Fatal(body, got)
 	}
-	verified.Verification = &engine.Verification{Unconfirmed: []report.Finding{}, Failed: "Provider returned HTTP 500 | @x"}
-	api = &fakeAPI{}
-	if _, err := Publish(context.Background(), setup(t, api), "id", verified); err != nil {
-		t.Fatal(err)
-	}
-	if body := api.bodies["comment"]["body"].(string); !strings.Contains(body, "reviewed, not verified: Provider returned HTTP 500 \\| @​x</summary>") {
-		t.Fatalf("summary = %q", body)
+	if report.Fingerprint(removed) == report.Fingerprint(defect) {
+		t.Fatal("different sides collided")
 	}
 }

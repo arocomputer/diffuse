@@ -6,16 +6,12 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// What a reviewer hands back, whichever kind it is (the diffuse reviewer, Claude Code or
-// Codex). The reviewers import these; they do not import one another.
-
 // Profile identifies the execution protocol and effective limits, excluding secrets.
-// Tools names the diffuse reviewer's tools: "bash, report, finish" when the sandboxed
-// shell was on, else "read, search, report, finish"; empty for an agent.
 type Profile struct {
 	Adapter             string `json:"adapter"`
 	Endpoint            string `json:"endpoint"`
 	Model               string `json:"model"`
+	ReasoningEffort     string `json:"reasoning_effort,omitempty"`
 	Tools               string `json:"tools,omitempty"`
 	MaxRequests         int    `json:"max_requests"`
 	MaxToolCalls        int    `json:"max_tool_calls"`
@@ -37,14 +33,7 @@ type Stats struct {
 }
 
 // Result always carries honest terminal status, including invalid-output failures.
-// Log is what the reviewer did, for the person who ran it: an agent's command line and
-// what it printed, or the diffuse reviewer's tool events. It is kept as a plain file
-// beside the saved review, never in the record or the JSON output, and never leaves
-// the machine. Concluded says the reviewer reached an accepted finish: the diffuse reviewer's
-// finish tool was accepted and not withdrawn, or an agent's final report was decoded.
-// A report without it is what the run had when it stopped (a provider error, a budget,
-// a cancellation) and says nothing about what it did not report, so the verification
-// pass drops candidates only from a concluded second pass.
+// Log holds local tool events. Concluded requires an accepted finish.
 type Result struct {
 	Report    report.Report `json:"report"`
 	Profile   Profile       `json:"profile"`
@@ -80,17 +69,4 @@ func (t *Tail) String() string {
 		b = b[i+1:]
 	}
 	return "…\n" + string(b)
-}
-
-// AddStats sums two executions' work counters, for a review plus its verification.
-// Token totals stay known only if both are known.
-func AddStats(a, b Stats) Stats {
-	a.Requests += b.Requests
-	a.ToolCalls += b.ToolCalls
-	a.ReceivedBytes += b.ReceivedBytes
-	a.PromptTokens += b.PromptTokens
-	a.CompletionTokens += b.CompletionTokens
-	a.UsageKnown = a.UsageKnown && b.UsageKnown
-	a.ElapsedMillis += b.ElapsedMillis
-	return a
 }

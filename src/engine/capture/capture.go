@@ -1,8 +1,6 @@
 // Package capture reads a change from local Git without touching the user's index or
 // running repository hooks, filters, text converters or external diff tools, and holds
-// what a reviewer reads of it: the frozen Source, the withheld-file policy
-// (disclosure.go) and change.json beside a materialized copy (load.go). It imports
-// only package report.
+// the admitted source in memory for the review tools.
 package capture
 
 import (
@@ -48,6 +46,7 @@ type Snapshot struct {
 	BaseFiles       map[string]File   `json:"-"`
 	Diffs           map[string]string `json:"-"`
 	GuidanceIgnored string            `json:"-"`
+	SkippedGuides   []Exclusion       `json:"-"` // Invalid or over-budget directory rules.
 }
 
 // GuidancePath is the optional file a repository commits to brief its reviewers:
@@ -56,7 +55,7 @@ type Snapshot struct {
 // of valid UTF-8. It is advice to the reviewer, never configuration.
 const GuidancePath = ".diffuse/rules.md"
 
-// MaxGuidanceBytes bounds the guidance file so it cannot crowd out the change.
+// MaxGuidanceBytes bounds all guidance together so it cannot crowd out the change.
 const MaxGuidanceBytes = 8 << 10
 
 // Options selects working-tree or committed-branch input. Working-tree capture
@@ -176,7 +175,7 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		if err != nil {
 			return Snapshot{}, err
 		}
-		lines, err := addedLines(name, patch)
+		lines, err := changedLines(name, patch)
 		if err != nil {
 			return Snapshot{}, err
 		}

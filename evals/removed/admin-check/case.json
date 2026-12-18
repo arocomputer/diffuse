@@ -3,7 +3,8 @@
   "expected": [
     {
       "path": "projects/handler.go",
-      "line": 42
+      "line": 41,
+      "removed": true
     }
   ]
 }

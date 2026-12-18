@@ -57,6 +57,7 @@ type posted struct {
 // run sees the first.
 type fakeAPI struct {
 	t              *testing.T
+	pushAfterPath  string
 	prHead         string   // the pull request's current head; the reviewed head when empty
 	comments       []posted // issue comments
 	reviewComments []posted
@@ -75,6 +76,9 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.t.Error("missing or wrong token")
 	}
 	path := r.URL.Path
+	if path == f.pushAfterPath {
+		defer func() { f.prHead = strings.Repeat("d", 40) }()
+	}
 	if r.Method == http.MethodGet {
 		if strings.HasSuffix(path, "/pulls/7") {
 			current := f.prHead
@@ -205,6 +209,7 @@ func rated() engine.ReviewResult {
 		report.Finding{Path: "src/records/records.go", Line: 237, Severity: report.P0, Title: "Trimming can delete a review that is still running", Body: "If 50 newer reviews finish while an older one is still running, trim removes its record.", Evidence: "os.Remove(s.path(record.ID))"},
 		report.Finding{Path: "src/cli/record.go", Line: 61, Severity: report.P2, Title: "Message | names the wrong command", Body: "It says `diffuse review` for every caller.", Evidence: "fmt.Fprintln(stderr, err)"},
 		report.Finding{Path: "src/cli/main.go", Line: 9, Title: "Unrated note", Body: "No severity given.", Evidence: "x := 1"})
+	r.Report.Title = "Keep a local history of code reviews"
 	r.Report.Summary = "Adds local review history and a `review show` command. Records are trimmed to the newest 50 per repository."
 	r.Report.Reason = "AGENTS.md was withheld and was not reviewed."
 	r.Report.ReviewedFiles = []string{"src/cli/main.go", "src/cli/record.go", "src/cli/update.go", "src/records/records.go"}
@@ -215,7 +220,8 @@ func rated() engine.ReviewResult {
 
 func TestPublishPostsNewFindingsInlineThenTheSummaryAndCheck(t *testing.T) {
 	api := &fakeAPI{}
-	published, err := Publish(context.Background(), setup(t, api), "id1", rated())
+	target := setup(t, api)
+	published, err := Publish(context.Background(), target, "id1", rated())
 	if err != nil || published.Inline != 4 || !published.Summary || !published.CheckRun || strings.Join(api.calls, ",") != "review,comment,check" {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
@@ -229,7 +235,7 @@ func TestPublishPostsNewFindingsInlineThenTheSummaryAndCheck(t *testing.T) {
 	if unrated := comments[3].(map[string]any)["body"].(string); !strings.HasPrefix(unrated, "**Unrated note**\n") || strings.Contains(unrated, "🔴") || strings.Contains(unrated, "🟡") {
 		t.Fatalf("an unrated finding has no label: %q", unrated)
 	}
-	golden(t, "summary.md", api.bodies["comment"]["body"].(string))
+	golden(t, "summary.md", strings.ReplaceAll(api.bodies["comment"]["body"].(string), target.API, "https://github.com"))
 	check := api.bodies["check"]
 	output := check["output"].(map[string]any)
 	golden(t, "check.txt", fmt.Sprintf("%s\n%s\n%s\n", check["conclusion"], output["title"], output["summary"]))
@@ -261,12 +267,12 @@ func TestSummaryCommentIsEditedInPlaceAndCountsReviews(t *testing.T) {
 	if err != nil || published.Inline != 0 || published.Repeated != 4 || strings.Join(api.calls, ",") != "review,comment,check,patch,check" || len(api.comments) != 1 {
 		t.Fatalf("published %+v, calls %v, comments %d, err %v", published, api.calls, len(api.comments), err)
 	}
-	if body := api.comments[0].body; !strings.Contains(body, "Reviews 2 · last reviewed bbbbbbbb") || !strings.Contains(body, "<!-- diffuse:reviews:2 -->") || strings.Count(body, summaryMarker) != 1 {
+	if body := api.comments[0].body; !strings.Contains(body, "Review 2 · `bbbbbbbb`") || !strings.Contains(body, "<!-- diffuse:reviews:2 -->") || strings.Count(body, summaryMarker) != 1 {
 		t.Fatalf("edited summary = %q", body)
 	}
 	// A person's comment containing the marker is not Diffuse's summary.
 	api = &fakeAPI{comments: []posted{{"mine " + summaryMarker + "<!-- diffuse:reviews:9 -->", false, ""}}}
-	if _, err := Publish(context.Background(), setup(t, api), "id1", rated()); err != nil || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Reviews 1 ·") {
+	if _, err := Publish(context.Background(), setup(t, api), "id1", rated()); err != nil || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Review 1 ·") {
 		t.Fatalf("a planted summary marker must be ignored: %v %v", api.calls, err)
 	}
 }
@@ -346,14 +352,14 @@ func TestMarkersOfAnotherBotAreIgnoredAndAnUneditableSummaryIsReplaced(t *testin
 	marker := "<!-- diffuse:finding:" + report.Fingerprint(defect) + " -->"
 	api := &fakeAPI{reviewComments: []posted{{"theirs " + marker, true, "other[bot]"}}, comments: []posted{{"theirs " + summaryMarker + "<!-- diffuse:reviews:9 -->", true, "other[bot]"}}}
 	published, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed, defect))
-	if err != nil || published.Inline != 1 || published.Repeated != 0 || strings.Join(api.calls, ",") != "review,comment,check" || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Reviews 1 ·") {
+	if err != nil || published.Inline != 1 || published.Repeated != 0 || strings.Join(api.calls, ",") != "review,comment,check" || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Review 1 ·") {
 		t.Fatalf("published %+v, calls %v, comments %d, err %v", published, api.calls, len(api.comments), err)
 	}
 	// Under an App's login the same comments are the publisher's own.
 	api = &fakeAPI{reviewComments: []posted{{"theirs " + marker, true, "other[bot]"}}, comments: []posted{{"theirs " + summaryMarker + "<!-- diffuse:reviews:9 -->", true, "other[bot]"}}}
 	target := setup(t, api)
 	target.BotLogin = "other[bot]"
-	if published, err := Publish(context.Background(), target, "id", result(report.Completed, defect)); err != nil || published.Repeated != 1 || strings.Join(api.calls, ",") != "patch,check" || !strings.Contains(api.comments[0].body, "Reviews 10 ·") {
+	if published, err := Publish(context.Background(), target, "id", result(report.Completed, defect)); err != nil || published.Repeated != 1 || strings.Join(api.calls, ",") != "patch,check" || !strings.Contains(api.comments[0].body, "Review 10 ·") {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
 	// The bot's own summary that GitHub refuses to edit gets a successor, not a failed run.
@@ -374,7 +380,7 @@ func TestTheNewestSummaryIsEditedAndAnOldUneditableOneIsNotReplacedAgain(t *test
 	if err != nil || !published.Summary || strings.Join(api.calls, ",") != "patch,check" || len(api.comments) != 2 {
 		t.Fatalf("published %+v, calls %v, comments %d, err %v", published, api.calls, len(api.comments), err)
 	}
-	if body := api.comments[1].body; !strings.Contains(body, "Reviews 5 ·") || !strings.HasPrefix(api.comments[0].body, "old ") {
+	if body := api.comments[1].body; !strings.Contains(body, "Review 5 ·") || !strings.HasPrefix(api.comments[0].body, "old ") {
 		t.Fatalf("edited the wrong summary: %q / %q", api.comments[0].body, body)
 	}
 }
@@ -434,6 +440,19 @@ func TestPublishRefusesAReviewOfAnotherCommit(t *testing.T) {
 	}
 }
 
+func TestPushDuringPublicationStopsRemainingWrites(t *testing.T) {
+	for _, test := range []struct{ after, writes string }{
+		{"/repos/o/r/pulls/7/comments", ""},
+		{"/repos/o/r/issues/7/comments", "review"},
+	} {
+		api := &fakeAPI{pushAfterPath: test.after}
+		_, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed, defect))
+		if err == nil || !strings.Contains(err.Error(), "pull request moved on") || strings.Join(api.calls, ",") != test.writes {
+			t.Fatalf("push after %s: writes %v, error %v", test.after, api.calls, err)
+		}
+	}
+}
+
 // A partial review always says so in the summary and the check and gives its reason,
 // even when it lists every changed file as reviewed and withheld nothing.
 func TestPartialReviewSaysSoInTheSummaryAndTheCheck(t *testing.T) {
@@ -443,12 +462,12 @@ func TestPartialReviewSaysSoInTheSummaryAndTheCheck(t *testing.T) {
 	if _, err := Publish(context.Background(), setup(t, api), "id", partial); err != nil {
 		t.Fatal(err)
 	}
-	if body := api.bodies["comment"]["body"].(string); !strings.HasPrefix(body, "**Partial review · no issues found** in 1 of 1 file. This is not proof the change is correct.\n\nStopped before reading the tests.") {
+	if body := api.bodies["comment"]["body"].(string); !strings.Contains(body, "> [!WARNING]\n> **Partial review** · Stopped before reading the tests.") || strings.Contains(body, "No issues") {
 		t.Fatalf("summary = %q", body)
 	}
 	check := api.bodies["check"]
 	output := check["output"].(map[string]any)
-	if check["conclusion"] != "neutral" || output["title"] != "Partial review · No issues · 1 of 1 file reviewed" || !strings.HasPrefix(output["summary"].(string), "This review is partial: Stopped before reading the tests.") {
+	if check["conclusion"] != "neutral" || output["title"] != "Partial review · 1 of 1 file reviewed" || !strings.Contains(output["summary"].(string), "Stopped before reading the tests.") {
 		t.Fatalf("check = %+v", check)
 	}
 }
@@ -495,7 +514,7 @@ func TestTargetFromEnvReadsActionsEventAndRejectsUnsafeValues(t *testing.T) {
 	env := map[string]string{"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "GITHUB_EVENT_PATH": "/event.json"}
 	read := func(string) ([]byte, error) { return []byte(event), nil }
 	target, err := TargetFromEnv(func(k string) string { return env[k] }, read)
-	if err != nil || target.Number != 12 || target.HeadSHA != head || target.API != "https://api.github.com" {
+	if err != nil || target.Number != 12 || target.HeadSHA != head || target.API != "https://api.github.com" || target.repositoryURL() != "https://github.com/"+target.Repo {
 		t.Fatalf("target %+v err %v", target, err)
 	}
 	for name, mutate := range map[string]func(){
@@ -513,5 +532,34 @@ func TestTargetFromEnvReadsActionsEventAndRejectsUnsafeValues(t *testing.T) {
 	env = map[string]string{"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "DIFFUSE_GITHUB_PR": "4", "DIFFUSE_GITHUB_SHA": head, "GITHUB_API_URL": "http://127.0.0.1:9", "DIFFUSE_BOT_LOGIN": "app[bot]"}
 	if target, err = TargetFromEnv(func(k string) string { return env[k] }, read); err != nil || target.Number != 4 || target.BotLogin != "app[bot]" {
 		t.Fatalf("explicit target: %+v %v", target, err)
+	}
+}
+
+func TestPersistentIssueKeepsCheckNeutralWithoutReposting(t *testing.T) {
+	api := &fakeAPI{}
+	review := result(report.Completed)
+	review.Report.Rechecks = []report.Recheck{{Previous: "a.go:1 Incorrect sum", Status: "persists", Path: "a.go", Line: 4, Evidence: "a - b", Reason: "The function still subtracts."}}
+	if _, err := Publish(t.Context(), setup(t, api), "id", review); err != nil {
+		t.Fatal(err)
+	}
+	summary := api.bodies["comment"]["body"].(string)
+	if api.bodies["review"] != nil || api.bodies["check"]["conclusion"] != "neutral" || !strings.Contains(summary, "**persists**") || !strings.Contains(summary, "a.go:4") || strings.Contains(summary, "No issues found") {
+		t.Fatal(api.calls, summary)
+	}
+}
+
+// A path can contain Markdown punctuation. The target must still select the
+// exact base file and line, and no repository text may supply a trusted marker.
+func TestSummaryLinksRemovedLinesToEscapedBasePath(t *testing.T) {
+	base := strings.Repeat("a", 40)
+	r := result(report.Completed, report.Finding{Removed: true, Path: "src/old #1`.go", Line: 9, Title: "A | B", Body: "A missing guard."})
+	r.Report.Identity.BaseSHA = base
+	r.Report.Title = "Remove guard " + summaryMarker
+	r.Report.Summary = "Return `[]` </details>\n@team ![image](https://example.org)"
+	r.Report.ReviewedFiles = []string{summaryMarker}
+	target := Target{API: "https://git.example.org/api/v3", Repo: "o/r"}
+	body := renderSummary(r, engine.NewView(r), target.repositoryURL(), 1)
+	if !strings.Contains(body, "Return `[]`") || !strings.Contains(body, "https://git.example.org/o/r/blob/"+base+"/src/old%20%231%60.go#L9) (base)") || !strings.Contains(body, `A \| B`) || strings.Count(body, summaryMarker) != 1 || strings.Count(body, "</details>") != 1 || strings.Contains(body, "@team") || strings.Contains(body, "![") {
+		t.Fatal(body)
 	}
 }

@@ -17,43 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/arocomputer/diffuse/src/agents"
-	"github.com/arocomputer/diffuse/src/store/config"
 )
-
-func TestUpdateReportsEachManagedAgentWithoutInstallingUnrequestedOnes(t *testing.T) {
-	isolatedHome(t)
-	fakeDiffuseRelease(t, "v0.1.0", false)
-	code, out, _ := invoke(t, "update")
-	if code != 0 || !strings.Contains(out, "Claude Code  not installed") || !strings.Contains(out, "Codex  not installed") || !strings.Contains(out, "already current") {
-		t.Fatalf("update: %d %s", code, out)
-	}
-	if code, _, _ := invoke(t, "update", "now"); code != 2 {
-		t.Fatalf("update takes no arguments, exit %d", code)
-	}
-}
-
-func TestUpdateRepairsAnAgentThatLostItsHelper(t *testing.T) {
-	isolatedHome(t)
-	dir, _ := agents.Dir("codex")
-	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("x"), 0o700)
-	os.WriteFile(filepath.Join(dir, ".diffuse-version"), []byte(agents.Version("codex")+"\n"), 0o600)
-	saveSettings(t, config.Settings{Kind: "codex"})
-	if code, out, _ := invoke(t, "doctor"); code != 1 || !strings.Contains(out, "missing a file it needs; run 'diffuse update'") {
-		t.Fatalf("doctor: %d %s", code, out)
-	}
-	if _, _, err := agents.Open(); err == nil || !strings.Contains(err.Error(), "diffuse update") {
-		t.Fatalf("a review must refuse an incomplete agent: %v", err)
-	}
-	// update repairs only what it can see, so the agent must still read as installed.
-	if agents.Installed("codex") == "" || agents.Current("codex") {
-		t.Fatalf("an incomplete agent must be installed but not current, or update would skip it")
-	}
-}
 
 // fakeDiffuseRelease serves one complete release over loopback and returns a
 // disposable installed binary plus an asset request counter. No real API is used.
@@ -211,9 +175,9 @@ func TestUpdateDiffuseUnwritableDirectoryPrintsManualSteps(t *testing.T) {
 	}
 }
 
-// TestUpdateCheckSkipsBinaryAndAgentChanges exercises the public command path
+// TestUpdateCheckSkipsDownload exercises the public command path
 // against a replaceable binary that --check must leave alone.
-func TestUpdateCheckSkipsBinaryAndAgentChanges(t *testing.T) {
+func TestUpdateCheckSkipsDownload(t *testing.T) {
 	dir := isolatedHome(t)
 	target, assets := fakeDiffuseRelease(t, "v0.2.0", false)
 	previous := executablePath
@@ -224,7 +188,7 @@ func TestUpdateCheckSkipsBinaryAndAgentChanges(t *testing.T) {
 	code, out, diagnostic := invoke(t, "update", "--check")
 	data, _ := os.ReadFile(target)
 	entries, _ := os.ReadDir(dir)
-	if code != 0 || diagnostic != "" || string(data) != "old binary" || assets.Load() != 0 || len(entries) != 0 || !strings.Contains(out, "diffuse current: v0.1.0") || !strings.Contains(out, "diffuse latest: v0.2.0") || !strings.Contains(out, "update available: yes") || strings.Contains(out, "Claude Code") {
+	if code != 0 || diagnostic != "" || string(data) != "old binary" || assets.Load() != 0 || len(entries) != 0 || !strings.Contains(out, "diffuse current: v0.1.0") || !strings.Contains(out, "diffuse latest: v0.2.0") || !strings.Contains(out, "update available: yes") {
 		t.Fatalf("--check: %d %s %s", code, out, diagnostic)
 	}
 }

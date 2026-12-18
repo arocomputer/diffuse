@@ -133,11 +133,8 @@ type Published struct {
 	CheckRun bool
 }
 
-// Publish posts result to the pull request: a review with an inline comment for each
-// finding not already there, the summary comment created or edited in place, and a
-// check run. The reviewed commit must be the pull request head, both as the job saw it
-// and as GitHub reports it now, so a push during the review publishes nothing. A
-// cancelled review posts only the check, since nothing was concluded about the commit.
+// Publish checks the job's head before publishing new findings, the summary
+// and a check. A cancelled review posts only the check.
 func Publish(ctx context.Context, t Target, id string, result engine.ReviewResult) (Published, error) {
 	rep := result.Report
 	if rep.Identity.HeadSHA != t.HeadSHA {
@@ -150,13 +147,6 @@ func Publish(ctx context.Context, t Target, id string, result engine.ReviewResul
 		t.BotLogin = DefaultBotLogin
 	}
 	c := &client{target: t, http: newHTTP()}
-	current, err := c.currentHead(ctx)
-	if err != nil {
-		return Published{}, err
-	}
-	if current != rep.Identity.HeadSHA {
-		return Published{}, fmt.Errorf("reviewed commit %.12s is not the pull request head %.12s; the pull request moved on, review its new head commit", rep.Identity.HeadSHA, current)
-	}
 	published := Published{}
 	view := engine.NewView(result)
 	if rep.Outcome != report.Cancelled {

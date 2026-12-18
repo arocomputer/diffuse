@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,23 +20,13 @@ import (
 	"github.com/arocomputer/diffuse/src/store/home"
 )
 
-// Settings say how a review runs. Kind "diffuse" is the built-in reviewer: it calls the
-// model provider named by Provider (a preset from the provider table, or "custom" with
-// its own Chat Completions Endpoint) with the key in the environment variable APIKeyEnv.
-// "claude" and "codex" run Diffuse's own copy of that agent. Zero budget fields mean
-// "use the default". Verify makes every review re-check its findings with a second
-// pass of the same reviewer (`diffuse review --verify` does it for one run).
+// Settings selects one provider. APIKeyEnv names a variable and never holds the key.
 type Settings struct {
-	Kind       string   `toml:"kind,omitempty"`
-	Provider   string   `toml:"provider,omitempty"`
-	Model      string   `toml:"model,omitempty"`
-	Endpoint   string   `toml:"endpoint,omitempty"`
-	APIKeyEnv  string   `toml:"api_key_env,omitempty"`
-	Executable string   `toml:"executable,omitempty"`
-	PassEnv    []string `toml:"pass_env,omitempty"`
-	Sandbox    string   `toml:"sandbox,omitempty"`
-	Timeout    string   `toml:"timeout,omitempty"`
-	Verify     bool     `toml:"verify,omitempty"`
+	Provider  string `toml:"provider,omitempty"`
+	Model     string `toml:"model,omitempty"`
+	Endpoint  string `toml:"endpoint,omitempty"`
+	APIKeyEnv string `toml:"api_key_env,omitempty"`
+	Timeout   string `toml:"timeout,omitempty"`
 	// Protocol is the provider's wire format ("chat", "responses" or "messages"), filled by Resolve
 	// from the provider table; it is never a file key.
 	Protocol string `toml:"-"`
@@ -68,8 +60,12 @@ func Load(name string) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	var s Settings
-	meta, err := toml.Decode(string(data), &s)
+	var file struct {
+		Settings
+		Kind string `toml:"kind"` // Older built-in configs used kind = "diffuse".
+	}
+	meta, err := toml.Decode(string(data), &file)
+	s := file.Settings
 	if err != nil {
 		return Settings{}, fmt.Errorf("%s: %v", name, err)
 	}
@@ -78,10 +74,13 @@ func Load(name string) (Settings, error) {
 			return Settings{}, fmt.Errorf("%s uses the old profile format; run 'diffuse setup' to replace it", name)
 		}
 	}
-	if s.Kind == "api" || s.Kind == "anthropic" {
-		return Settings{}, fmt.Errorf("%s uses the old kind %q; run 'diffuse setup' to replace it", name, s.Kind)
+	if file.Kind != "" && file.Kind != "diffuse" {
+		return Settings{}, fmt.Errorf("%s uses the old kind %q; run 'diffuse setup' to replace it", name, file.Kind)
 	}
 	for _, key := range meta.Undecoded() {
+		if key[0] == "verify" {
+			return Settings{}, fmt.Errorf("%s: reviews now run once; remove the verify setting", name)
+		}
 		if !retired[key[0]] {
 			return Settings{}, fmt.Errorf("%s: unknown setting %s", name, key[0])
 		}
@@ -109,62 +108,63 @@ func Save(name string, s Settings) error {
 	return home.WriteFile(name, buffer.Bytes())
 }
 
-// validate checks the keys against the kind: diffuse needs a known provider, an endpoint
-// goes only with the custom provider, the request and token budgets go only with
-// diffuse, and the agent keys go only with an agent.
+// validate keeps endpoint overrides exclusive to custom providers.
 func (s Settings) validate() error {
-	switch s.Kind {
-	case "":
-	case "diffuse":
-		if _, ok := Find(s.Provider); !ok && s.Provider != Custom {
-			if s.Provider == "" {
-				return errors.New("kind diffuse needs a provider")
-			}
-			return fmt.Errorf("unknown provider %q", s.Provider)
-		}
-		if s.Provider == Custom && s.Endpoint == "" {
-			return errors.New("provider custom needs an endpoint")
-		}
-		if s.Provider != Custom && s.Endpoint != "" {
-			return fmt.Errorf("an endpoint applies to provider custom, not %s", s.Provider)
-		}
-		if s.Executable != "" || s.Sandbox != "" || len(s.PassEnv) != 0 {
-			return errors.New("executable, sandbox and pass_env apply to claude and codex, not diffuse")
-		}
-	case "claude", "codex":
-		if s.Provider != "" || s.Endpoint != "" || s.APIKeyEnv != "" {
-			return fmt.Errorf("provider, endpoint and api_key_env apply to kind diffuse, not %s", s.Kind)
-		}
-	default:
-		return fmt.Errorf("unsupported kind %q", s.Kind)
+	if s.Provider == "" {
+		return ErrNotConfigured
 	}
-	if strings.ContainsAny(s.APIKeyEnv, "=\x00") {
+	if _, ok := Find(s.Provider); !ok && s.Provider != Custom {
+		return fmt.Errorf("unknown provider %q", s.Provider)
+	}
+	if s.Provider == Custom {
+		if err := ValidateEndpoint(s.Endpoint); err != nil {
+			return err
+		}
+	}
+	if s.Provider != Custom && s.Endpoint != "" {
+		return fmt.Errorf("an endpoint applies only to provider custom")
+	}
+	if s.APIKeyEnv != "" && !envName.MatchString(s.APIKeyEnv) {
 		return errors.New("invalid api_key_env")
-	}
-	if s.Sandbox != "" && s.Sandbox != "none" && s.Sandbox != "bwrap" {
-		return errors.New(`sandbox must be "bwrap" or "none"`)
-	}
-	for _, variable := range s.PassEnv {
-		if !envName.MatchString(variable) {
-			return fmt.Errorf("invalid pass_env name %q", variable)
-		}
 	}
 	return nil
 }
 
-// Resolve validates the settings and, for the diffuse reviewer, fills in the provider's
-// protocol, endpoint, key variable and default model from the provider table. A provider
-// with no default model (a local server, or custom) needs one in the config. It returns
-// ErrNotConfigured when no reviewer is chosen.
-func (s Settings) Resolve() (Settings, error) {
-	if s.Kind == "" {
-		return s, ErrNotConfigured
+// ValidateEndpoint rejects embedded credentials before preview, persistence or execution.
+func ValidateEndpoint(endpoint string) error {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(endpoint, "#\\") || u.Opaque != "" {
+		return errors.New("endpoint must be an absolute URL without credentials, query or fragment")
 	}
+	if u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback()) {
+		return errors.New("endpoint requires HTTPS or literal loopback HTTP")
+	}
+	return nil
+}
+
+// Current resolves the operator's provider without touching the checkout.
+func Current() (Settings, error) {
+	path, err := Path()
+	if err != nil {
+		return Settings{}, err
+	}
+	settings, err := Load(path)
+	if err != nil {
+		return Settings{}, err
+	}
+	return settings.Resolve()
+}
+
+// NeedsKey permits anonymous access only to a loopback provider.
+func (s Settings) NeedsKey() bool {
+	u, err := url.Parse(s.Endpoint)
+	return err != nil || !net.ParseIP(u.Hostname()).IsLoopback()
+}
+
+// Resolve fills provider defaults before the first request.
+func (s Settings) Resolve() (Settings, error) {
 	if err := s.validate(); err != nil {
 		return s, err
-	}
-	if s.Kind != "diffuse" {
-		return s, nil
 	}
 	s.Protocol = "chat"
 	if preset, ok := Find(s.Provider); ok {

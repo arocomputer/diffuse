@@ -78,7 +78,7 @@ func TestCaptureUsesWorkingBytesWithoutChangingIndex(t *testing.T) {
 	if _, exists := snapshot.Files["deleted.txt"]; exists {
 		t.Fatal("deleted file is still in captured workspace")
 	}
-	if len(snapshot.Request.Lines) != 2 || snapshot.Request.Lines[1].Line != 1 || snapshot.Request.Lines[1].Text != "final" {
+	if len(snapshot.Request.Lines) != 4 || snapshot.Request.Lines[2].Line != 1 || snapshot.Request.Lines[2].Text != "final" || !snapshot.Request.Lines[3].Removed {
 		t.Fatal(snapshot.Request.Lines)
 	}
 	if !bytes.Equal(index, fixtureGit(t, dir, "ls-files", "--stage", "-z")) {
@@ -144,7 +144,7 @@ func TestExplicitBaseIncludesCommittedChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(snapshot.Request.ChangedFiles) != 1 || snapshot.Request.Lines[0].Text != "committed" {
+	if len(snapshot.Request.ChangedFiles) != 1 || len(snapshot.Request.Lines) != 2 || snapshot.Request.Lines[1].Text != "committed" {
 		t.Fatal(snapshot.Request)
 	}
 }
@@ -262,7 +262,7 @@ func TestExecutableModeChangesArePartOfCapturedIdentity(t *testing.T) {
 
 // Capture keeps the unified diff of each changed text file, with context and a header
 // naming the repository path (or /dev/null for a side the file is absent on), beside
-// the added lines it still derives from the same patch.
+// the changed lines it derives from the same patch.
 func TestCaptureKeepsTheUnifiedDiffOfEachChangedTextFile(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "code.txt", "old\nnew\n")
@@ -284,7 +284,7 @@ func TestCaptureKeepsTheUnifiedDiffOfEachChangedTextFile(t *testing.T) {
 	if !reflect.DeepEqual(snapshot.Diffs, want) {
 		t.Fatalf("diffs = %q", snapshot.Diffs)
 	}
-	if len(snapshot.Request.Lines) != 2 || snapshot.Request.Lines[1] != (report.ChangedLine{Path: "code.txt", Line: 2, Text: "new"}) {
+	if len(snapshot.Request.Lines) != 3 || snapshot.Request.Lines[1] != (report.ChangedLine{Path: "code.txt", Line: 2, Text: "new"}) {
 		t.Fatalf("lines = %+v", snapshot.Request.Lines)
 	}
 }
@@ -318,6 +318,16 @@ func TestGuidanceIsReadFromTheBaseRevisionWithinItsBounds(t *testing.T) {
 		if snapshot.Request.Guidance != "" || snapshot.GuidanceIgnored != why {
 			t.Fatalf("guidance = %q, ignored = %q, want %q", snapshot.Request.Guidance, snapshot.GuidanceIgnored, why)
 		}
+	}
+}
+
+func TestSensitiveGuidanceIsWithheldFromTheBrief(t *testing.T) {
+	var snapshot Snapshot
+	snapshot.Request.Guidance = "credential marker ghp_"
+	snapshot.BaseFiles = map[string]File{GuidancePath: {Mode: "100644", Content: []byte(snapshot.Request.Guidance)}}
+	admitted, _, err := Disclose(snapshot, Policy{})
+	if err != nil || admitted.Request.Guidance != "" || admitted.GuidanceIgnored != "credential marker" {
+		t.Fatalf("guidance not filtered: %v", err)
 	}
 }
 

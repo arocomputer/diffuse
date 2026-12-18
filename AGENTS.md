@@ -1,8 +1,8 @@
 # Working on Diffuse v2
 
 Diffuse v2 uses Go and TypeScript on Bun for a self-hosted, operator-controlled reviewer.
-Implemented: capture and disclosure filtering, three model-API protocols, sandboxed
-agent adapters (Claude Code, Codex), report validation, a one-reviewer config,
+Implemented: capture and disclosure filtering, one review harness with five core tools and PR rechecks,
+three streaming model protocols, report validation, provider configuration,
 local review history and CI publishing. Review quality is measured with `./x evals`
 against a labelled corpus; there is no server, UI or MCP yet.
 Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
@@ -20,11 +20,11 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 
 | Task | Start here |
 | --- | --- |
-| Configure a provider | `src/store/config/` and `src/agents/diffuse/client.go` |
-| Change the first model message | `src/agents/diffuse/brief.go` |
-| Change the review loop | `src/agents/diffuse/review.go` |
-| Change the Responses worker | `src/agents/diffuse/worker.ts` and `worker.go` |
-| Change review tools | `src/agents/share/tools/` |
+| Configure a provider | `src/store/config/` and `src/harness/client.go` |
+| Change the first model message | `src/harness/brief.go` |
+| Change the review loop | `src/harness/review.go` |
+| Change the provider worker | `src/harness/worker.ts` and `worker.go` |
+| Change review tools | `src/harness/tools/` |
 | Publish findings on a PR | `src/publish/github/` |
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
@@ -67,12 +67,12 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 `go.mod` is authoritative and `.go-version` must match it (there is no container
 image). Git, a C compiler, and Linux/POSIX filesystem support are required
 for the current capture/race tests. Install the Bun version in `.bun-version` and run
-`bun install --frozen-lockfile --ignore-scripts` before checking. Edit
-`src/agents/diffuse/worker.ts` and regenerate its embedded JS with `./x worker`.
+`./x setup` before checking. It runs `bun install --frozen-lockfile --ignore-scripts`. Edit
+`src/harness/worker.ts` and regenerate its embedded JS with `./x worker`.
 `./x help` lists commands.
 
 ```sh
-./x check           # docs/pins, formatting, module consistency, vet, race tests
+./x check           # docs/pins, formatting, module consistency, vet, race tests, smoke
 ./x package-check   # native release archive and SBOM tests, without publishing
 ./x smoke           # the built program against disposable local Git input
 ./x docs            # local Markdown file links and toolchain pin consistency
@@ -80,7 +80,7 @@ for the current capture/race tests. Install the Bun version in `.bun-version` an
 ```
 
 `./x fmt` writes Go formatting; `./x fmt --check` does not. Do not reformat
-unrelated code. Run check and smoke after code changes and docs after documentation changes.
+unrelated code. Run check (including smoke) after code changes and docs after documentation changes.
 Report missing infrastructure; never claim an unexecuted or skipped check passed.
 See [development](docs/development.md) for what the checks do and do not prove.
 

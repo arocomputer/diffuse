@@ -17,7 +17,6 @@ type stubInvestigator struct {
 }
 
 func (s *stubInvestigator) Profile() Profile { return Profile{Adapter: "stub"} }
-func (s *stubInvestigator) Close()           {}
 func (s *stubInvestigator) Run(ctx context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) Result {
 	for _, entry := range source.Manifest() {
 		for _, side := range []string{"base", "head"} {

@@ -10,11 +10,11 @@ func TestPlainOutputIsStableAndColorFree(t *testing.T) {
 	var out bytes.Buffer
 	term := With(&out, false, false)
 	term.Heading("diffuse setup")
-	term.OK("Claude Code 2.1.314 installed", "298 MB")
-	term.Fail("Signed in", "not yet")
-	term.Warn("Sandbox", "none")
-	term.Say("Next: %s", term.Code("diffuse review"))
-	want := "\n  diffuse setup\n\n  ok Claude Code 2.1.314 installed  298 MB\n  FAIL Signed in  not yet\n  warn Sandbox  none\n  Next: diffuse review\n"
+	term.OK("Reviewer", "chat-v1")
+	term.Fail("API key", "missing")
+	term.Warn("Model", "none")
+	term.Say("Try %s", term.Code("diffuse review"))
+	want := "\n  diffuse setup\n\n  ok Reviewer  chat-v1\n  FAIL API key  missing\n  warn Model  none\n  Try diffuse review\n"
 	if out.String() != want {
 		t.Fatalf("got %q", out.String())
 	}
@@ -44,32 +44,6 @@ func TestNoColorAndDumbTerminalsAreHonored(t *testing.T) {
 	// A non-file writer is never treated as a terminal.
 	if New(&bytes.Buffer{}).tty {
 		t.Fatal("a buffer is not a terminal")
-	}
-}
-
-func TestProgressDrawsABarOnTerminalsAndOneLineElsewhere(t *testing.T) {
-	var live bytes.Buffer
-	p := With(&live, true, false).Progress("Downloading Claude Code", "Claude Code 2.1.314")
-	p.Update(150_000_000, 300_000_000)
-	p.Done("298 MB, checksum verified")
-	got := live.String()
-	if !strings.Contains(got, "████████████░░░░░░░░░░░░") || !strings.Contains(got, " 50%") || !strings.Contains(got, "150 MB / 300 MB") || !strings.Contains(got, "✔ Claude Code 2.1.314") {
-		t.Fatalf("live = %q", got)
-	}
-	var plain bytes.Buffer
-	q := With(&plain, false, false).Progress("Downloading Claude Code", "Claude Code 2.1.314")
-	q.Update(1, 2)
-	q.Done("298 MB")
-	if plain.String() != "  ok Claude Code 2.1.314  298 MB\n" {
-		t.Fatalf("plain = %q", plain.String())
-	}
-}
-
-func TestQuoteIndentsAndDropsBlankLines(t *testing.T) {
-	var out bytes.Buffer
-	With(&out, false, false).Quote("one\r\n\n  \ntwo\n")
-	if out.String() != "      one\n      two\n" {
-		t.Fatalf("got %q", out.String())
 	}
 }
 

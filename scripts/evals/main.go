@@ -1,8 +1,8 @@
 // Command evals scores the configured reviewer against labelled changes, so a prompt, model,
-// agent or experiment is judged by numbers. It is development tooling run through
+// or experiment is judged by numbers. It is development tooling run through
 // `./x evals`, not part of the diffuse binary.
 //
-// Every case's admitted source is sent to the configured provider or agent: running
+// Every case's admitted source is sent to the configured provider: running
 // this is an explicit, operator-authorized act and never part of ./x check.
 package main
 
@@ -18,10 +18,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/arocomputer/diffuse/src/agents"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
+	"github.com/arocomputer/diffuse/src/harness"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -34,7 +34,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		flags.PrintDefaults()
 	}
 	repeat := flags.Int("repeat", 1, "attempts per case, to expose run-to-run variance (1-20)")
-	verifyRuns := flags.Bool("verify", false, "experiment: also run the agreement check on each review")
+
 	format := flags.String("format", "text", "output format: text or json")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -55,28 +55,34 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "evals:", err)
 		return 3
 	}
-	client, _, err := agents.Open()
+	client, err := harness.Open()
 	if err != nil {
 		fmt.Fprintln(stderr, "evals:", err)
 		return 2
 	}
-	defer client.Close()
 	used := client.Profile()
-	where := used.Endpoint
-	if where == "" {
-		where = used.Adapter
-	}
-	fmt.Fprintf(stderr, "Evaluating %d case(s) x %d attempt(s) with %s (%s). This sends each case's admitted source to the configured provider or agent.\n", len(cases), *repeat, used.Adapter, firstNonEmpty(used.Model, where))
+	fmt.Fprintf(stderr, "Evaluating %d case(s) x %d attempt(s) with %s (%s). This sends each case's admitted source to the configured provider.\n", len(cases), *repeat, used.Adapter, used.Model)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var runs []Run
+	blocked := false
+attempts:
 	for _, c := range cases {
 		for attempt := 1; attempt <= *repeat; attempt++ {
 			if ctx.Err() != nil {
 				break
 			}
-			runs = append(runs, evalOnce(ctx, client, *verifyRuns, c, attempt))
-			fmt.Fprintf(stderr, "  %s #%d: %s\n", c.Name, attempt, runs[len(runs)-1].Outcome)
+			result := evalOnce(ctx, client, c, attempt)
+			runs = append(runs, result)
+			fmt.Fprintf(stderr, "  %s #%d: %s\n", c.Name, attempt, result.Outcome)
+			if result.Outcome == report.Failed {
+				switch result.Reason {
+				case "Provider returned HTTP 401", "Provider returned HTTP 402", "Provider returned HTTP 403", "Provider returned HTTP 429":
+					fmt.Fprintf(stderr, "Stopping evaluations after %s. Check provider access, billing or rate limits.\n", result.Reason)
+					blocked = true
+					break attempts
+				}
+			}
 		}
 	}
 	summary := Summarize(cases, runs)
@@ -94,21 +100,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if ctx.Err() != nil {
 		return 130
 	}
-	return 0
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
+	if blocked {
+		return 3
 	}
-	return ""
+	return 0
 }
 
 // evalOnce reviews one case and scores the result. Failures to open or prepare a case
 // are failed runs, never silently skipped.
-func evalOnce(ctx context.Context, client engine.Investigator, check bool, c Case, attempt int) Run {
+func evalOnce(ctx context.Context, client engine.Investigator, c Case, attempt int) Run {
 	run := Run{Case: c.Name, Attempt: attempt, Outcome: report.Failed}
 	repo, base, working, cleanup, err := c.Open(ctx)
 	if err != nil {
@@ -124,11 +124,12 @@ func evalOnce(ctx context.Context, client engine.Investigator, check bool, c Cas
 		return run
 	}
 	result := prepared.Review(ctx, client)
-	if check {
-		result, run.Verification = verify(ctx, prepared, client, result)
-	}
 	run.Outcome, run.Reason, run.Log = result.Report.Outcome, result.Report.Reason, result.Log
-	run.Score = Match(c, result.Report.Findings)
+	if run.Outcome == report.Completed || run.Outcome == report.Partial {
+		run.Title, run.Summary = result.Report.Title, result.Report.Summary
+		run.Findings = result.Report.Findings
+		run.Score = Match(c, run.Findings)
+	}
 	run.ElapsedMillis, run.Requests, run.ToolCalls = result.Stats.ElapsedMillis, result.Stats.Requests, result.Stats.ToolCalls
 	run.PromptTokens, run.CompletionTokens, run.UsageKnown = result.Stats.PromptTokens, result.Stats.CompletionTokens, result.Stats.UsageKnown
 	return run

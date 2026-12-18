@@ -53,7 +53,16 @@ func (c *client) post(ctx context.Context, path string, body any) (int, error) {
 	return c.send(ctx, http.MethodPost, path, body)
 }
 
+// GitHub has no atomic head condition for comment writes. Check after paging
+// through comments and again on every fallback or subsequent write.
 func (c *client) send(ctx context.Context, method, path string, body any) (int, error) {
+	current, err := c.currentHead(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if current != c.target.HeadSHA {
+		return 0, fmt.Errorf("reviewed commit %.12s is not the pull request head %.12s; the pull request moved on, review its new head commit", c.target.HeadSHA, current)
+	}
 	status, _, err := c.do(ctx, method, path, body)
 	if err != nil {
 		return status, err
@@ -76,6 +85,7 @@ type item struct {
 	Path         string `json:"path"`
 	Line         int    `json:"line"`
 	OriginalLine int    `json:"original_line"`
+	Side         string `json:"side"`
 	CreatedAt    string `json:"created_at"`
 	SubmittedAt  string `json:"submitted_at"`
 	User         struct {

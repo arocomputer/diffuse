@@ -12,7 +12,8 @@ permissions: {}
 
 jobs:
   validate:
-    name: validate release tag
+    name: validate release tag and check source
+    timeout-minutes: 20
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -28,10 +29,21 @@ jobs:
           set -eu
           printf '%s\n' "$VERSION" | grep -E '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' >/dev/null
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false # Keep the build independent of a restored module cache.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - run: ./x setup
+      - run: ./x check
 
   build:
     name: build (${{ matrix.goos }}/${{ matrix.goarch }})
     needs: validate
+    timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -51,15 +63,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Check before building
-        run: ./x check
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
           VERSION: ${{ github.ref_name }}
-        run: .github/release/package.sh
+        run: scripts/release/package.sh
       - name: Verify the packaged archive
         env:
           VERSION: ${{ github.ref_name }}
@@ -69,12 +79,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: diffuse-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/*.tar.gz
+          path: dist/diffuse_${{ github.ref_name }}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz
           if-no-files-found: error
 
   draft:
     name: draft release
     needs: build
+    timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -97,7 +108,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           set -eu
-          go run ./.github/release/sbom "${VERSION}" > dist/diffuse.cdx.json
+          go run ./scripts/release/sbom "${VERSION}" > dist/diffuse.cdx.json
           test -s dist/diffuse.cdx.json
           for platform in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
             test -s "dist/diffuse_${VERSION}_${platform}.tar.gz"

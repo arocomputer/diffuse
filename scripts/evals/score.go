@@ -19,10 +19,12 @@ import (
 
 const defaultTolerance = 3
 
-// Expected is a true defect: a changed head-side line a good review reports.
+// Expected describes an anchor and optionally the caller needed to establish impact.
 type Expected struct {
-	Path string `json:"path"`
-	Line int    `json:"line"`
+	Removed bool            `json:"removed,omitempty"`
+	Support report.Citation `json:"support,omitzero"`
+	Path    string          `json:"path"`
+	Line    int             `json:"line"`
 }
 
 // Case is a labelled change. Its Git repository is the "repo" directory beside
@@ -194,6 +196,9 @@ func load(dir, name string) (Case, error) {
 		return Case{}, fmt.Errorf("%s: tolerance must be 0-20", c.Name)
 	}
 	for _, e := range c.Expected {
+		if ref := e.Support; ref != (report.Citation{}) && (ref.Line < 1 || ref.Path == "" || ref.Path == e.Path || path.Clean(ref.Path) != ref.Path || path.IsAbs(ref.Path) || strings.HasPrefix(ref.Path, "../")) {
+			return Case{}, fmt.Errorf("%s: invalid expected caller", c.Name)
+		}
 		if e.Line < 1 || e.Path == "" || path.Clean(e.Path) != e.Path || path.IsAbs(e.Path) || strings.HasPrefix(e.Path, "../") {
 			return Case{}, fmt.Errorf("%s: invalid expected defect %+v", c.Name, e)
 		}
@@ -220,50 +225,60 @@ type Score struct {
 	Missing   []string `json:"missing,omitempty"` // each missed label, "path:line"
 }
 
-// Match pairs each finding with at most one unclaimed expected defect in the same
-// file within the case's line tolerance.
+// Match gives each label the closest eligible unclaimed finding. The side
+// must match and a labelled caller must match exactly. Ties keep report order.
 func Match(c Case, findings []report.Finding) Score {
-	claimed := make([]bool, len(c.Expected))
+	claimed := make([]bool, len(findings))
 	score := Score{Findings: len(findings)}
-	for _, finding := range findings {
-		hit := false
-		for i, e := range c.Expected {
-			if !claimed[i] && e.Path == finding.Path && finding.Line >= e.Line-c.Tolerance && finding.Line <= e.Line+c.Tolerance {
-				claimed[i], hit = true, true
-				break
+	for _, e := range c.Expected {
+		best, distance := -1, c.Tolerance+1
+		for i, f := range findings {
+			if claimed[i] || f.Path != e.Path || f.Removed != e.Removed {
+				continue
+			}
+			if e.Support != (report.Citation{}) && e.Support != f.Support {
+				continue
+			}
+			delta := max(f.Line, e.Line) - min(f.Line, e.Line)
+			if delta < distance {
+				best, distance = i, delta
 			}
 		}
-		if hit {
-			score.Matched++
-		} else {
-			score.Unmatched++
-			score.Noise = append(score.Noise, fmt.Sprintf("%s:%d %s", finding.Path, finding.Line, finding.Title))
+		if best < 0 {
+			score.Missing = append(score.Missing, fmt.Sprintf("%s:%d%s", e.Path, e.Line, report.Finding{Removed: e.Removed}.SideLabel()))
+			continue
 		}
+		claimed[best] = true
+		score.Matched++
 	}
-	for i, e := range c.Expected {
+	for i, f := range findings {
 		if !claimed[i] {
-			score.Missing = append(score.Missing, fmt.Sprintf("%s:%d", e.Path, e.Line))
+			score.Noise = append(score.Noise, fmt.Sprintf("%s:%d%s %s", f.Path, f.Line, f.SideLabel(), f.Title))
 		}
 	}
-	score.Missed = len(c.Expected) - score.Matched
+	score.Missed = len(score.Missing)
+	score.Unmatched = len(score.Noise)
 	return score
 }
 
 // Run is one attempt at one case.
 type Run struct {
-	Case             string         `json:"case"`
-	Attempt          int            `json:"attempt"`
-	Outcome          report.Outcome `json:"outcome"`
-	Reason           string         `json:"reason,omitempty"`
-	Score            Score          `json:"score"`
-	ElapsedMillis    int64          `json:"elapsed_millis"`
-	Requests         int            `json:"requests"`
-	ToolCalls        int            `json:"tool_calls"`
-	PromptTokens     int64          `json:"prompt_tokens"`
-	CompletionTokens int64          `json:"completion_tokens"`
-	UsageKnown       bool           `json:"usage_known"`
-	Verification     *Verification  `json:"verification,omitempty"`
-	Log              string         `json:"-"` // the reviewer's own output, shown for a run that did not complete
+	Case             string           `json:"case"`
+	Attempt          int              `json:"attempt"`
+	Outcome          report.Outcome   `json:"outcome"`
+	Reason           string           `json:"reason,omitempty"`
+	Title            string           `json:"title,omitempty"`
+	Summary          string           `json:"summary,omitempty"`
+	Score            Score            `json:"score"`
+	Findings         []report.Finding `json:"findings,omitempty"`
+	ElapsedMillis    int64            `json:"elapsed_millis"`
+	Requests         int              `json:"requests"`
+	ToolCalls        int              `json:"tool_calls"`
+	PromptTokens     int64            `json:"prompt_tokens"`
+	CompletionTokens int64            `json:"completion_tokens"`
+	UsageKnown       bool             `json:"usage_known"`
+
+	Log string `json:"-"` // the reviewer's own output, shown for a run that did not complete
 }
 
 // Summary aggregates runs. Precision and recall are omitted when undefined, never
@@ -296,10 +311,18 @@ func Summarize(cases []Case, runs []Run) Summary {
 	expected := 0
 	for _, r := range runs {
 		c := byName[r.Case]
-		expected += len(c.Expected)
 		if r.Outcome != report.Completed {
 			s.Incomplete++
 		}
+		s.ElapsedMillis += r.ElapsedMillis
+		s.Requests += r.Requests
+		s.PromptTokens += r.PromptTokens
+		s.CompletionTokens += r.CompletionTokens
+		s.AllUsageKnown = s.AllUsageKnown && r.UsageKnown
+		if r.Outcome == report.Failed || r.Outcome == report.Cancelled {
+			continue
+		}
+		expected += len(c.Expected)
 		s.Findings += r.Score.Findings
 		s.Matched += r.Score.Matched
 		s.Unmatched += r.Score.Unmatched
@@ -310,11 +333,6 @@ func Summarize(cases []Case, runs []Run) Summary {
 				s.CleanRunsWithNoise++
 			}
 		}
-		s.ElapsedMillis += r.ElapsedMillis
-		s.Requests += r.Requests
-		s.PromptTokens += r.PromptTokens
-		s.CompletionTokens += r.CompletionTokens
-		s.AllUsageKnown = s.AllUsageKnown && r.UsageKnown
 	}
 	if s.Findings > 0 {
 		p := float64(s.Matched) / float64(s.Findings)
