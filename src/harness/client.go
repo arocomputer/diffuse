@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -55,9 +54,12 @@ func Open() (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	key := os.Getenv(settings.APIKeyEnv)
+	key, source, err := settings.Credential()
+	if err != nil {
+		return nil, err
+	}
 	if key == "" && settings.NeedsKey() {
-		return nil, fmt.Errorf("%s is not set; export your %s key", settings.APIKeyEnv, settings.Provider)
+		return nil, errors.New(source)
 	}
 	return FromSettings(settings, key)
 }

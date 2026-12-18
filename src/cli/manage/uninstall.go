@@ -16,7 +16,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	dryRun := flags.Bool("dry-run", false, "show what would be removed, and remove nothing")
-	all := flags.Bool("all", false, "remove saved reviews and the config")
+	all := flags.Bool("all", false, "remove reviews, keys and config")
 	yes := flags.Bool("yes", false, "do not ask for confirmation")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -29,7 +29,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		return 2
 	}
 	if !*all && !*dryRun {
-		fmt.Fprintln(stderr, "diffuse uninstall: pass --all to remove saved reviews and config, or --dry-run to preview")
+		fmt.Fprintln(stderr, "diffuse uninstall: pass --all to remove reviews, keys and config, or --dry-run to preview")
 		return 2
 	}
 	base, entries, err := places()
@@ -83,7 +83,11 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		}
 	}
 	for _, p := range targets {
-		if err := os.RemoveAll(p.path); err != nil {
+		remove := os.RemoveAll
+		if p.name == "key" {
+			remove = os.Remove
+		}
+		if err := remove(p.path); err != nil {
 			fmt.Fprintln(stderr, "diffuse uninstall:", err)
 			return 1
 		}
