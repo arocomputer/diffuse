@@ -106,7 +106,11 @@ fails the gate. The aggregate keeps its name because the
 branch protection rule requires that exact string. Do not add path filters or a merge
 queue that would leave it pending. External actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
-provider secret. There is no container image.
+provider secret. Go and Bun setup caches are disabled for CI and release builds.
+The separate Guard workflow also checks permissions and unsafe workflow patterns.
+To reproduce its security lint locally, use
+`zizmor --offline --no-progress --min-severity medium .github/workflows`.
+There is no container image.
 
 ## Repository policy
 
