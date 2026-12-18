@@ -123,6 +123,6 @@ for their go-ahead, in either step. Never push a release tag or publish by hand.
 ## Skills
 
 Run [decomment](.agents/skills/decomment/SKILL.md) explicitly before review to
-trim the diff's comments and check the code behind them. Use `/decomment` in
-Claude Code or `$decomment` in Codex. Edit skills in `.agents/skills/`.
-`.claude/skills` links there and `CLAUDE.md` links to this file.
+trim the diff's comments and check the code behind them. Use `$decomment` in
+Codex. Edit skills in `.agents/skills/`. Claude Code reads skills only from `.claude/skills`, which this repository
+doesn't keep. `CLAUDE.md` links to this file.

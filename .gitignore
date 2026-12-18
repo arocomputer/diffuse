@@ -10,8 +10,7 @@
 *.test
 .DS_Store
 
-.claude/*
-!.claude/skills
+.claude/
 .codex/
 .opencode/
 .pi/
