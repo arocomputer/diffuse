@@ -1,27 +1,28 @@
 package manage
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
-	"time"
+	"slices"
 
+	"github.com/arocomputer/ai/go/credentials"
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-const authUsage = `Usage: diffuse auth <command> [provider]
+const authUsage = `Usage: diffuse auth <command> [provider] [--offline]
 
   login     Save or replace a provider key using a hidden prompt
   list      List providers with saved keys
-  check     Check the key source, plus live usage for OpenCode Go
+  check     Check access without making a model call
   logout    Delete one provider's saved key on this machine
   migrate   Move older provider key files into auth.json
 
-Login, check and logout default to the configured provider.`
+Login, check and logout default to the configured provider.
+Use --offline with login or check to skip verification.`
 
 func auth(args []string, out, stderr io.Writer) int {
 	if len(args) == 1 {
@@ -49,6 +50,13 @@ func auth(args []string, out, stderr io.Writer) int {
 				fmt.Fprintln(out, id)
 			}
 			return 0
+		}
+	}
+	offline := false
+	if len(args) > 1 && (args[0] == "login" || args[0] == "check") {
+		if i := slices.Index(args, "--offline"); i >= 0 {
+			offline = true
+			args = slices.Delete(slices.Clone(args), i, i+1)
 		}
 	}
 	if len(args) < 1 || len(args) > 2 || (args[0] != "login" && args[0] != "logout" && args[0] != "check") {
@@ -80,16 +88,16 @@ func auth(args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "diffuse auth check:", err)
 			return 1
 		}
-		if s.Provider != "opencode-go" {
-			fmt.Fprintf(out, "%s · %s (local check only)\n", s.Provider, source)
+		if offline || !s.NeedsKey() || s.Provider == config.Custom {
+			fmt.Fprintf(out, "%s · %s (local check only, unverified)\n", s.Provider, source)
 			return 0
 		}
-		fmt.Fprintln(out, "Checking OpenCode Go usage · "+source)
-		if err := checkGo(key, &http.Transport{DisableKeepAlives: true}); err != nil {
+		fmt.Fprintf(out, "Checking %s · %s\n", s.Provider, source)
+		if err := credentials.Verify(context.Background(), s.Provider, key); err != nil {
 			fmt.Fprintln(stderr, "diffuse auth check:", err)
 			return 1
 		}
-		fmt.Fprintln(out, "OpenCode Go accepted the key. All three usage windows are available.")
+		fmt.Fprintln(out, "Provider access confirmed. Model access was not tested.")
 		return 0
 	}
 	override := os.Getenv(s.APIKeyEnv) != ""
@@ -117,78 +125,57 @@ func auth(args []string, out, stderr io.Writer) int {
 	if override {
 		fmt.Fprintln(stderr, s.APIKeyEnv+" takes precedence. Unset it to use the saved key.")
 	}
-	data, err := term.Password(os.Stdin, stderr, "API key (hidden): ")
+	fmt.Fprintln(stderr, "Get a key at", keyPages[s.Provider])
+	if offline {
+		fmt.Fprintln(stderr, "Offline login. The key will be saved without verification.")
+	} else if s.Provider == "opencode" {
+		fmt.Fprintln(stderr, "Diffuse cannot verify pay-as-you-go OpenCode keys. To store an unverified key, use 'diffuse auth login opencode --offline'.")
+		return 2
+	}
+	err = login(s, stderr, offline, func() (string, error) { return term.Password(os.Stdin, stderr, "API key (hidden): ") }, credentials.Verify)
 	if err != nil {
-		fmt.Fprintln(stderr, "Key entry cancelled. No key saved.")
-		return 1
-	}
-	if len(data) == 0 {
-		fmt.Fprintln(stderr, "The key was empty. No key saved.")
-		return 1
-	}
-	if err := s.SaveKey(data); err != nil {
 		fmt.Fprintln(stderr, "diffuse auth login:", err)
 		return 1
 	}
 	fmt.Fprintln(out, "Saved a local key for "+s.Provider+".")
-	if !override {
-		fmt.Fprintf(out, "Run 'diffuse auth check %s' to check this provider.\n", s.Provider)
-	}
 	return 0
 }
 
-func checkGo(key string, transport http.RoundTripper) error {
-	client := http.Client{
-		Transport: transport, Timeout: 15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	req, err := http.NewRequest(http.MethodGet, "https://opencode.ai/inference/go/v1/usage", nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("User-Agent", "diffuse/"+Version())
-	res, err := client.Do(req)
-	if err != nil {
-		return errors.New("could not reach the OpenCode Go usage service")
-	}
-	defer res.Body.Close()
-	switch res.StatusCode {
-	case 200:
-	case 401:
-		return errors.New("OpenCode rejected the key (401). Check the active key or replace it")
-	case 403:
-		return errors.New("OpenCode denied Go access (403). Check the workspace and subscription")
-	case 429:
-		return errors.New("OpenCode rate-limited the usage request (429). Try again later")
-	default:
-		return fmt.Errorf("could not verify access (HTTP %d)", res.StatusCode)
-	}
-	var payload struct {
-		Usage map[string]struct {
-			Status   string
-			Percent  *int
-			ResetsAt time.Time
+var keyPages = map[string]string{
+	"anthropic":   "https://platform.claude.com/settings/keys",
+	"openai":      "https://platform.openai.com/api-keys",
+	"openrouter":  "https://openrouter.ai/settings/keys",
+	"opencode":    "https://opencode.ai/zen",
+	"opencode-go": "https://opencode.ai/go",
+	"google":      "https://aistudio.google.com/apikey",
+	"deepseek":    "https://platform.deepseek.com/api_keys",
+	"xai":         "https://console.x.ai/",
+	"mistral":     "https://console.mistral.ai/api-keys/",
+}
+
+func login(s config.Settings, out io.Writer, offline bool, prompt func() (string, error), verify func(context.Context, string, string) error) error {
+	for range 3 {
+		key, err := prompt()
+		if err != nil || key == "" {
+			return errors.New("key entry cancelled. No key saved")
 		}
-	}
-	invalid := errors.New("unexpected OpenCode Go usage response")
-	const limit = 64 << 10
-	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || len(body) > limit || json.Unmarshal(body, &payload) != nil {
-		return invalid
-	}
-	for _, name := range []string{"rolling", "weekly", "monthly"} {
-		meter := payload.Usage[name]
-		if meter.Percent == nil || *meter.Percent < 0 || *meter.Percent > 100 || meter.ResetsAt.IsZero() {
-			return invalid
+		if !config.ValidKey(key) {
+			fmt.Fprintln(out, "Expected one API key without spaces or control characters.")
+			continue
 		}
-		switch meter.Status {
-		case "ok":
-		case "rate-limited":
-			return fmt.Errorf("OpenCode accepted the key, but the %s window is rate-limited until %s", name, meter.ResetsAt.Format(time.RFC3339))
-		default:
-			return invalid
+		if !offline {
+			fmt.Fprintln(out, "Checking provider access without running a model…")
+			err = verify(context.Background(), s.Provider, key)
+			if errors.Is(err, credentials.ErrRejected) {
+				fmt.Fprintln(out, err)
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("%w. No key saved. Use --offline only to store an unverified key", err)
+			}
+			fmt.Fprintln(out, "Provider access confirmed. Model access was not tested.")
 		}
+		return s.SaveKey(key)
 	}
-	return nil
+	return errors.New("three unsuccessful attempts. No key saved")
 }

@@ -18,8 +18,8 @@ import (
 const maxAuthBytes = 1 << 20
 
 type account struct {
-	Type string `json:"type"`
-	Key  string `json:"key"`
+	Key    string `json:"api_key"`
+	legacy bool
 }
 type accounts map[string]account
 
@@ -62,14 +62,22 @@ func readAccounts(path string) (accounts, error) {
 	if err != nil {
 		return nil, err
 	}
-	var saved accounts
-	if json.Unmarshal(data, &saved, json.RejectUnknownMembers(true)) != nil || saved == nil {
+	var entries map[string]map[string]string
+	if json.Unmarshal(data, &entries) != nil || entries == nil {
 		return nil, invalidAuth
 	}
-	for id, a := range saved {
-		if p, ok := Find(id); !ok || p.Local || a.Type != "api" || !validKey(a.Key) {
+	saved := accounts{}
+	for id, entry := range entries {
+		a := account{Key: entry["api_key"]}
+		if len(entry) == 2 && entry["type"] == "api" {
+			a = account{Key: entry["key"], legacy: true}
+		} else if len(entry) != 1 {
 			return nil, invalidAuth
 		}
+		if p, ok := Find(id); !ok || p.Local || !ValidKey(a.Key) {
+			return nil, invalidAuth
+		}
+		saved[id] = a
 	}
 	return saved, nil
 }
@@ -102,6 +110,12 @@ func updateAccounts(path string, change func(accounts) error) error {
 		return err
 	}
 	before := maps.Clone(saved)
+	for id, a := range saved {
+		if a.legacy {
+			a.legacy = false
+			saved[id] = a
+		}
+	}
 	if err := change(saved); err != nil {
 		return err
 	}
@@ -133,8 +147,7 @@ func updateAccounts(path string, change func(accounts) error) error {
 
 func legacyPath(path, id string) string { return filepath.Join(filepath.Dir(path), "auth-"+id+".key") }
 
-// MigrateKeys copies private preset files and removes originals only after
-// verifying the complete store. Retrying a partially completed move is safe.
+// MigrateKeys normalizes auth.json and removes older files only after verification.
 func MigrateKeys() error {
 	dir, err := home.Dir()
 	if err != nil {
@@ -159,13 +172,13 @@ func MigrateKeys() error {
 				return err
 			}
 			key := string(data)
-			if !validKey(key) {
+			if !ValidKey(key) {
 				return fmt.Errorf("invalid saved key for %s", p.ID)
 			}
 			if prior, ok := saved[p.ID]; ok && prior.Key != key {
 				return fmt.Errorf("conflicting saved keys for %s. Both files kept", p.ID)
 			}
-			saved[p.ID] = account{Type: "api", Key: key}
+			saved[p.ID] = account{Key: key}
 			originals[old] = key
 		}
 		return nil

@@ -2,11 +2,12 @@
 
 ```text
 diffuse setup        choose a provider and model
+diffuse settings     switch models, manage provider keys and set a review timeout
 diffuse auth         login, list, check, logout or migrate saved keys
 diffuse review       review your changes        (review show [ID] reopens a saved one)
 diffuse doctor       check the reviewer works, without calling a model
 diffuse update       update Diffuse. --check only reports Diffuse versions
-diffuse uninstall    remove reviews, keys and config with --all. --dry-run shows it first
+diffuse uninstall    remove reviews, keys, cache and config with --all. --dry-run shows it first
 diffuse paths        show where Diffuse keeps things, and how big they are
 diffuse completions  bash | zsh | fish
 diffuse version
@@ -17,6 +18,11 @@ model if it lacks a default. For scripts use `diffuse setup --provider <id>`
 with optional `--model M`. A custom provider needs both `--model M` and
 `--endpoint URL`. Run `diffuse doctor` to check the setup without calling a
 model. Use [diffuse auth login](configuration.md#save-a-provider-key) to add a provider key and `diffuse auth list` to see saved accounts.
+
+Use [diffuse settings](configuration.md#reviewer-settings) to change your default
+without replacing your shortlist or timeout. Use `diffuse settings --refresh`
+to fetch model metadata. For a local key check without contacting a provider,
+run `diffuse auth check --offline`.
 
 ## Install after the first release (proposed)
 

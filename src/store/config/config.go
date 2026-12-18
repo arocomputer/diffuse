@@ -21,11 +21,12 @@ import (
 
 // Settings selects one provider. APIKeyEnv names a variable and never holds the key.
 type Settings struct {
-	Provider  string `toml:"provider,omitempty"`
-	Model     string `toml:"model,omitempty"`
-	Endpoint  string `toml:"endpoint,omitempty"`
-	APIKeyEnv string `toml:"api_key_env,omitempty"`
-	Timeout   string `toml:"timeout,omitempty"`
+	Provider  string   `toml:"provider,omitempty"`
+	Models    []string `toml:"models,omitempty"`
+	Model     string   `toml:"model,omitempty"`
+	Endpoint  string   `toml:"endpoint,omitempty"`
+	APIKeyEnv string   `toml:"api_key_env,omitempty"`
+	Timeout   string   `toml:"timeout,omitempty"`
 	// Protocol is the provider's wire format ("chat", "responses" or "messages"), filled by Resolve
 	// from the provider table; it is never a file key.
 	Protocol string `toml:"-"`
@@ -122,6 +123,13 @@ func (s Settings) validate() error {
 	}
 	if s.Provider != Custom && s.Endpoint != "" {
 		return fmt.Errorf("an endpoint applies only to provider custom")
+	}
+	seen := map[string]bool{}
+	for _, id := range s.Models {
+		if !HostedModelID(id) || seen[id] {
+			return errors.New("models must contain distinct hosted provider/model identifiers")
+		}
+		seen[id] = true
 	}
 	if s.APIKeyEnv != "" && !envName.MatchString(s.APIKeyEnv) {
 		return errors.New("invalid api_key_env")

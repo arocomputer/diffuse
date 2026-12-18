@@ -1,14 +1,14 @@
 package manage
 
 import (
-	"fmt"
-	"io"
-	"net/http"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/arocomputer/ai/go/credentials"
 	"github.com/arocomputer/diffuse/src/harness"
 	"github.com/arocomputer/diffuse/src/store/config"
 )
@@ -137,35 +137,6 @@ func TestLoginRequiresHiddenPromptAndPrivateStorage(t *testing.T) {
 	}
 }
 
-type usageTransport func(*http.Request) (*http.Response, error)
-
-func (f usageTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func TestGoAccessCheck(t *testing.T) {
-	const meter = `{"status":"ok","percent":20,"resetsAt":"2027-02-01T00:00:00Z"}`
-	full := fmt.Sprintf(`{"usage":{"rolling":%s,"weekly":%s,"monthly":%s}}`, meter, meter, meter)
-	for _, tc := range []struct {
-		status     int
-		body, want string
-	}{
-		{200, full, ""}, {200, `{"usage":{}}`, "unexpected"},
-		{200, strings.Replace(full, `"ok"`, `"rate-limited"`, 1), "rolling window"},
-		{401, "private", "401"}, {403, "private", "403"}, {429, "private", "429"}, {307, "private", "307"},
-	} {
-		calls := 0
-		err := checkGo("synthetic", usageTransport(func(r *http.Request) (*http.Response, error) {
-			calls++
-			if r.Method != "GET" || r.URL.String() != "https://opencode.ai/inference/go/v1/usage" || r.Header.Get("Authorization") != "Bearer synthetic" || r.Body != nil {
-				t.Fatal("unexpected usage request")
-			}
-			return &http.Response{StatusCode: tc.status, Header: http.Header{"Location": {"https://example.invalid/"}}, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
-		}))
-		if calls != 1 || (err == nil) != (tc.want == "") || err != nil && (!strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private")) {
-			t.Errorf("status %d: %v", tc.status, err)
-		}
-	}
-}
-
 func TestMigratePreservesOtherAccountsAndSelectedReviewer(t *testing.T) {
 	s := savedGo(t)
 	path, _ := s.KeyPath()
@@ -183,7 +154,7 @@ func TestMigratePreservesOtherAccountsAndSelectedReviewer(t *testing.T) {
 	if code, out, _ := invoke(t, "auth", "list"); code != 0 || out != "anthropic\nopencode-go\n" {
 		t.Fatal("unexpected saved providers")
 	}
-	if code, out, _ := invoke(t, "auth", "check", "anthropic"); code != 0 || !strings.Contains(out, "local check only") || strings.Contains(out, "fixture") {
+	if code, out, _ := invoke(t, "auth", "check", "anthropic", "--offline"); code != 0 || !strings.Contains(out, "local check only") || strings.Contains(out, "fixture") {
 		t.Fatal("unexpected offline check")
 	}
 	if code, _, _ := invoke(t, "auth", "logout", "anthropic"); code != 0 {
@@ -216,5 +187,38 @@ func TestMigrationConflictLeavesBothFilesAlone(t *testing.T) {
 	}
 	if key, _, err := s.Credential(); err != nil || key != "synthetic" {
 		t.Fatal("stored key replaced")
+	}
+}
+
+func TestLoginVerifiesBeforeReplacing(t *testing.T) {
+	s := savedGo(t)
+	t.Setenv("OPENCODE_API_KEY", "override")
+	var output strings.Builder
+	calls := 0
+	prompt := func() (string, error) { return "replacement", nil }
+	verify := func(ctx context.Context, provider, key string) error {
+		if provider != "opencode-go" || key != "replacement" {
+			t.Fatal("verified a different key")
+		}
+		calls++
+		if calls <= 3 {
+			return credentials.ErrRejected
+		}
+		if calls == 4 {
+			return errors.New("service offline")
+		}
+		return nil
+	}
+	for _, want := range []int{3, 4, 5} {
+		err := login(s, &output, false, prompt, verify)
+		if (err == nil) != (want == 5) || calls != want || strings.Contains(output.String(), "replacement") {
+			t.Fatal("unexpected login outcome", want, err)
+		}
+		t.Setenv("OPENCODE_API_KEY", "")
+		key, _, err := s.Credential()
+		if err != nil || want < 5 && key != "synthetic" || want == 5 && key != "replacement" {
+			t.Fatal("unexpected saved credential")
+		}
+		t.Setenv("OPENCODE_API_KEY", "override")
 	}
 }

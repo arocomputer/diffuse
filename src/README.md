@@ -8,13 +8,13 @@ The root `main.go` delegates to `cli`. Follow a review from
 | --- | --- |
 | `cli` | Dispatch commands and report exit status |
 | `cli/review` | Capture options, preview, saved reviews, rendering and publication |
-| `cli/manage`, `cli/complete`, `cli/term` | Provider setup, doctor, local installation, completions and terminal output |
+| `cli/manage`, `cli/complete`, `cli/term` | Reviewer settings, provider verification, doctor, local installation, completions and terminal output |
 | `harness` | Configure one provider, assemble the brief, run bounded turns and dispatch complete batches |
 | `harness/tools` | Read, search and diff frozen source, check evidence, record findings and measure coverage |
 | `engine` | Prepare the change, validate the result and derive the view for renderers |
 | `engine/capture` | Git, frozen source, diffs, guidance and disclosure filtering |
 | `engine/report` | Pure change identity, finding, fingerprint and report contracts |
-| `store/config`, `store/home`, `store/reviews` | Operator settings, saved provider keys, private file writes and local history |
+| `store/config`, `store/home`, `store/reviews` | Operator settings, model catalog cache, saved provider keys, private file writes and local history |
 | `publish/github` | GitHub API, duplicate suppression, summaries, inline comments and checks |
 
 ## Boundaries

@@ -31,6 +31,10 @@ func places() (string, []place, error) {
 		{"key", filepath.Join(base, "auth.json"), "saved provider keys"},
 		{"reviews", filepath.Join(base, "reviews"), "saved reviews (they quote your changed source)"},
 	}
+	cache := filepath.Join(base, "cache")
+	if info, err := os.Lstat(cache); err == nil && info.IsDir() {
+		entries = append(entries, place{"catalog", filepath.Join(cache, "models.json"), "models.dev metadata"})
+	}
 	for _, p := range config.All() {
 		if p.Local {
 			continue

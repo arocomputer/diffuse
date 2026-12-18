@@ -31,31 +31,42 @@ const (
 	keyDown
 	keyEnter
 	keyCancel
+	keyEscape
+	keyBackspace
+	keyToggle
 )
 
-// parseKeys turns a chunk of raw terminal input into keys. Arrow keys arrive as
-// ESC [ A/B (or ESC O A/B in application mode); a lone ESC is Esc. j and k also move,
-// Enter or Space chooses, and Ctrl-C, Ctrl-D, q and Esc cancel.
-func parseKeys(b []byte) []key {
+func parseKeys(b []byte, search bool) []key {
 	var keys []key
 	for i := 0; i < len(b); i++ {
 		switch c := b[i]; {
 		case c == 0x1b:
 			if i+2 < len(b) && (b[i+1] == '[' || b[i+1] == 'O') {
-				switch b[i+2] {
-				case 'A':
-					keys = append(keys, keyUp)
-				case 'B':
-					keys = append(keys, keyDown)
-				}
 				i += 2
-				// Skip any remaining parameter bytes of a longer sequence.
-				for i+1 < len(b) && b[i+1] >= 0x30 && b[i+1] <= 0x3f {
+				for i < len(b) && b[i] >= 0x20 && b[i] <= 0x3f {
 					i++
+				}
+				if i < len(b) {
+					switch b[i] {
+					case 'A':
+						keys = append(keys, keyUp)
+					case 'B':
+						keys = append(keys, keyDown)
+					}
 				}
 				continue
 			}
-			keys = append(keys, keyCancel)
+			if search {
+				keys = append(keys, keyEscape)
+			} else {
+				keys = append(keys, keyCancel)
+			}
+		case search && c == ' ':
+			keys = append(keys, keyToggle)
+		case search && (c == 127 || c == 8):
+			keys = append(keys, keyBackspace)
+		case search && c >= 33 && c <= 126:
+			keys = append(keys, key(c))
 		case c == '\r' || c == '\n' || c == ' ':
 			keys = append(keys, keyEnter)
 		case c == 0x03 || c == 0x04 || c == 'q':
@@ -90,7 +101,11 @@ func (t *Term) Select(title string, choices []Choice, selected int, in *os.File)
 	if w, _, err := term.GetSize(int(in.Fd())); err == nil && w > 20 {
 		width = w
 	}
-	return t.selectLoop(title, choices, selected, width, func() ([]key, error) {
+	return t.selectLoop(title, choices, selected, width, readKeys(in, false))
+}
+
+func readKeys(in *os.File, search bool) func() ([]key, error) {
+	return func() ([]key, error) {
 		buf := make([]byte, 0, 64)
 		chunk := make([]byte, 32)
 		for {
@@ -102,10 +117,10 @@ func (t *Term) Select(title string, choices []Choice, selected int, in *os.File)
 			// A key can arrive in pieces (over SSH, or across a read boundary). Give an
 			// unfinished escape sequence a moment to complete before treating it as Esc.
 			if !incomplete(buf) || len(buf) > 48 || !waitReadable(int(in.Fd()), escapeWait) {
-				return parseKeys(buf), nil
+				return parseKeys(buf, search), nil
 			}
 		}
-	})
+	}
 }
 
 // escapeWait is how long a lone ESC waits for the rest of an arrow key.
@@ -144,22 +159,7 @@ func incomplete(b []byte) bool {
 // selectLoop is Select without the terminal plumbing, so tests can script the keys.
 func (t *Term) selectLoop(title string, choices []Choice, selected, width int, next func() ([]key, error)) (int, error) {
 	drawn := 0
-	// A frame is one write that moves up and overwrites the old lines in place, erasing
-	// only what each line leaves behind, so a slow link never shows a blank list.
-	render := func() {
-		var frame strings.Builder
-		if drawn > 0 {
-			fmt.Fprintf(&frame, "\x1b[%dA", drawn)
-		}
-		lines := t.selectLines(title, choices, selected, width)
-		frame.WriteString("\r")
-		for _, line := range lines {
-			frame.WriteString(line + "\x1b[K\r\n")
-		}
-		frame.WriteString("\x1b[J") // clear anything left below a shorter frame
-		fmt.Fprint(t.out, frame.String())
-		drawn = len(lines)
-	}
+	render := func() { drawn = t.frame(drawn, t.selectLines(title, choices, selected, width)) }
 	fmt.Fprint(t.out, "\x1b[?25l") // hide the cursor while choosing
 	defer fmt.Fprint(t.out, "\x1b[?25h")
 	render()
@@ -231,4 +231,19 @@ func truncate(s string, room int) string {
 		return s
 	}
 	return string(runes[:room-1]) + "…"
+}
+
+func (t *Term) frame(drawn int, lines []string) int {
+	var frame strings.Builder
+	if drawn > 0 {
+		fmt.Fprintf(&frame, "\x1b[%dA", drawn)
+	}
+
+	frame.WriteString("\r")
+	for _, line := range lines {
+		frame.WriteString(line + "\x1b[K\r\n")
+	}
+	frame.WriteString("\x1b[J")
+	fmt.Fprint(t.out, frame.String())
+	return len(lines)
 }

@@ -16,7 +16,8 @@ absolute directory on `PATH`. From a trusted checkout, run the following.
 ```sh
 go install .
 diffuse setup                          # choose a provider and model
-diffuse auth login                     # optional, save a hosted provider key locally
+diffuse auth login                     # verify and save a hosted provider key
+diffuse settings                       # switch models, manage accounts and set a timeout
 diffuse doctor                         # check configuration without a model call
 diffuse review --dry-run --base main   # inspect the change and destination
 diffuse review --base main             # review committed work
@@ -24,6 +25,10 @@ diffuse review --working               # review uncommitted changes
 diffuse review show                    # reopen the latest review for HEAD
 diffuse review show --format markdown  # render it as Markdown offline
 ```
+
+Open [settings](docs/configuration.md#reviewer-settings) and choose **Refresh models**
+to download the list of tool-capable models from models.dev. Search by provider
+or model ID. Reviews and offline checks never refresh this list.
 
 Run `diffuse auth login <provider>` for each account and `diffuse auth list`
 to see [saved providers](docs/configuration.md#save-a-provider-key).
