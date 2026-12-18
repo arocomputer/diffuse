@@ -85,10 +85,22 @@ Catalog entries cannot change the endpoint, protocol or credential source.
 
 ## ChatGPT subscription
 
-Run `diffuse login chatgpt` in a terminal. Open the private link in a browser on
-the same computer, select your account and approve plan use. The browser returns
-to a temporary loopback listener. The link expires when the command ends.
-Keep it private. The command waits up to five minutes.
+Run `diffuse login chatgpt` in an interactive terminal. Open the private link in
+your browser, select your account and approve plan use. On the same computer,
+the browser normally returns to Diffuse automatically.
+
+**Over SSH or in a container**, the browser may say it cannot connect after
+approval. Copy the full address starting with `http://127.0.0.1:` from the
+browser's address bar. At **Paste callback URL** in the original terminal,
+paste that address and press Enter. A row of `#` characters and a byte count
+confirm input without displaying the URL. No port forwarding is needed.
+You can correct a mistaken paste while the same sign-in is pending.
+
+Keep both URLs private. Only paste the redirect into the Diffuse sign-in you
+started on a trusted machine. That machine will store the session. Diffuse
+waits up to five minutes. Press Ctrl-C to cancel. If you lose the terminal,
+start a new login immediately and use the new link. An older pending sign-in
+cannot overwrite a newer saved session.
 
 Diffuse uses [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
 and lists models available to that account. The first login selects the first
@@ -237,8 +249,7 @@ Refused tool calls return a message starting with `error:`.
 The harness accepts findings through `report`, earlier issue assessments through
 `recheck` and the outcome through `finish`. A text reply before `finish` gets one
 reminder. Gemini's native API, Azure's `api-key` header, Bedrock and Vertex request
-signing remain unsupported. The offline suite uses fake providers. The live
-[evaluation](evals.md) uses `opencode-go` with `deepseek-v4.1-flash`.
+signing remain unsupported. The offline suite uses fake providers.
 
 | Key | Default | Allowed |
 | --- | --- | --- |

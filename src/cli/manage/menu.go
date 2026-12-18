@@ -24,11 +24,11 @@ func chooseProvider(pick picker, ask func(string) string, model string) (config.
 	saved, _ := config.SavedProviders()
 	var choices []term.Choice
 	for _, p := range presets {
-		detail := p.Name + ", needs " + p.KeyEnv
+		detail := p.Name + " · " + p.KeyEnv
 		if p.ID == config.ChatGPT {
-			detail = "ChatGPT subscription, sign in with diffuse login chatgpt"
+			detail = "Plan · diffuse login chatgpt"
 		} else if p.Local {
-			detail = p.Name + ", a local server on 127.0.0.1"
+			detail = p.Name + " · 127.0.0.1"
 		}
 		note := ""
 		if p.KeyEnv != "" && os.Getenv(p.KeyEnv) != "" {
@@ -42,7 +42,7 @@ func chooseProvider(pick picker, ask func(string) string, model string) (config.
 		choices = append(choices, term.Choice{Label: p.ID, Detail: detail, Note: note})
 	}
 	choices = append(choices, term.Choice{Label: "Your own URL…", Detail: "any OpenAI-style Chat Completions endpoint"})
-	i, err := pick("Which provider?", choices, 0)
+	i, err := pick("Provider", choices, 0)
 	if err != nil {
 		return config.Settings{}, err
 	}
@@ -54,7 +54,7 @@ func chooseProvider(pick picker, ask func(string) string, model string) (config.
 		}
 	}
 	for settings.Provider == config.Custom && settings.Endpoint == "" {
-		url := ask("Chat Completions URL (for example http://127.0.0.1:8000/v1/chat/completions):")
+		url := ask("Chat Completions URL:")
 		switch {
 		case url == "":
 			return config.Settings{}, term.ErrCancelled
@@ -65,9 +65,9 @@ func chooseProvider(pick picker, ask func(string) string, model string) (config.
 		}
 	}
 	if settings.Model == "" {
-		question := "Model name (the one your server has loaded):"
+		question := "Model:"
 		if settings.Provider == config.ChatGPT {
-			question = "Model name from your ChatGPT plan:"
+			question = "ChatGPT model:"
 		}
 		if settings.Model = ask(question); settings.Model == "" {
 			return config.Settings{}, term.ErrCancelled

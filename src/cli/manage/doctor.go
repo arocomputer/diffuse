@@ -54,6 +54,11 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse doctor: --online requires a provider with an API key verification endpoint")
 		return 2
 	}
+	t := term.New(stdout)
+	if *format == "json" {
+		t = term.New(io.Discard)
+	}
+	t.Header("doctor")
 	type check struct {
 		Name   string `json:"name"`
 		OK     bool   `json:"ok"`
@@ -77,7 +82,9 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 		checks = append(checks, check{Name: "review tools", OK: true, Detail: client.Profile().Tools})
 	}
 	if *online && keyErr == nil && key != "" {
+		stop := t.Working("Checking provider access")
 		err := credentials.Verify(context.Background(), profile.Provider, key)
+		stop()
 		checks = append(checks, check{Name: "provider access", OK: err == nil, Detail: cmp.Or(errorText(err), "key accepted, model access untested")})
 	}
 	failed := false
@@ -89,20 +96,34 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 			return 3
 		}
 	} else {
-		t := term.New(stdout)
-		t.Heading("diffuse doctor")
 		for _, check := range checks {
-			if check.OK {
-				t.OK(check.Name, term.Text(check.Detail))
-			} else {
-				t.Fail(check.Name, term.Text(check.Detail))
+			label, detail := check.Name, term.Text(check.Detail)
+			if t.Interactive() {
+				switch check.Name {
+				case "reviewer":
+					label, detail = "Model", profile.Provider+"/"+term.Text(profile.Model)
+				case "endpoint and model":
+					label = "Endpoint"
+					if check.OK {
+						detail = term.Text(profile.Endpoint)
+					}
+				case "review tools":
+					label = "Tools"
+				case "api key", "subscription":
+					label = "Account"
+					if check.OK && key == "" {
+						detail = "Local · no key required"
+					}
+				case "provider access":
+					label = "Access"
+				}
+				label = fmt.Sprintf("%-8s", label)
 			}
-		}
-		t.Blank()
-		if failed {
-			t.Say("Something needs attention (see above).")
-		} else {
-			t.Say("Everything is ready.")
+			if check.OK {
+				t.OK(label, detail)
+			} else {
+				t.Fail(label, detail)
+			}
 		}
 		t.Blank()
 	}

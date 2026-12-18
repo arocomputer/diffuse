@@ -1,39 +1,39 @@
-[1m  Keep a local history of code reviews[0m
-[2m  main…HEAD · deepseek-v4.1-flash[0m
+[1m  Keep a local history of code reviews[m
+[2m  main…HEAD · deepseek-v4.1-flash[m
 
   Adds local review history under ~/.diffuse/reviews and a `review show` command
   that reopens a saved review. Records are trimmed to the newest 50 per
   repository.
 
-[1mPartial review · 3 issues · 3 of 5 files reviewed[0m
+[1mPartial review · 3 issues · 3 of 5 files reviewed[m
   AGENTS.md and docs/agents.md were excluded and were not reviewed.
 
-[31m●[0m [31mP0[0m [1mTrimming can delete a review that is still running[0m
-[36m  src/records/records.go:237[0m
+[31m●[m [31mP0[m [1mTrimming can delete a review that is still running[m
+[34m  src/records/records.go:237[m
   If 50 newer reviews finish while an older one is still running, trim removes
   its record, so its Finish fails and the result is lost.
 
-  [2m237 │[0m os.Remove(s.path(record.ID))
+  [2m237 │[m os.Remove(s.path(record.ID))
 
-[33m●[0m [33mP1[0m [1mUpdate ignores a download that returns HTTP 500[0m
-[36m  src/cli/update.go:23[0m
+[33m●[m [33mP1[m [1mUpdate ignores a download that returns HTTP 500[m
+[34m  src/cli/update.go:23[m
   The status code is never checked, so a failed download is unpacked as if it
   were the archive.
 
   A transient outage then leaves a partial installation that `doctor` reports as
   healthy.
 
-  [2m23 │[0m response, err := http.Get(url)
+  [2m23 │[m response, err := http.Get(url)
 
-[34m●[0m [34mP2[0m [1mHistory failure message names the wrong command[0m
-[36m  src/cli/record.go:61[0m
+[34m●[m [34mP2[m [1mHistory failure message names the wrong command[m
+[34m  src/cli/record.go:61[m
   The message says `diffuse review` for every caller, including `review show`.
 
-  [2m61 │[0m fmt.Fprintln(stderr, "diffuse review: history unavailable, result will no
-  [2m   │[0m t be saved:", err)
+  [2m61 │[m fmt.Fprintln(stderr, "diffuse review: history unavailable, result will no
+  [2m   │[m t be saved:", err)
 
-[1mWithheld[0m
+[1mWithheld[m
   AGENTS.md, docs/agents.md · agent configuration
 
-[2m1m 02s · 48210 tokens in · 1907 out[0m
-[36mdiffuse review show 57722a93d4f1a0b2[0m
+[2m1m 02s · 48210 tokens in · 1907 out[m
+[34mdiffuse review show 57722a93d4f1a0b2[m

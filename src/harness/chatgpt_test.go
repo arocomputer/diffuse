@@ -3,8 +3,10 @@ package harness
 import (
 	"bytes"
 	"context"
-	"io"
+	"errors"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +29,7 @@ console.log = line => {
   const target = new URL(auth.get("redirect_uri"))
   if (target.hostname !== "127.0.0.1") process.exit(1)
   target.search = new URLSearchParams({state:auth.get("state"), client_id:"app", code:"fixture"})
-  localFetch(target, {redirect: "error"}).catch(()=>process.exit(1))
+  if (automatic) localFetch(target, {redirect: "error"}).catch(()=>process.exit(1))
 }
 globalThis.fetch = async (url, options) => {
   const body = options.body
@@ -63,21 +65,54 @@ globalThis.fetch = async (url, options) => {
 }
 `
 
-func planHome(t *testing.T) {
+func planHome(t *testing.T, automatic bool) {
 	t.Helper()
 	t.Setenv("DIFFUSE_HOME", t.TempDir()+"/private")
 	t.Setenv("OPENAI_API_KEY", "api-billing")
 	t.Setenv("DIFFUSE_API_KEY", "custom-billing")
 	original := workerSource
 	t.Cleanup(func() { workerSource = original })
-	workerSource = planFixture + original
+	workerSource = "const automatic = " + strconv.FormatBool(automatic) + "\n" + planFixture + original
+}
+
+func waitForBrowser(ctx context.Context, _ string) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func TestChatGPTRemoteLoginRetriesOnTheSameAttempt(t *testing.T) {
+	planHome(t, false)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var valid string
+	attempts := 0
+	model, err := LoginChatGPT(ctx, func(_ context.Context, link string) (string, error) {
+		attempts++
+		switch attempts {
+		case 1:
+			u, err := url.Parse(link)
+			if err != nil {
+				return "", err
+			}
+			q := u.Query()
+			valid = q.Get("redirect_uri") + "?code=fixture&client_id=app&state=" + q.Get("state")
+			return strings.Replace(valid, "127.0.0.1", "example.invalid", 1), nil
+		case 2:
+			return valid + "wrong", nil
+		case 3:
+			return valid, nil
+		}
+		return "", errors.New("valid redirect rejected")
+	}, "preferred")
+	if err != nil || model != "preferred" || attempts != 3 {
+		t.Fatalf("remote sign-in after %d submissions: %v model %q", attempts, err, model)
+	}
 }
 
 func TestChatGPTSubscriptionUsesRotatedGrantForNamespacedTools(t *testing.T) {
-	planHome(t)
-	var prompt bytes.Buffer
-	model, err := LoginChatGPT(&prompt, "preferred")
-	if err != nil || model != "preferred" || !strings.Contains(prompt.String(), "https://auth.openai.com/") {
+	planHome(t, true)
+	model, err := LoginChatGPT(t.Context(), waitForBrowser, "preferred")
+	if err != nil || model != "preferred" {
 		t.Fatalf("sign-in: %v model %q", err, model)
 	}
 	path, _ := config.Path()
@@ -122,7 +157,7 @@ func TestChatGPTSubscriptionUsesRotatedGrantForNamespacedTools(t *testing.T) {
 }
 
 func TestChatGPTRejectsAPIKeyAndCredentialRedirection(t *testing.T) {
-	planHome(t)
+	planHome(t, true)
 	if _, err := (config.Settings{Provider: config.ChatGPT, Model: "m", APIKeyEnv: "OPENAI_API_KEY"}).Resolve(); err == nil {
 		t.Fatal("accepted key override")
 	}
@@ -137,8 +172,8 @@ func TestChatGPTRejectsAPIKeyAndCredentialRedirection(t *testing.T) {
 }
 
 func TestFailedRevocationStillClearsChatGPTSession(t *testing.T) {
-	planHome(t)
-	if model, err := LoginChatGPT(io.Discard, ""); err != nil || model != "first" {
+	planHome(t, true)
+	if model, err := LoginChatGPT(t.Context(), waitForBrowser, ""); err != nil || model != "first" {
 		t.Fatalf("plan model selection: %v", err)
 	}
 	if revoked, err := LogoutChatGPT(); err != nil || revoked {

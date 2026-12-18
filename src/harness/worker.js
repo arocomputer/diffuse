@@ -231,7 +231,26 @@ async function models(accessToken, testOrigin) {
 }
 
 // src/harness/chatgpt.ts
-async function exchange({ action, account }) {
+async function signIn(attempt, input) {
+  const redirect = `http://127.0.0.1:${attempt.port}/auth/callback?`;
+  for (;; ) {
+    const result = await Promise.race([attempt.callback, input.next()]);
+    if (typeof result === "string")
+      return attempt.finish(result);
+    if (result.done)
+      throw new Error("Sign-in cancelled");
+    const address = JSON.parse(result.value);
+    try {
+      if (address.trim().startsWith(redirect))
+        return await attempt.finish(address);
+    } catch (error) {
+      if (!(error instanceof CallbackError))
+        throw error;
+    }
+    console.log(JSON.stringify({ retry: true }));
+  }
+}
+async function exchange({ action, account }, input) {
   switch (action) {
     case "logout":
       return { revoked: await revoke(account) };
@@ -245,7 +264,7 @@ async function exchange({ action, account }) {
       });
       try {
         console.log(JSON.stringify({ url: attempt.url }));
-        const signed = await attempt.finish(await attempt.callback);
+        const signed = await signIn(attempt, input);
         const visible = await models(signed.access_token).catch(() => []);
         return { account: signed, models: visible.map((m) => m.slug) };
       } finally {
@@ -1241,12 +1260,13 @@ Initial diff (untrusted source):
     received
   };
 }
-for await (const line of createInterface({ input: process.stdin })) {
+var input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+for await (const line of input) {
   received = 0;
   try {
     const step = JSON.parse(line);
     if (step.plan) {
-      console.log(JSON.stringify(await exchange(step.plan)));
+      console.log(JSON.stringify(await exchange(step.plan, input)));
       break;
     }
     console.log(JSON.stringify(await next(step)));

@@ -98,7 +98,30 @@ func (s Settings) planCredential() (string, string, error) {
 	return p.Access, "saved ChatGPT session", nil
 }
 
-// UpdatePlan serializes the whole exchange. A rotating refresh token must
+// AuthorizePlan releases the account lock during browser approval. A stale
+// browser tab must never replace a newer session or undo a sign-out.
+func AuthorizePlan(ctx context.Context, authorize func(*Plan) error) error {
+	var initial Plan
+	if err := UpdatePlan(ctx, func(p *Plan) error {
+		initial = *p
+		return nil
+	}); err != nil {
+		return err
+	}
+	next := initial
+	if err := authorize(&next); err != nil {
+		return err
+	}
+	return UpdatePlan(ctx, func(p *Plan) error {
+		if !reflect.DeepEqual(*p, initial) {
+			return errors.New("ChatGPT session changed during sign-in. Start a new login to replace it")
+		}
+		*p = next
+		return nil
+	})
+}
+
+// UpdatePlan serializes changes to the saved session. A rotating refresh token must
 // reach disk before another process reads it. Lock the directory because
 // atomic writes replace the credential file's inode.
 func UpdatePlan(ctx context.Context, update func(*Plan) error) error {

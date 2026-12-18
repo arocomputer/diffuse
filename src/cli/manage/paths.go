@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/store/config"
@@ -97,15 +98,24 @@ func paths(args []string, out, stderr io.Writer) int {
 		return 3
 	}
 	t := term.New(out)
-	t.Heading("Where diffuse keeps things")
-	t.Say("%-9s %s", "home", base)
-	t.Say("%-9s %s", "rules", filepath.Join(base, "rules.md"))
+	t.Header("paths")
+	t.Say("%-9s %s", "home", t.Code(term.Text(base)))
+	if t.Interactive() {
+		t.Blank()
+		t.Say("%-9s %s", "rules", "rules.md")
+	} else {
+		t.Say("%-9s %s", "rules", term.Text(filepath.Join(base, "rules.md")))
+	}
 	for _, p := range all {
 		detail := "not created yet"
 		if n, ok := size(p.path); ok {
 			detail = human(n)
 		}
-		t.Say("%-9s %s  %s", p.name, p.path, t.Dim(detail+" · "+p.what))
+		if t.Interactive() {
+			t.Say("%-9s %-19s %s", p.name, term.Text(strings.TrimPrefix(p.path, base+string(os.PathSeparator))), t.Dim(detail))
+		} else {
+			t.Say("%-9s %s  %s", p.name, term.Text(p.path), detail+" · "+p.what)
+		}
 	}
 	t.Blank()
 	return 0

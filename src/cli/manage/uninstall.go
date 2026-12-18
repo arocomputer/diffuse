@@ -49,7 +49,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		}
 	}
 	t := term.New(out)
-	t.Blank()
+	t.Header("uninstall")
 	if len(targets) == 0 {
 		t.Say("Nothing to remove.")
 		t.Blank()
@@ -59,7 +59,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 	for _, p := range targets {
 		n, _ := size(p.path)
 		total += n
-		t.Say("%s  %s", p.path, t.Dim(human(n)+" · "+p.what))
+		t.Say("%s  %s", term.Text(p.path), t.Dim(human(n)+" · "+p.what))
 	}
 	if *dryRun {
 		t.Blank()
@@ -97,8 +97,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 	os.Remove(base)
 	t.Blank()
 	t.OK("Removed", human(total)+" freed")
-	t.Say("To remove the diffuse program itself, delete it")
-	t.Say("the way you installed it.")
+	t.Say("Remove the binary with your original installer.")
 	t.Blank()
 	return 0
 }

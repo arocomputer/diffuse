@@ -173,7 +173,7 @@ func severityLabel(t *term.Term, severity report.Severity) string {
 		}
 		return "[" + string(severity) + "] "
 	}
-	paint := map[report.Severity]func(string) string{report.P0: t.Red, report.P1: t.Yellow, report.P2: t.Blue}[severity]
+	paint := map[report.Severity]func(string) string{report.P0: t.Danger, report.P1: t.Warning, report.P2: t.Info}[severity]
 	if paint == nil {
 		return t.Dim("●") + " "
 	}

@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -17,13 +15,20 @@ type planReply struct {
 	Models  []string
 	Revoked bool
 	URL     string
+	Retry   bool
 }
 
-func runPlanWorker(ctx context.Context, action string, p config.Plan, prompt io.Writer) (planReply, error) {
+// LoginPrompt reads a masked redirect until the browser completes sign-in or the
+// context expires. An empty link asks for a corrected paste on the same attempt.
+type LoginPrompt func(ctx context.Context, link string) (string, error)
+
+func runPlanWorker(ctx context.Context, action string, p config.Plan, prompt LoginPrompt) (planReply, error) {
 	bun, err := bunPath()
 	if err != nil {
 		return planReply{}, err
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	w, err := launch(ctx, bun)
 	if err != nil {
 		return planReply{}, err
@@ -37,14 +42,38 @@ func runPlanWorker(ctx context.Context, action string, p config.Plan, prompt io.
 		ok = w.output.Scan() && json.Unmarshal(w.output.Bytes(), &r) == nil
 		return
 	}
+	r, ok := read()
 	if action == "login" {
-		r, ok := read()
 		if !ok || !strings.HasPrefix(r.URL, "https://auth.openai.com/api/accounts/authorize?") || strings.ContainsAny(r.URL, "\r\n\x1b") {
 			return planReply{}, failed
 		}
-		fmt.Fprintln(prompt, "Open this private link in a browser on this computer to sign in with ChatGPT.\n"+r.URL)
+		link := r.URL
+		for {
+			waiting, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() {
+				r, ok = read()
+				cancel()
+				close(done)
+			}()
+			address, err := prompt(waiting, link)
+			if waiting.Err() == nil {
+				if err == nil && json.NewEncoder(w.input).Encode(address) != nil {
+					err = failed
+				}
+				if err != nil {
+					stop()
+					<-done
+					return planReply{}, err
+				}
+			}
+			<-done
+			if !ok || !r.Retry {
+				break
+			}
+			link = ""
+		}
 	}
-	r, ok := read()
 	if !ok {
 		return planReply{}, failed
 	}
@@ -63,11 +92,11 @@ func runPlanWorker(ctx context.Context, action string, p config.Plan, prompt io.
 }
 
 // LoginChatGPT saves the grant before selecting from the account's visible models.
-func LoginChatGPT(prompt io.Writer, preferred string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+func LoginChatGPT(ctx context.Context, prompt LoginPrompt, preferred string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	var models []string
-	err := config.UpdatePlan(ctx, func(p *config.Plan) error {
+	err := config.AuthorizePlan(ctx, func(p *config.Plan) error {
 		r, err := runPlanWorker(ctx, "login", *p, prompt)
 		if err != nil {
 			return err

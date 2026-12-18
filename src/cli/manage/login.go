@@ -1,11 +1,14 @@
 package manage
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/harness"
@@ -40,9 +43,9 @@ func account(command string, args []string, out, stderr io.Writer) int {
 				return 0
 			}
 		}
-		usage += `Sign in and select the provider for reviews. Omit it to choose interactively.
+		usage += `Sign in and set the default provider.
 
-  chatgpt    ChatGPT subscription via browser
+  chatgpt    Browser sign-in, including over SSH
   API key    ` + strings.Join(loginChoices()[1:], ", ") + `
 
 Use opencode to choose Zen or Go, or skip the menu with opencode-zen or opencode-go.
@@ -97,7 +100,9 @@ Use opencode to choose Zen or Go, or skip the menu with opencode-zen or opencode
 		fmt.Fprintln(stderr, "diffuse login:", err)
 		return 2
 	}
-	id, err = chooseLogin(terminalPicker(term.New(stderr)), current.Provider, id)
+	t := term.New(stderr)
+	t.Header("login")
+	id, err = chooseLogin(terminalPicker(t), current.Provider, id)
 	if err != nil {
 		return 130
 	}
@@ -119,7 +124,7 @@ func chooseLogin(pick picker, current, id string) (string, error) {
 			}
 			choices = append(choices, term.Choice{Label: name, Detail: p.Name})
 		}
-		i, err := pick("Sign in to which provider?", choices, selected)
+		i, err := pick("Provider", choices, selected)
 		if err != nil {
 			return "", err
 		}
@@ -190,7 +195,8 @@ func login(path string, current config.Settings, id string, out, stderr io.Write
 			return 1
 		}
 	}
-	term.New(out).OK("Ready", ReviewerName(resolved))
+	t := term.New(out)
+	t.OK("Connected", reviewerLabel(t, resolved))
 	if offline && id != "opencode" {
 		fmt.Fprintln(out, "Run 'diffuse doctor --online' to verify provider access.")
 	}
@@ -211,12 +217,14 @@ func logout(id string, out, stderr io.Writer) int {
 		return 2
 	}
 	if id == config.ChatGPT {
+		stop := term.New(stderr).Working("Signing out")
 		revoked, err := harness.LogoutChatGPT()
+		stop()
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse logout:", err)
 			return 1
 		}
-		fmt.Fprintln(out, "Signed out of ChatGPT locally.")
+		term.New(out).OK("Signed out", "ChatGPT · local session cleared")
 		if !revoked {
 			fmt.Fprintln(stderr, "Could not confirm revocation. Check connected apps in ChatGPT.")
 		}
@@ -235,9 +243,25 @@ func logout(id string, out, stderr io.Writer) int {
 
 func signInChatGPT(stderr io.Writer, preferred string) (string, error) {
 	file, ok := stderr.(*os.File)
-	if !ok || !terminal.IsTerminal(int(file.Fd())) {
+	if !ok || !terminal.IsTerminal(int(file.Fd())) || !term.Interactive() {
 		return "", fmt.Errorf("open an interactive terminal to see the private sign-in link")
 	}
-	fmt.Fprintln(stderr, "Reviews will use your ChatGPT plan. Diffuse saves the session locally (unencrypted, mode 0600).")
-	return harness.LoginChatGPT(stderr, preferred)
+	t := term.New(stderr)
+	t.Say("%s  %s", t.Bold("ChatGPT"), t.Dim("Uses plan quota"))
+	t.Say("%s", t.Dim("Session saved here · unencrypted · 0600"))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	return harness.LoginChatGPT(ctx, func(ctx context.Context, link string) (string, error) {
+		if link != "" {
+			t.Blank()
+			t.Say("%s", t.Bold("Open this private link"))
+			fmt.Fprintln(stderr, link)
+			t.Blank()
+			t.Say("Waiting for approval  %s", t.Dim("Ctrl-C cancel"))
+			t.Say("%s", t.Dim("Over SSH, paste the 127.0.0.1 URL below."))
+		} else {
+			t.Warn("URL mismatch", "Use this sign-in’s full 127.0.0.1 URL.")
+		}
+		return term.CallbackURL(ctx, os.Stdin, stderr)
+	}, preferred)
 }

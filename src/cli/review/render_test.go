@@ -85,7 +85,7 @@ func TestRenderRatedReviewPlainAndColored(t *testing.T) {
 	if strings.Contains(plain, "disclosure.go") || strings.Contains(plain, "\t") || strings.Contains(plain, "diffuse review ·") {
 		t.Fatalf("context exclusions, tabs and the product name stay out:\n%s", plain)
 	}
-	if !strings.Contains(colored, "\x1b[31m●\x1b[0m \x1b[31mP0\x1b[0m \x1b[1mTrimming can delete a review that is still running\x1b[0m") || strings.Contains(colored, "[P0]") {
+	if !strings.Contains(colored, "\x1b[31m●\x1b[m \x1b[31mP0\x1b[m \x1b[1mTrimming can delete a review that is still running\x1b[m") || strings.Contains(colored, "[P0]") {
 		t.Fatalf("colored output uses dots, not labels:\n%s", colored)
 	}
 }

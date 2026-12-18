@@ -8,27 +8,35 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/complete"
 	"github.com/arocomputer/diffuse/src/cli/manage"
 	"github.com/arocomputer/diffuse/src/cli/review"
+	"github.com/arocomputer/diffuse/src/cli/term"
 )
 
-const usage = `Usage: diffuse <command>
-
-  settings     Manage providers, default model, shortlist and timeout
-  setup        Configure the model provider and model
-  login        Sign in and select a provider, e.g. diffuse login chatgpt
-  logout       Sign out of a provider on this machine
-  review       Review your changes; 'diffuse review --help' lists the options
-               review show [ID]   reopen a saved review
-               review feedback    record a local decision about a finding
-  doctor       Check locally or use --online to verify a provider key
-  update       Update diffuse. --check only reports diffuse versions
-  uninstall    Remove reviews, keys, cache and config with --all (--dry-run shows it first)
-  paths        Show where diffuse keeps things, and how big they are
-  completions  bash | zsh | fish
-  version
-
-review sends your changed source to the model provider you set up.
-Run 'diffuse review --dry-run' first to see exactly what, and where.
-`
+func help(out io.Writer) {
+	t := term.New(out)
+	t.Heading("diffuse")
+	row := func(command, detail string) {
+		t.Say("  %s  %s", t.Code(fmt.Sprintf("%-16s", command)), detail)
+	}
+	row("review", "Review changes")
+	row("review show", "Open a saved review")
+	row("review feedback", "Rate a finding")
+	t.Blank()
+	row("login", "Connect a provider")
+	row("logout", "Disconnect a provider")
+	row("settings", "Models, accounts and timeout")
+	row("setup", "Configure a reviewer")
+	t.Blank()
+	row("doctor", "Check configuration")
+	row("paths", "Local files and sizes")
+	row("update", "Check for updates and install")
+	row("uninstall", "Remove local data")
+	row("completions", "Shell completions")
+	row("version", "Installed version")
+	t.Blank()
+	t.Say("Reviews send code to your provider.")
+	t.Say("%s  %s", t.Code("diffuse review --dry-run"), t.Dim("Preview files and destination"))
+	t.Blank()
+}
 
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"settings":    manage.Run,
@@ -46,7 +54,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 // Main runs the command line without exiting and returns the process status.
 func Main(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stdout, usage)
+		help(stdout)
 		return 0
 	}
 	if command, ok := commands[args[0]]; ok {
@@ -55,7 +63,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "help", "-h", "--help":
 		if len(args) == 1 {
-			fmt.Fprint(stdout, usage)
+			help(stdout)
 			return 0
 		}
 	case "version", "--version":

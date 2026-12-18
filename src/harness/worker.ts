@@ -233,12 +233,13 @@ async function next(step: Step) {
   }
 }
 
-for await (const line of createInterface({ input: process.stdin })) {
+const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
+for await (const line of input) {
   received = 0
   try {
     const step = JSON.parse(line)
     if (step.plan) {
-      console.log(JSON.stringify(await exchange(step.plan)))
+      console.log(JSON.stringify(await exchange(step.plan, input)))
       break
     }
     console.log(JSON.stringify(await next(step)))

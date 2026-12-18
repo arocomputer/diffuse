@@ -34,3 +34,33 @@ func TestPlanRotationIsExclusiveAndPersistsBeforeUnlock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNewLoginCanFinishWhileAnOlderBrowserIsWaiting(t *testing.T) {
+	t.Setenv("DIFFUSE_HOME", t.TempDir()+"/private")
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	err := AuthorizePlan(ctx, func(older *Plan) error {
+		older.Client, older.Subject = "old", "subject"
+		if err := AuthorizePlan(ctx, func(newer *Plan) error {
+			if newer.Host != older.Host {
+				t.Fatal("concurrent login changed the installation ID")
+			}
+			newer.Client, newer.Subject = "new", "subject"
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	})
+	if err == nil {
+		t.Fatal("stale login succeeded")
+	}
+	if err := UpdatePlan(ctx, func(p *Plan) error {
+		if p.Client != "new" {
+			t.Fatal("stale login overwrote the newer registration")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
