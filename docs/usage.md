@@ -35,39 +35,43 @@ without replacing your shortlist or timeout. Use `diffuse settings --refresh`
 to fetch model metadata. For a local key check without contacting a provider,
 run `diffuse doctor`.
 
-## Install after the first release (proposed)
+## Install
 
-**Nothing has been released. These install methods are available only after the first
-release is published.** For now, use `go build .` in a source checkout.
+**Nothing has been released yet. These install methods work once the first release is
+published.** Until then, use `go build .` in a source checkout.
 
-Download a published `v0.MINOR.PATCH` archive for `linux` or `darwin`, on `amd64` or
-`arm64`. For example, after a future `v0.1.0` release on macOS arm64:
+With Homebrew, on macOS or Linux:
+
+```sh
+brew install arocomputer/tap/diffuse
+```
+
+Or download a published `v0.MINOR.PATCH` archive for `linux` or `darwin`, on `amd64` or
+`arm64`, and verify it before installing. For example, for `v0.1.0` on macOS arm64:
 
 ```sh
 version=v0.1.0
 archive="diffuse_${version}_darwin_arm64.tar.gz"
-base="https://github.com/arocomputer/diffuse/releases/download/${version}"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/$archive"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/SHA256SUMS"
+gh release download "$version" --repo arocomputer/diffuse -p "$archive" -p SHA256SUMS
+gh attestation verify "$archive" --repo arocomputer/diffuse
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict
-# Verify the manifest's cosign signature as described in Development before extracting.
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
 install -m 755 "${archive%.tar.gz}/diffuse" "$HOME/.local/bin/diffuse"
 ```
 
-Use `sha256sum` (GNU coreutils on macOS) and follow the exact
-[cosign verification steps](development.md#releasing). Each archive also carries
-`LICENSE`, `NOTICE` and `TRADEMARKS.md`; preserve them when redistributing.
+Use `sha256sum` (GNU coreutils on macOS). [Releasing](development.md#releasing) says what
+each check proves. Each archive also carries `LICENSE`, `NOTICE` and `TRADEMARKS.md`;
+preserve them when redistributing.
 
-Alternatively, with the Go version in `go.mod`, after the first release:
+Alternatively, with the Go version in `go.mod`:
 
 ```sh
 mkdir -p "$HOME/.local/bin"
 GOBIN="$HOME/.local/bin" go install github.com/arocomputer/diffuse@v0.1.0
 ```
 
-Put `$HOME/.local/bin` on `PATH` for either method. Package-manager support is undecided.
+Put `$HOME/.local/bin` on `PATH` for either download. Reviews need Git and Bun on `PATH`.
 
 ## update
 
@@ -93,8 +97,8 @@ Downloads require HTTPS (literal loopback HTTP is accepted for tests), redirects
 HTTPS, metadata and checksum manifests are limited to 1 MiB each, and archives and binaries
 to 128 MiB each. A checksum mismatch fails and leaves the old binary untouched.
 
-The CLI does **not** verify the manifest's cosign signature. Checksums detect corruption;
-manual [signature verification](development.md#releasing) authenticates the manifest to
+The CLI does **not** verify the release's attestation. Checksums detect corruption;
+manual [attestation verification](development.md#releasing) authenticates the archive to
 the release workflow. An install run through a symlink (the binary or any parent
 directory, as found from the command you ran and `PATH`), a path that does not match the
 running executable, known system/package-manager directories, Go installations and

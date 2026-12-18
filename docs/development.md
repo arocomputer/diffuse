@@ -160,11 +160,31 @@ does not, and its redacted output is not permission to commit credentials.
 
 ## Releasing
 
-**Proposed until the first release.** Nothing has been released: no tag exists and
-`.github/workflows/release.yml` has never run. Tags must be canonical `v0.MINOR.PATCH`
-(no leading zeroes, suffixes or prereleases), and their commits must be reachable from
+Releases run as one workflow, [Release](../.github/workflows/release.yml), the way every Aro
+repository's do (see [arocomputer/actions](https://github.com/arocomputer/actions/tree/main/release)).
+Tags must be canonical `v0.MINOR.PATCH` (no leading zeroes, suffixes or prereleases), on
 `main`. The module path has no `/v2` suffix, so a `v2.x.y` tag would break
 `go install …@VERSION`. A move to v1 requires a separate policy and workflow change.
+
+1. The owner chooses the version. From an up-to-date `main`, run
+   `scripts/release/release.sh v0.MINOR.PATCH`. It opens a pull request that moves the
+   `## Unreleased` notes in [CHANGELOG.md](../CHANGELOG.md) under a dated heading for the
+   version. Review and merge it.
+2. Once `v2-ci` passes on the merged commit, run the same command again on `main`. It asks
+   Actions to release that exact commit: the tag job checks that main hasn't moved, CI
+   passed, the changelog has notes and the tag is new, then tags it as `thearobot` from the
+   `Automations` environment. Add `--dry-run` to check and build all four archives, the
+   manifest and the formula without tagging.
+3. The tag starts the workflow again. **validate** checks the tag and runs `./x setup` and
+   `./x check`. **build** makes and verifies each archive. **release** waits in the `Release`
+   environment for the owner's approval, then writes the SBOM and `SHA256SUMS`, attests
+   build provenance for every asset and the SBOM for the archives, and publishes the GitHub
+   release with the changelog notes, then commits `Formula/diffuse.rb` to
+   [arocomputer/homebrew-tap](https://github.com/arocomputer/homebrew-tap), where the tap's own
+   check installs and tests it. **install** downloads the archive on Linux and macOS, checks
+   its checksum and attestation, and runs `diffuse version`.
+
+Never move or delete a release tag; fix forward with a new version.
 
 The packager and SBOM generator live in `scripts/release/` so `go test ./...`
 and `go vet ./...` cover them. The packager stages each archive in a fresh
@@ -192,85 +212,29 @@ Release assets are:
   `-ldflags "-s -w -X github.com/arocomputer/diffuse/src/cli/manage.version=${VERSION}"`.
 - `diffuse.cdx.json`, the CycloneDX SBOM for linked Go modules and the embedded AI client from `go run ./scripts/release/sbom VERSION`.
 - `SHA256SUMS`, covering all four archives **and the SBOM**.
-- `SHA256SUMS.bundle.json`, a cosign keyless signature bundle for `SHA256SUMS`,
-  using the release workflow's GitHub OIDC identity and transparency log.
 
-Build provenance and SBOM attestations are also retained. Every action stays pinned
-by commit SHA. Only the `draft` job has `id-token: write`, for signing and attestations;
-other jobs have only read access. The workflow refuses malformed tags, commits off
-`main` and any missing expected archive. It creates a **draft**, never publishes it.
+Each asset has a build provenance attestation, signed through Sigstore with the release
+workflow's GitHub OIDC identity, and each archive an SBOM attestation. Every action stays
+pinned by commit SHA. Only the release job has `id-token: write` and can publish; it runs in
+the `Release` environment, which only `v0.*` tags can use, waits for the owner's approval and
+holds a copy of the bot's token for the tap. Tagging uses the bot's token from `Automations`,
+which only `main` can use. Other jobs have only read access.
 
-**First-release blocker:** the workflow intentionally has empty `COSIGN_URL` and
-`COSIGN_SHA256` pins. They could not be established offline. Before using it, a maintainer
-must select a cosign release supporting `sign-blob --bundle` and `verify-blob --bundle`,
-independently verify its official `cosign-linux-amd64` download URL and SHA-256, and fill
-both literal values in the workflow through a PR. The install step fails closed while
-these are unset. It downloads over HTTPS only, verifies the pinned SHA-256 before
-execution, and adds no action. Do not bypass that check or use a made-up checksum.
-
-Once those pins and the artifact identity/policy are agreed, the proposed release steps are:
-
-1. Merge to `main` and let all `v2-ci` checks pass. Locally run `./x lint` and `./x check`. Advisory checks and live model verification remain the
-   separate maintainer checks described above; offline tests prove no model quality.
-2. From an up-to-date `main`, choose an unused canonical tag. For example, for a future
-   first release: `git tag -s v0.1.0`, then `git push origin v0.1.0`. These are maintainer
-   release operations, not part of local validation.
-3. The workflow checks tag ancestry and format, runs `./x setup` and `./x check` once, then builds all four
-   archives, verifies their layout and notices, generates the SBOM and explicit checksum
-   manifest, runs
-   `cosign sign-blob --yes --bundle dist/SHA256SUMS.bundle.json dist/SHA256SUMS`,
-   attests the archives and stages the draft release.
-4. Download all draft assets into an empty directory with
-   `gh release download v0.1.0 --repo arocomputer/diffuse --dir ./release-verify`.
-   Authenticated draft access requires a maintainer. In that directory, verify the
-   signature and every checksum using the commands below, then verify attestations.
-   Check the native binary's `diffuse version`, run a real review, and confirm all four
-   archives contain their binary and notices.
-5. Publish the reviewed draft by hand only after those checks pass. A draft is not
-   visible to `diffuse update`; it uses GitHub's latest published release endpoint.
-
-To verify a manifest and **all** assets, with a trusted cosign supporting bundles and
-GNU `sha256sum` (coreutils on macOS), run in the downloaded assets directory. Replace
-`v0.1.0` with the actual tag; the certificate identity must match that exact tag:
+To verify an archive, download it with `SHA256SUMS`, then check both. The attestation
+proves the file came from this repository's release workflow; the checksum that it is the
+file the release lists:
 
 ```sh
-version=v0.1.0
-cosign verify-blob \
-  --bundle SHA256SUMS.bundle.json \
-  --certificate-identity "https://github.com/arocomputer/diffuse/.github/workflows/release.yml@refs/tags/${version}" \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  SHA256SUMS
-sha256sum --check --strict SHA256SUMS
-for platform in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
-  gh attestation verify "diffuse_${version}_${platform}.tar.gz" --repo arocomputer/diffuse
-done
-```
-
-Stop on any verification failure. For a published release, a person installing only
-one platform can instead download its archive, `SHA256SUMS` and the bundle:
-
-```sh
-version=v0.1.0                     # future example only
+version=v0.1.0                     # the release you're installing
 archive="diffuse_${version}_linux_amd64.tar.gz"  # choose your OS and architecture
-base="https://github.com/arocomputer/diffuse/releases/download/${version}"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/$archive"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/SHA256SUMS"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/SHA256SUMS.bundle.json"
-cosign verify-blob \
-  --bundle SHA256SUMS.bundle.json \
-  --certificate-identity "https://github.com/arocomputer/diffuse/.github/workflows/release.yml@refs/tags/${version}" \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  SHA256SUMS
+gh release download "$version" --repo arocomputer/diffuse -p "$archive" -p SHA256SUMS
+gh attestation verify "$archive" --repo arocomputer/diffuse
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict
 ```
 
-Run the verification commands individually and stop on failure before extracting.
-`sha256sum --check` without filtering is appropriate only when all five checksummed
-assets are present. A bare checksum does not authenticate a release; verify the cosign
-bundle against the exact workflow identity and issuer first.
-
-After verification, extract the archive and install the binary in a directory on
-`PATH`. Keep `LICENSE`, `NOTICE` and `TRADEMARKS.md` with any redistribution.
+Stop on any verification failure. After verification, extract the archive and install the
+binary in a directory on `PATH`. Keep `LICENSE`, `NOTICE` and `TRADEMARKS.md` with any
+redistribution.
 
 ```sh
 tar -xzf "$archive"
@@ -280,12 +244,11 @@ install -m 755 "${archive%.tar.gz}/diffuse" "$HOME/.local/bin/diffuse"
 
 `diffuse update` is an explicit user action and the only time the CLI contacts GitHub
 on its own behalf. It checks HTTPS release metadata and the archive checksum, but
-**does not verify the cosign signature** (there is no cosign dependency in the CLI).
-Manual verification above authenticates the manifest. See [usage](usage.md#update)
+**does not verify the attestation** (the CLI has no Sigstore dependency).
+Manual verification above authenticates the archive. See [usage](usage.md#update)
 for limits, the loopback-test override and manual-install behavior.
 
-Undecided: a support policy, package managers and a documentation site. The pinned
-action versions and signing flow have not been exercised in a real release.
+Undecided: a support policy and a documentation site.
 
 ## Troubleshooting
 
