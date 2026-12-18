@@ -168,7 +168,9 @@ jobs:
   release:
     name: publish the release
     needs: build
-    environment: Release
+    environment:
+      name: Release
+      url: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:

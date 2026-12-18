@@ -111,7 +111,9 @@ See [development](docs/development.md) for what the checks do and do not prove.
 Keep workflow actions pinned by commit SHA. Local checks and CI must use
 the same `./x` commands. Keep the required check names `Lint workflows`, `Scan for secrets`
 and `v2-ci`. The aggregate must fail closed when
-required jobs fail, cancel or skip. Do not add path filters that leave required
+required jobs fail, cancel or skip (`signoff` skips outside pull requests).
+Main's ruleset is `.github/rulesets/main.json`: change it on GitHub too, then run
+`sh .github/rulesets/check.sh`. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.
 
 Releases follow [releasing](docs/development.md#releasing). Never choose a version or run
