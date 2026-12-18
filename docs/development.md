@@ -117,15 +117,18 @@ new-file inclusion, byte-for-byte index preservation and a missing-base failure.
 
 ## CI
 
-The required `v2-ci` check collects the results of three jobs. The `test` matrix
+The required `v2-ci` check collects the results of four jobs. The `test` matrix
 runs `./x setup` and `./x check` on Linux amd64, Linux arm64 and macOS arm64,
 then checks that the checkout stayed clean. The `lint` job runs Aro’s pinned actionlint and zizmor checks,
 `./x shell` and `./x unused`. The `security` job runs Aro’s secret scanner over
 all refs using the default rules and reviewed fingerprints in `.github/secrets.allow`.
 It reuses the pinned scanner for `./x security`, which checks the working tree and
-HEAD history with Diffuse’s additional rule and runs govulncheck.
+HEAD history with Diffuse’s additional rule and runs govulncheck. On a pull request,
+the `signoff` job requires every commit but merges and bots’ to carry a
+`Signed-off-by:` line naming its author (`git commit -s`; see CONTRIBUTING.md).
 
-Any failure, cancellation or skipped job fails the gate. GitHub requires three
+Any failure, cancellation or skipped job fails the gate, except `signoff`, which runs
+only on pull requests. GitHub requires three
 exact check names for merges to `main`. Keep `Lint workflows` on the `lint` job,
 `Scan for secrets` on `security` and `v2-ci` on the aggregate. Do not add path filters or a merge
 queue that would leave it pending. External actions are pinned by full commit SHA,

@@ -7,7 +7,7 @@ does not, and [development](docs/development.md) for the build, test and release
 a contribution you agree it is licensed under those terms (Apache-2.0 section 5), and
 you certify the [Developer Certificate of Origin](https://developercertificate.org/):
 sign off every commit with `git commit -s`, which adds a `Signed-off-by:` line with
-your real name and email. Do not contribute code you did not write or are not allowed
+your real name and email. CI checks every commit in a pull request for it. Do not contribute code you did not write or are not allowed
 to license this way, and do not copy or translate code from the `v1` branch, which has
 a different license. Direct licensing questions to **legal@aro.computer** and general
 inquiries to **contact@aro.computer**. Report vulnerabilities only through the private
@@ -74,7 +74,7 @@ title such as `fix: reject ambiguous capture inputs`. State the problem, solutio
 validation, and known limitations. Link the issue when there is one. Explain
 checks you could not run; a green unit suite is not a real review.
 
-Branch protection requires PRs, [all three required checks](docs/development.md#ci),
+The [main ruleset](.github/rulesets/main.json) requires PRs, [all three required checks](docs/development.md#ci),
 up-to-date branches, resolved
 conversations, and linear history. Do not use admin bypasses, force pushes, or
 direct pushes to protected branches. Maintainers should stage only their own

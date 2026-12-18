@@ -86,11 +86,42 @@ jobs:
           test -x "$RUNNER_TEMP/gitleaks/gitleaks"
           PATH="$RUNNER_TEMP/gitleaks:$PATH" ./x security
 
+  signoff:
+    # CONTRIBUTING.md: every commit certifies the Developer Certificate of
+    # Origin with a Signed-off-by line naming its author. Bots and the merge
+    # commits GitHub makes to update a branch are exempt.
+    name: Sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a sign-off from each commit's author
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            author=$(git log -1 --format='%an <%ae>' "$sha")
+            case "$author" in *"[bot]"*) continue ;; esac
+            signed=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha")
+            if ! grep -qxF "$author" <<< "$signed"; then
+              echo "::error::$(git log -1 --format='%h %s' "$sha") needs Signed-off-by: $author (git commit -s)"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
   gate:
-    # Branch protection requires the exact check name v2-ci.
+    # The main ruleset (.github/rulesets/main.json) requires the exact check name v2-ci.
     name: v2-ci
     if: always()
-    needs: [test, lint, security]
+    needs: [test, lint, security, signoff]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -99,7 +130,10 @@ jobs:
           TEST: ${{ needs.test.result }}
           LINT: ${{ needs.lint.result }}
           SECURITY: ${{ needs.security.result }}
+          SIGNOFF: ${{ needs.signoff.result }}
+          EVENT: ${{ github.event_name }}
         run: |
           test "$TEST" = success
           test "$LINT" = success
           test "$SECURITY" = success
+          test "$SIGNOFF" = success || { test "$EVENT" != pull_request && test "$SIGNOFF" = skipped; }
