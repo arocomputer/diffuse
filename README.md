@@ -16,6 +16,7 @@ absolute directory on `PATH`. From a trusted checkout, run the following.
 ```sh
 go install .
 diffuse setup                          # choose a provider and model
+diffuse auth login                     # optional, save a hosted provider key locally
 diffuse doctor                         # check configuration without a model call
 diffuse review --dry-run --base main   # inspect the change and destination
 diffuse review --base main             # review committed work
@@ -24,8 +25,8 @@ diffuse review show                    # reopen the latest review for HEAD
 diffuse review show --format markdown  # render it as Markdown offline
 ```
 
-Export the key named by setup before reviewing. A loopback server can run without
-a key. All three [provider protocols](docs/configuration.md#provider-protocols)
+Use a [saved key](docs/configuration.md#save-a-provider-key) or export the
+variable named by setup. A loopback server can run without a key. All three [provider protocols](docs/configuration.md#provider-protocols)
 require streaming and tool calls. The CLI embeds the TypeScript worker. The
 [CI job](docs/github.md) needs Bun and no package install in the reviewed source.
 

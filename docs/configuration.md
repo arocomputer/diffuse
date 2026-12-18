@@ -44,8 +44,42 @@ to consider. Choose a model that supports streaming and tools. To override the d
 file. The table is a snapshot (`store.Snapshot`); refresh it with `./x providers` when
 releasing.
 
-For an OpenCode Go subscription use `diffuse setup --provider opencode-go --model deepseek-v4.1-flash`
-with `OPENCODE_API_KEY` set. The `opencode` preset goes to the separate pay-as-you-go
+## Save a provider key
+
+For an [OpenCode Go subscription](https://opencode.ai/docs/go/), choose the
+Go preset once. If you already configured it, start with login.
+
+```sh
+diffuse setup --provider opencode-go --model deepseek-v4.1-flash
+diffuse auth login
+diffuse doctor
+diffuse auth check
+```
+
+Enter the subscriber's Console API key at the hidden prompt. Login is local.
+It writes or replaces `~/.diffuse/auth-opencode-go.key` in **plain text**
+with file mode `0600` and directory mode `0700`. Other programs running as
+you can read it. Keep the Diffuse home outside Git checkouts and shared or
+synced directories. Use a secret manager and an environment variable if
+you need encrypted storage.
+
+- `diffuse doctor` identifies the active key source offline. A nonempty
+  environment variable takes precedence. Unset it to use the saved key.
+- `diffuse auth check` explicitly sends the effective key to the OpenCode Go
+  usage endpoint. It checks subscription access and the three usage windows
+  without sending source or running a model. It cannot confirm model access.
+  A 401 indicates rejected credentials. For a 403, check the subscription and
+  workspace. A 429 means the usage request was rate-limited.
+- Run login again to rotate the local copy. `diffuse auth logout` deletes
+  the configured provider's saved copy. Revoke a compromised key in the
+  provider console too.
+
+Login and logout apply to built-in hosted presets using their default key
+variable. Custom URLs, local providers and nonstandard `api_key_env` names
+use environment variables only. In CI, set the variable from a secret store.
+Saved keys are separate for each preset even when variable names match.
+
+The `opencode` preset goes to the separate pay-as-you-go
 endpoint. The CLI sends model requests directly and has no dependency on an
 OpenCode installation. For `deepseek-v4.1-flash` on OpenCode Go, Diffuse requests
 low reasoning effort and up to 8,192 completion tokens per turn. Reasoning and

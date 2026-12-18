@@ -160,3 +160,19 @@ func Text(text string) string {
 	}
 	return out.String()
 }
+
+// Password disables echo before showing the prompt and restores terminal
+// settings on Enter, Ctrl-C or EOF.
+func Password(in *os.File, out io.Writer, prompt string) (string, error) {
+	fd := int(in.Fd())
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return "", err
+	}
+	defer term.Restore(fd, state)
+	rw := struct {
+		io.Reader
+		io.Writer
+	}{in, out}
+	return term.NewTerminal(rw, "").ReadPassword(prompt)
+}

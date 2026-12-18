@@ -1,8 +1,7 @@
 // Package config reads and writes the operator's reviewer settings, one flat file at
 // ~/.diffuse/config.toml, and holds the provider table the diffuse reviewer chooses
 // from (providers.go and the generated table.go). Repository files never write or
-// override the config, and provider keys are referenced by environment variable name,
-// never stored.
+// override the config, and keys stay outside config.toml.
 package config
 
 import (
