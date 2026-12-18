@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +26,7 @@ func (s Settings) KeyPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "auth-"+p.ID+".key"), nil
+	return filepath.Join(dir, "auth.json"), nil
 }
 
 func private(info os.FileInfo) bool {
@@ -66,6 +65,25 @@ func (s Settings) LoginPath() (string, error) {
 	}
 	if path == "" {
 		return "", fmt.Errorf("use %s for this configuration", s.APIKeyEnv)
+	}
+	path, err = writablePath(path)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(legacyPath(path, s.Provider)); err == nil {
+		return "", migrateFirst
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if _, err := readAccounts(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func writablePath(path string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return "", err
 	}
 	if err := privateHome(path); err != nil {
 		return "", err
@@ -111,16 +129,32 @@ func ignoredKey(root, dir, name string) bool {
 	return true
 }
 
-// SaveKey replaces only the active preset's key, leaving config.toml untouched.
+// SaveKey updates only the selected preset, leaving the reviewer unchanged.
 func (s Settings) SaveKey(key string) error {
 	if !validKey(key) {
 		return errors.New("expected one nonempty API key without spaces or control characters")
 	}
+	return s.updateKey(key)
+}
+
+// ForgetKey removes the saved key even when the environment overrides it.
+func (s Settings) ForgetKey() error {
+	return s.updateKey("")
+}
+
+func (s Settings) updateKey(key string) error {
 	path, err := s.LoginPath()
 	if err != nil {
 		return err
 	}
-	return home.WriteFile(path, []byte(key))
+	return updateAccounts(path, func(saved accounts) error {
+		if key == "" {
+			delete(saved, s.Provider)
+		} else {
+			saved[s.Provider] = account{Type: "api", Key: key}
+		}
+		return nil
+	})
 }
 
 // Credential returns the effective key and a safe description for doctor.
@@ -140,50 +174,17 @@ func (s Settings) Credential() (key, source string, err error) {
 	if path == "" {
 		return "", missing, nil
 	}
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		return "", missing + "; run 'diffuse auth login' to save a key", nil
-	} else if err != nil {
-		return "", "", err
-	}
-	if err := privateHome(path); err != nil {
-		return "", "", err
-	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	saved, err := readAccounts(path)
 	if err != nil {
 		return "", "", err
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
+	if key = saved[s.Provider].Key; key != "" {
+		return key, "saved key for " + s.Provider, nil
+	}
+	if _, err := os.Lstat(legacyPath(path, s.Provider)); err == nil {
+		return "", "", migrateFirst
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", "", err
 	}
-	if !info.Mode().IsRegular() || !private(info) || info.Sys().(*syscall.Stat_t).Nlink != 1 {
-		return "", "", errors.New("saved key must be a private regular file owned by you (0600, no links)")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxKeyBytes+1))
-	if err != nil {
-		return "", "", err
-	}
-	if !validKey(string(data)) {
-		return "", "", errors.New("invalid saved key; run 'diffuse auth login' to replace it")
-	}
-	return string(data), "saved key for " + s.Provider, nil
-}
-
-// ForgetKey removes the local copy even when an environment override is active.
-func (s Settings) ForgetKey() error {
-	path, err := s.KeyPath()
-	if err != nil {
-		return err
-	}
-	if path == "" {
-		return errors.New("no saved key for this configuration")
-	}
-	if err := privateHome(path); err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
+	return "", missing + "; run 'diffuse auth login' to save a key", nil
 }

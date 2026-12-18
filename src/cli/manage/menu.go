@@ -3,6 +3,7 @@ package manage
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
@@ -24,6 +25,7 @@ func terminalPicker(t *term.Term) picker {
 func chooseProvider(pick picker, ask func(string) string, model string) (config.Settings, error) {
 	settings := config.Settings{Model: model}
 	presets := config.All()
+	saved, _ := config.SavedProviders()
 	var choices []term.Choice
 	for _, p := range presets {
 		detail := p.Name + ", needs " + p.KeyEnv
@@ -33,6 +35,8 @@ func chooseProvider(pick picker, ask func(string) string, model string) (config.
 		note := ""
 		if p.KeyEnv != "" && os.Getenv(p.KeyEnv) != "" {
 			note = p.KeyEnv + " found"
+		} else if slices.Contains(saved, p.ID) {
+			note = "saved key"
 		}
 		choices = append(choices, term.Choice{Label: p.ID, Detail: detail, Note: note})
 	}

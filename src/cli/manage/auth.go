@@ -13,40 +13,79 @@ import (
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-const authUsage = `Usage: diffuse auth <command>
+const authUsage = `Usage: diffuse auth <command> [provider]
 
-  login    Save or replace the configured provider's key using a hidden prompt
-  check    Verify OpenCode Go access and plan limits without a model request
-  logout   Delete the configured provider's saved key on this machine`
+  login     Save or replace a provider key using a hidden prompt
+  list      List providers with saved keys
+  check     Check the key source, plus live usage for OpenCode Go
+  logout    Delete one provider's saved key on this machine
+  migrate   Move older provider key files into auth.json
+
+Login, check and logout default to the configured provider.`
 
 func auth(args []string, out, stderr io.Writer) int {
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprintln(out, authUsage)
-		return 0
+	if len(args) == 1 {
+		switch args[0] {
+		case "--help", "-h":
+			fmt.Fprintln(out, authUsage)
+			return 0
+		case "migrate":
+			if err := config.MigrateKeys(); err != nil {
+				fmt.Fprintln(stderr, "diffuse auth migrate:", err)
+				return 1
+			}
+			fmt.Fprintln(out, "Provider keys are up to date.")
+			return 0
+		case "list":
+			ids, err := config.SavedProviders()
+			if err != nil {
+				fmt.Fprintln(stderr, "diffuse auth list:", err)
+				return 1
+			}
+			if len(ids) == 0 {
+				fmt.Fprintln(out, "No saved providers.")
+			}
+			for _, id := range ids {
+				fmt.Fprintln(out, id)
+			}
+			return 0
+		}
 	}
-	if len(args) != 1 || (args[0] != "login" && args[0] != "logout" && args[0] != "check") {
+	if len(args) < 1 || len(args) > 2 || (args[0] != "login" && args[0] != "logout" && args[0] != "check") {
 		fmt.Fprintln(stderr, authUsage)
 		return 2
 	}
-	s, err := config.Current()
+	var s config.Settings
+	var err error
+	if len(args) == 2 {
+		p, ok := config.Find(args[1])
+		if !ok || p.Local {
+			fmt.Fprintln(stderr, "diffuse auth: choose a built-in hosted provider")
+			return 2
+		}
+		s, err = (config.Settings{Provider: p.ID}).Resolve()
+	} else {
+		s, err = config.Current()
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse auth:", err)
 		return 2
 	}
 	if args[0] == "check" {
-		if s.Provider != "opencode-go" {
-			fmt.Fprintln(stderr, "diffuse auth check: only OpenCode Go supports this check. Use 'diffuse doctor' for local checks.")
-			return 2
-		}
 		key, source, err := s.Credential()
-		if err == nil && key == "" {
+		if err == nil && key == "" && s.NeedsKey() {
 			err = errors.New(source)
 		}
-		if err == nil {
-			fmt.Fprintln(out, "Checking OpenCode Go usage · "+source)
-			err = checkGo(key, &http.Transport{DisableKeepAlives: true})
-		}
 		if err != nil {
+			fmt.Fprintln(stderr, "diffuse auth check:", err)
+			return 1
+		}
+		if s.Provider != "opencode-go" {
+			fmt.Fprintf(out, "%s · %s (local check only)\n", s.Provider, source)
+			return 0
+		}
+		fmt.Fprintln(out, "Checking OpenCode Go usage · "+source)
+		if err := checkGo(key, &http.Transport{DisableKeepAlives: true}); err != nil {
 			fmt.Fprintln(stderr, "diffuse auth check:", err)
 			return 1
 		}
@@ -92,8 +131,8 @@ func auth(args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintln(out, "Saved a local key for "+s.Provider+".")
-	if s.Provider == "opencode-go" && !override {
-		fmt.Fprintln(out, "Run 'diffuse auth check' to verify Go access.")
+	if !override {
+		fmt.Fprintf(out, "Run 'diffuse auth check %s' to check this provider.\n", s.Provider)
 	}
 	return 0
 }

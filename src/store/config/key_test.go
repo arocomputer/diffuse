@@ -39,7 +39,7 @@ func TestSaveKeyInIgnoredDotfilesDirectory(t *testing.T) {
 		t.Fatal("accepted an unignored home")
 	}
 	ignore := filepath.Join(root, ".gitignore")
-	if err := os.WriteFile(ignore, []byte("/.diffuse/auth-opencode-go.key\n"), 0600); err != nil {
+	if err := os.WriteFile(ignore, []byte("/.diffuse/auth.json\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SaveKey("fixture"); err == nil {
@@ -55,7 +55,7 @@ func TestSaveKeyInIgnoredDotfilesDirectory(t *testing.T) {
 	if err := s.SaveKey("replacement"); err == nil {
 		t.Fatal("overwrote a tracked key")
 	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != "fixture" {
+	if saved, err := readAccounts(path); err != nil || saved[s.Provider].Key != "fixture" {
 		t.Fatal("refused replacement changed existing file")
 	}
 }

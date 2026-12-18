@@ -174,7 +174,7 @@ func binaryChange(name string, base, head map[string]File) bool {
 func sensitive(name string, contents ...[]byte) string {
 	lower := strings.ToLower(name)
 	base := path.Base(lower)
-	if base == ".env" || strings.HasPrefix(base, ".env.") || base == "credentials" || base == "credentials.json" || base == "id_rsa" || base == "id_ed25519" || strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") || strings.HasSuffix(base, ".p12") {
+	if base == ".env" || strings.HasPrefix(base, ".env.") || base == "credentials" || base == "credentials.json" || base == "auth.json" || base == "id_rsa" || base == "id_ed25519" || strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") || strings.HasSuffix(base, ".p12") {
 		return "sensitive path"
 	}
 	if base == "agents.md" || base == "claude.md" || base == "opencode.json" || base == "opencode.jsonc" || strings.Contains("/"+lower, "/.claude/") || strings.Contains("/"+lower, "/.opencode/") || strings.Contains("/"+lower, "/.codex/") || base == ".mcp.json" {
