@@ -154,7 +154,9 @@ issues require a partial outcome. JSON retains these assessments in `rechecks`.
 Removals show the base line with `(base)` and carry `"removed": true` in JSON.
 The header shows a suggested change title, range and model. A short description
 precedes the verdict and coverage. Partial reviews explain what was missing.
-Findings appear in severity order, then by path and line. An example in plain
+“No findings recorded” means the reviewer submitted no accepted findings.
+Even a completed review can miss defects. Findings appear in severity order,
+then by path and line. An example in plain
 text follows.
 
 ```text

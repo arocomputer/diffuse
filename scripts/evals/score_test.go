@@ -64,6 +64,19 @@ func TestSummarizeOmitsUndefinedRatesAndCountsNoiseOnCleanCases(t *testing.T) {
 	}
 }
 
+func TestCleanPassRequiresCompletionWithoutFindings(t *testing.T) {
+	runs := []Run{
+		{Case: "clean", Outcome: report.Completed},
+		{Case: "clean", Outcome: report.Partial},
+		{Case: "clean", Outcome: report.Completed, Score: Score{Findings: 1, Unmatched: 1}},
+		{Case: "clean", Outcome: report.Failed},
+	}
+	s := Summarize([]Case{{Name: "clean"}}, runs)
+	if s.CleanRuns != 3 || s.CleanPasses != 1 || s.CleanRunsWithNoise != 1 {
+		t.Fatalf("clean cases = %+v", s)
+	}
+}
+
 func writeCase(t *testing.T, root, name, body string, repo bool) {
 	t.Helper()
 	dir := filepath.Join(root, name)

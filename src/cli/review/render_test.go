@@ -109,7 +109,7 @@ func TestRenderCleanCompleteReview(t *testing.T) {
 	result.Stats.ElapsedMillis = 34_506
 	out := render(t, false, 80, reviewView{Scope: "--working", Reviewer: "gpt-5", ID: "0123456789abcdef"}, result)
 	golden(t, "clean.txt", out)
-	if !strings.Contains(out, "No issues found · 2 of 2 files reviewed") {
+	if !strings.Contains(out, "No findings recorded · 2 of 2 files reviewed") {
 		t.Fatal(out)
 	}
 }
@@ -145,7 +145,7 @@ func TestRenderPartialReviewAlwaysSaysSoWithItsReason(t *testing.T) {
 	result.Report = report.Report{Outcome: report.Partial, Reason: "Stopped before reading the tests.", ReviewedFiles: []string{"a.go", "b.go"}, Findings: []report.Finding{}}
 	result.ChangedFiles = []string{"a.go", "b.go"}
 	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash"}, result)
-	if !strings.Contains(out, "\nPartial review · 2 of 2 files reviewed\n  Stopped before reading the tests.\n") || strings.Contains(out, "\nNo issues found") {
+	if !strings.Contains(out, "\nPartial review · 2 of 2 files reviewed\n  Stopped before reading the tests.\n") || strings.Contains(out, "\nNo findings recorded") {
 		t.Fatalf("a partial review must say so and give its reason:\n%s", out)
 	}
 }

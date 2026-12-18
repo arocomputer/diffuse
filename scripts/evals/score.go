@@ -294,6 +294,7 @@ type Summary struct {
 	Recall             *float64 `json:"recall,omitempty"`
 	CleanRuns          int      `json:"clean_case_runs"`
 	CleanRunsWithNoise int      `json:"clean_case_runs_with_findings"`
+	CleanPasses        int      `json:"clean_case_passes"`
 	ElapsedMillis      int64    `json:"elapsed_millis"`
 	Requests           int      `json:"requests"`
 	PromptTokens       int64    `json:"prompt_tokens"`
@@ -331,6 +332,8 @@ func Summarize(cases []Case, runs []Run) Summary {
 			s.CleanRuns++
 			if r.Score.Findings > 0 {
 				s.CleanRunsWithNoise++
+			} else if r.Outcome == report.Completed {
+				s.CleanPasses++
 			}
 		}
 	}

@@ -115,7 +115,7 @@ func provider(t *testing.T, calls *atomic.Int32, findings ...report.Finding) *ht
 			args = append(args, map[string]any{"side": side, "support": nil, "path": f.Path, "line": f.Line, "title": f.Title, "body": f.Body, "severity": "P1", "evidence": f.Evidence})
 		}
 		names = append(names, "finish")
-		args = append(args, map[string]any{"outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "The change edits code.go."})
+		args = append(args, map[string]any{"new_findings": len(findings), "outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "The change edits code.go."})
 		w.Write(toolTurn(names, args))
 	}))
 	t.Cleanup(server.Close)
@@ -368,7 +368,7 @@ func TestInstructionsReachTheModel(t *testing.T) {
 		}
 		calls.Add(1)
 		seen.Store(request.Instructions)
-		w.Write(toolTurn([]string{"finish"}, []map[string]any{{"outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "The change edits code.go."}}))
+		w.Write(toolTurn([]string{"finish"}, []map[string]any{{"new_findings": 0, "outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "The change edits code.go."}}))
 	}))
 	t.Cleanup(server.Close)
 	t.Chdir(fixture(t))
@@ -425,7 +425,7 @@ func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
 			return
 		}
 		seen.Store(request.Instructions + "|" + request.Guidance)
-		w.Write(toolTurn([]string{"finish"}, []map[string]any{{"outcome": "partial", "reason": "stopping", "title": "Update the example behavior", "summary": "The change edits code.go."}}))
+		w.Write(toolTurn([]string{"finish"}, []map[string]any{{"new_findings": 0, "outcome": "partial", "reason": "stopping", "title": "Update the example behavior", "summary": "The change edits code.go."}}))
 	}))
 	t.Cleanup(server.Close)
 	directory := fixture(t)
@@ -491,7 +491,7 @@ func TestPublishTellsTheReviewerWhatIsAlreadyOnThePullRequest(t *testing.T) {
 			return
 		}
 		seen.Store(request.Instructions + "|" + strings.Join(request.Reported, ","))
-		finish := map[string]any{"outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "Changed the behavior."}
+		finish := map[string]any{"new_findings": 0, "outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "Changed the behavior."}
 		if len(request.Reported) > 0 {
 			check := map[string]any{"index": 1, "status": "fixed", "path": "code.go", "line": 1, "evidence": "after", "reason": "The old behavior has been replaced."}
 			w.Write(toolTurn([]string{"recheck", "finish"}, []map[string]any{check, finish}))

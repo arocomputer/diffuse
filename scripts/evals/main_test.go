@@ -49,7 +49,7 @@ func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 		steps := []struct{ name, arguments string }{
 			{"read", `{"side":"head","path":"a.go","start":1,"count":200}`},
 			{"report", `{"side":"head","support":null,"path":"a.go","line":2,"title":"Defect","body":"Why","severity":"P1","evidence":"var x = 1"}`},
-			{"finish", `{"outcome":"completed","reason":"","title":"Declare x","summary":"The change declares x."}`},
+			{"finish", `{"new_findings":1,"outcome":"completed","reason":"","title":"Declare x","summary":"The change declares x."}`},
 		}
 		if len(payload.Messages) == 2 {
 			steps = steps[:1]
