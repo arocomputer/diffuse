@@ -1,4 +1,4 @@
-name: Triage
+name: triage
 
 # Apply area labels from PR paths and issue form answers.
 on:
@@ -17,7 +17,6 @@ concurrency:
 
 jobs:
   triage:
-    name: Label
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

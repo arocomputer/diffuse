@@ -9,7 +9,7 @@
 # would not. Everything that publishes (the GitHub release and the formula) is one job in the
 # Release environment, which only v0.* tags can use and the owner approves; it holds its own
 # BOT_TOKEN for the tap. docs/development.md#releasing has the whole procedure.
-name: Release
+name: release
 
 on:
   push:
@@ -37,7 +37,6 @@ concurrency:
 
 jobs:
   tag:
-    name: tag the release
     if: github.event_name == 'workflow_dispatch'
     environment:
       name: Automations
@@ -90,8 +89,7 @@ jobs:
           ruby -c "$RUNNER_TEMP/diffuse.rb"
           echo "Dry run: $VERSION builds; nothing was tagged or published."
 
-  validate:
-    name: validate release tag and check source
+  verify:
     if: github.event_name == 'push'
     timeout-minutes: 20
     runs-on: ubuntu-24.04
@@ -124,8 +122,8 @@ jobs:
       - run: ./x check
 
   build:
-    name: build (${{ matrix.goos }}/${{ matrix.goarch }})
-    needs: validate
+    name: build (${{ matrix.goos }}-${{ matrix.goarch }})
+    needs: verify
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:
@@ -165,8 +163,7 @@ jobs:
           path: dist/diffuse_${{ github.ref_name }}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz
           if-no-files-found: error
 
-  release:
-    name: publish the release
+  publish:
     needs: build
     environment:
       name: Release
@@ -232,7 +229,7 @@ jobs:
 
   install:
     name: install (${{ matrix.platform }})
-    needs: release
+    needs: publish
     timeout-minutes: 10
     strategy:
       fail-fast: false

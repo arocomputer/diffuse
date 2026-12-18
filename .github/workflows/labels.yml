@@ -1,4 +1,4 @@
-name: Labels
+name: labels
 
 # Sync shared labels and the areas defined in .github/labels.json.
 on:
@@ -17,7 +17,6 @@ concurrency:
 
 jobs:
   sync:
-    name: Sync labels
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
