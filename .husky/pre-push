@@ -1,0 +1,4 @@
+#!/bin/sh
+# Before each push (Husky): the quick check CI would otherwise fail on after the
+# push. Seconds, not minutes: tests and builds stay in ./x check and CI.
+go vet ./...
