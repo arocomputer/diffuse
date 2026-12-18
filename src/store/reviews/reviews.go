@@ -46,13 +46,14 @@ const maxRecordBytes = 4 << 20
 var idPattern = regexp.MustCompile(`^[a-f0-9]{16}$`)
 
 type Record struct {
-	ID        string               `json:"id"`
-	State     State                `json:"state"`
-	PID       int                  `json:"pid,omitempty"`
-	HeadSHA   string               `json:"head_sha"`
-	CreatedAt time.Time            `json:"created_at"`
-	UpdatedAt time.Time            `json:"updated_at"`
-	Result    *engine.ReviewResult `json:"result,omitempty"`
+	PullRequestURL string               `json:"pull_request_url,omitempty"`
+	ID             string               `json:"id"`
+	State          State                `json:"state"`
+	PID            int                  `json:"pid,omitempty"`
+	HeadSHA        string               `json:"head_sha"`
+	CreatedAt      time.Time            `json:"created_at"`
+	UpdatedAt      time.Time            `json:"updated_at"`
+	Result         *engine.ReviewResult `json:"result,omitempty"`
 }
 
 func (r Record) Effective() State {
@@ -138,7 +139,7 @@ func (s *Store) Begin(id, headSHA string, now time.Time) error {
 }
 
 // Finish accepts one result from the process that claimed this ID.
-func (s *Store) Finish(id string, result engine.ReviewResult, now time.Time) error {
+func (s *Store) Finish(id string, result engine.ReviewResult, pullRequestURL string, now time.Time) error {
 	if !idPattern.MatchString(id) {
 		return fmt.Errorf("invalid review ID")
 	}
@@ -154,6 +155,7 @@ func (s *Store) Finish(id string, result engine.ReviewResult, now time.Time) err
 	if record.State != Running || record.PID != os.Getpid() {
 		return fmt.Errorf("no active review %s in this process", id)
 	}
+	record.PullRequestURL = pullRequestURL
 	record.State, record.PID, record.UpdatedAt, record.Result = State(result.Report.Outcome), 0, now, &result
 	var logErr error
 	if result.Log != "" {

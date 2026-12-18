@@ -18,7 +18,7 @@ import (
 func writeReview(out io.Writer, format string, view reviewView, result engine.ReviewResult) error {
 	switch format {
 	case "markdown":
-		_, err := fmt.Fprintln(out, github.Markdown(result))
+		_, err := fmt.Fprintln(out, github.Markdown(result, view.All))
 		return err
 	case "json":
 		encoder := json.NewEncoder(out)
@@ -72,15 +72,39 @@ func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string)
 		return 0
 	}
 	var text strings.Builder
-	fmt.Fprintf(&text, "Would review %d changed file(s) with %d commentable line(s).\n", len(request.ChangedFiles), len(request.Lines))
-	fmt.Fprintf(&text, "Base %.12s, head %.12s.\nDestination: %s\n", request.Identity.BaseSHA, request.Identity.HeadSHA, term.Text(where))
-	for _, name := range request.ChangedFiles {
-		fmt.Fprintf(&text, "  %s\n", term.Text(name))
+	if dest := term.New(out); dest.Interactive() {
+		t := term.With(&text, true, dest.Colored())
+		t.Header("preview")
+		t.Say("%s", term.Text(where))
+		t.Say("%s", t.Dim(fmt.Sprintf("%.12s → %.12s", request.Identity.BaseSHA, request.Identity.HeadSHA)))
+		t.Blank()
+		excluded := make(map[string]bool, len(request.ExcludedFiles))
+		for _, path := range request.ExcludedFiles {
+			excluded[path] = true
+		}
+		t.Say("%s  %s", t.Bold(plural(len(request.ChangedFiles)-len(excluded), "file")), t.Dim(plural(len(request.Lines), "commentable line")))
+		for _, path := range request.ChangedFiles {
+			if !excluded[path] {
+				t.Say("  %s", term.Text(path))
+			}
+		}
+		for _, e := range prepared.Exclusions() {
+			t.Warn("Withheld", term.Text(e.Path)+" · "+term.Text(e.Reason))
+		}
+		t.Blank()
+		printGuidance(&text, prepared, request, " (from the base revision)")
+		t.Say("%s", t.Dim("Dry run · nothing sent"))
+	} else {
+		fmt.Fprintf(&text, "Would review %d changed file(s) with %d commentable line(s).\n", len(request.ChangedFiles), len(request.Lines))
+		fmt.Fprintf(&text, "Base %.12s, head %.12s.\nDestination: %s\n", request.Identity.BaseSHA, request.Identity.HeadSHA, term.Text(where))
+		for _, name := range request.ChangedFiles {
+			fmt.Fprintf(&text, "  %s\n", term.Text(name))
+		}
+		for _, excluded := range prepared.Exclusions() {
+			fmt.Fprintf(&text, "Withheld: %s (%s)\n", term.Text(excluded.Path), term.Text(excluded.Reason))
+		}
+		printGuidance(&text, prepared, request, " (from the base revision)")
 	}
-	for _, excluded := range prepared.Exclusions() {
-		fmt.Fprintf(&text, "Withheld: %s (%s)\n", term.Text(excluded.Path), term.Text(excluded.Reason))
-	}
-	printGuidance(&text, prepared, request, " (from the base revision)")
 	if _, err := io.WriteString(out, text.String()); err != nil {
 		return 3
 	}

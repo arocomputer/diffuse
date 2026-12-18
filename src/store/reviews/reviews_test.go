@@ -39,7 +39,7 @@ func TestBeginFinishRoundTripAndPrivatePermissions(t *testing.T) {
 	if err != nil || record.State != Running || record.Effective() != Running {
 		t.Fatalf("running record: %+v %v", record, err)
 	}
-	if err := s.Finish(id, result(report.Completed, 2), now.Add(time.Minute)); err != nil {
+	if err := s.Finish(id, result(report.Completed, 2), "", now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	record, err = s.Get(id[:6])
@@ -73,7 +73,7 @@ func TestGetPrefixLatestListAndPrune(t *testing.T) {
 		if err := s.Begin(id, head, base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Finish(id, result(report.Completed, 0), base.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := s.Finish(id, result(report.Completed, 0), "", base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -110,7 +110,7 @@ func TestFinishKeepsOnlyTheNewestRecordsAutomatically(t *testing.T) {
 		if err := s.Begin(id, head, base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Finish(id, result(report.Completed, 0), base.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := s.Finish(id, result(report.Completed, 0), "", base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -138,7 +138,7 @@ func TestUnknownSavedSeverityReadsAsUnrated(t *testing.T) {
 	if err := s.Begin(id, strings.Repeat("a", 40), time.Unix(1000, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Finish(id, saved, time.Unix(1060, 0)); err != nil {
+	if err := s.Finish(id, saved, "", time.Unix(1060, 0)); err != nil {
 		t.Fatal(err)
 	}
 	record, err := s.Get(id)
@@ -174,7 +174,7 @@ func TestFinishKeepsTheLogBesideTheRecord(t *testing.T) {
 	}
 	r := result(report.Completed, 0)
 	r.Log = "$ agent\nexit: 0\n"
-	if err := s.Finish(id, r, now); err != nil {
+	if err := s.Finish(id, r, "", now); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(s.LogPath(id))
@@ -208,10 +208,10 @@ func TestConcurrentReviewsHaveOneHistoryWriter(t *testing.T) {
 	}
 	saved := result(report.Completed, 1)
 	saved.Log = "first log"
-	if err := s.Finish(id, saved, time.Now()); err != nil {
+	if err := s.Finish(id, saved, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Finish(id, result(report.Failed, 0), time.Now()); err == nil {
+	if err := s.Finish(id, result(report.Failed, 0), "", time.Now()); err == nil {
 		t.Fatal("a second finish replaced the saved result")
 	}
 	record, err := s.Get(id)

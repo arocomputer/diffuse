@@ -94,7 +94,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.t.Errorf("unexpected GET %s", path)
 		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		var items []map[string]any
+		items := []map[string]any{}
 		for i := (page - 1) * 100; i < len(list) && i < page*100; i++ {
 			kind, login := "User", "octocat"
 			if list[i].bot {
@@ -214,7 +214,7 @@ func rated() engine.ReviewResult {
 func TestPublishPostsNewFindingsInlineThenTheSummaryAndCheck(t *testing.T) {
 	api := &fakeAPI{}
 	target := setup(t, api)
-	published, err := Publish(context.Background(), target, "id1", rated())
+	published, err := Publish(context.Background(), target, rated())
 	if err != nil || published.Inline != 4 || !published.Summary || !published.CheckRun || strings.Join(api.calls, ",") != "review,comment,check" {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
@@ -249,10 +249,10 @@ func withoutMarkers(text string) string { return markers.ReplaceAllString(text, 
 func TestSummaryCommentIsEditedInPlaceAndCountsReviews(t *testing.T) {
 	api := &fakeAPI{}
 	target := setup(t, api)
-	if _, err := Publish(context.Background(), target, "id1", rated()); err != nil {
+	if _, err := Publish(context.Background(), target, rated()); err != nil {
 		t.Fatal(err)
 	}
-	published, err := Publish(context.Background(), target, "id2", rated())
+	published, err := Publish(context.Background(), target, rated())
 	if err != nil || published.Inline != 0 || published.Repeated != 4 || strings.Join(api.calls, ",") != "review,comment,check,patch,check" || len(api.comments) != 1 {
 		t.Fatalf("published %+v, calls %v, comments %d, err %v", published, api.calls, len(api.comments), err)
 	}
@@ -260,7 +260,7 @@ func TestSummaryCommentIsEditedInPlaceAndCountsReviews(t *testing.T) {
 		t.Fatalf("edited summary = %q", body)
 	}
 	api = &fakeAPI{comments: []posted{{"mine " + summaryMarker + "<!-- diffuse:reviews:9 -->", false, ""}}}
-	if _, err := Publish(context.Background(), setup(t, api), "id1", rated()); err != nil || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Review 1 ·") {
+	if _, err := Publish(context.Background(), setup(t, api), rated()); err != nil || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Review 1 ·") {
 		t.Fatalf("a planted summary marker must be ignored: %v %v", api.calls, err)
 	}
 }
@@ -272,18 +272,32 @@ func TestFindingsAlreadyPostedByABotAreNotRepeated(t *testing.T) {
 		filler[i] = posted{"unrelated", true, ""}
 	}
 	api := &fakeAPI{reviewComments: append(filler, posted{"earlier\n\n" + marker, true, ""})}
-	published, err := Publish(context.Background(), setup(t, api), "id1", result(report.Completed, defect))
+	published, err := Publish(context.Background(), setup(t, api), result(report.Completed, defect))
 	if err != nil || published.Inline != 0 || published.Repeated != 1 || strings.Join(api.calls, ",") != "comment,check" {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
 	api = &fakeAPI{reviewComments: []posted{{"planted " + marker, false, ""}}}
-	published, err = Publish(context.Background(), setup(t, api), "id1", result(report.Completed, defect))
+	published, err = Publish(context.Background(), setup(t, api), result(report.Completed, defect))
 	if err != nil || published.Inline != 1 || published.Repeated != 0 || api.calls[0] != "review" {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
 	api = &fakeAPI{reviews: []posted{{"folded " + marker, true, ""}}}
-	if published, err = Publish(context.Background(), setup(t, api), "id1", result(report.Completed, defect)); err != nil || published.Repeated != 1 {
+	if published, err = Publish(context.Background(), setup(t, api), result(report.Completed, defect)); err != nil || published.Repeated != 1 {
 		t.Fatalf("published %+v, err %v", published, err)
+	}
+}
+
+func TestNullCommentListCannotEstablishAnEmptyHistory(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Error("published without checking history")
+		}
+		fmt.Fprint(w, "null")
+	}))
+	defer api.Close()
+	target := Target{API: api.URL, Repo: "o/r", Number: 7, HeadSHA: head}
+	if _, err := Publish(t.Context(), target, result(report.Completed, defect)); err == nil || !strings.Contains(err.Error(), "unreadable list") {
+		t.Fatalf("expected invalid history, got %v", err)
 	}
 }
 
@@ -297,19 +311,23 @@ func TestEveryPageOfExistingCommentsIsRead(t *testing.T) {
 		return items
 	}
 	api := &fakeAPI{reviewComments: append(filler(550), posted{"earlier\n\n" + marker, true, ""})}
-	published, err := Publish(context.Background(), setup(t, api), "id1", result(report.Completed, defect))
+	published, err := Publish(context.Background(), setup(t, api), result(report.Completed, defect))
 	if err != nil || published.Inline != 0 || published.Repeated != 1 || strings.Join(api.calls, ",") != "comment,check" {
 		t.Fatalf("a marker on page six was missed: published %+v, calls %v, err %v", published, api.calls, err)
 	}
+	api = &fakeAPI{reviewComments: filler(maxPages * 100)}
+	if _, err := Publish(t.Context(), setup(t, api), result(report.Completed)); err != nil {
+		t.Fatalf("exactly at the pagination limit: %v", err)
+	}
 	api = &fakeAPI{reviewComments: filler(maxPages*100 + 1)}
-	if _, err := Publish(context.Background(), setup(t, api), "id1", result(report.Completed, defect)); err == nil || len(api.calls) != 0 {
+	if _, err := Publish(context.Background(), setup(t, api), result(report.Completed, defect)); err == nil || len(api.calls) != 0 {
 		t.Fatalf("a listing past the limit must publish nothing: %v %v", err, api.calls)
 	}
 }
 
 func TestModelTextIsNeutralizedInEveryBody(t *testing.T) {
 	api := &fakeAPI{}
-	if _, err := Publish(context.Background(), setup(t, api), "id1", result(report.Completed, defect)); err != nil {
+	if _, err := Publish(context.Background(), setup(t, api), result(report.Completed, defect)); err != nil {
 		t.Fatal(err)
 	}
 	inline := api.bodies["review"]["comments"].([]any)[0].(map[string]any)["body"].(string)
@@ -331,19 +349,27 @@ func TestModelTextIsNeutralizedInEveryBody(t *testing.T) {
 func TestMarkersOfAnotherBotAreIgnoredAndAnUneditableSummaryIsReplaced(t *testing.T) {
 	marker := "<!-- diffuse:finding:" + report.Fingerprint(defect) + " -->"
 	api := &fakeAPI{reviewComments: []posted{{"theirs " + marker, true, "other[bot]"}}, comments: []posted{{"theirs " + summaryMarker + "<!-- diffuse:reviews:9 -->", true, "other[bot]"}}}
-	published, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed, defect))
+	published, err := Publish(context.Background(), setup(t, api), result(report.Completed, defect))
 	if err != nil || published.Inline != 1 || published.Repeated != 0 || strings.Join(api.calls, ",") != "review,comment,check" || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Review 1 ·") {
 		t.Fatalf("published %+v, calls %v, comments %d, err %v", published, api.calls, len(api.comments), err)
 	}
 	api = &fakeAPI{reviewComments: []posted{{"theirs " + marker, true, "other[bot]"}}, comments: []posted{{"theirs " + summaryMarker + "<!-- diffuse:reviews:9 -->", true, "other[bot]"}}}
 	target := setup(t, api)
 	target.BotLogin = "other[bot]"
-	if published, err := Publish(context.Background(), target, "id", result(report.Completed, defect)); err != nil || published.Repeated != 1 || strings.Join(api.calls, ",") != "patch,check" || !strings.Contains(api.comments[0].body, "Review 10 ·") {
+	if published, err := Publish(context.Background(), target, result(report.Completed, defect)); err != nil || published.Repeated != 1 || strings.Join(api.calls, ",") != "patch,check" || !strings.Contains(api.comments[0].body, "Review 10 ·") {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
 	api = &fakeAPI{patchStatus: http.StatusForbidden, comments: []posted{{"mine " + summaryMarker + "<!-- diffuse:reviews:3 -->", true, ""}}}
-	if published, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed)); err != nil || !published.Summary || strings.Join(api.calls, ",") != "patch-refused,comment,check" || len(api.comments) != 2 {
+	if published, err := Publish(context.Background(), setup(t, api), result(report.Completed)); err != nil || !published.Summary || strings.Join(api.calls, ",") != "patch-refused,comment,check" || len(api.comments) != 2 || !strings.Contains(api.comments[1].body, "Review 4 ·") {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
+	}
+}
+
+func TestTemporaryEditFailureDoesNotDuplicateSummary(t *testing.T) {
+	api := &fakeAPI{patchStatus: http.StatusBadGateway, comments: []posted{{summaryMarker, true, ""}}}
+	_, err := Publish(t.Context(), setup(t, api), result(report.Completed))
+	if err == nil || len(api.comments) != 1 || strings.Join(api.calls, ",") != "patch-refused" {
+		t.Fatalf("calls %v, comments %d, err %v", api.calls, len(api.comments), err)
 	}
 }
 
@@ -352,7 +378,7 @@ func TestTheNewestSummaryIsEditedAndAnOldUneditableOneIsNotReplacedAgain(t *test
 		{"old " + summaryMarker + "<!-- diffuse:reviews:3 -->", true, ""},
 		{"successor " + summaryMarker + "<!-- diffuse:reviews:4 -->", true, ""},
 	}}
-	published, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed))
+	published, err := Publish(context.Background(), setup(t, api), result(report.Completed))
 	if err != nil || !published.Summary || strings.Join(api.calls, ",") != "patch,check" || len(api.comments) != 2 {
 		t.Fatalf("published %+v, calls %v, comments %d, err %v", published, api.calls, len(api.comments), err)
 	}
@@ -363,12 +389,36 @@ func TestTheNewestSummaryIsEditedAndAnOldUneditableOneIsNotReplacedAgain(t *test
 
 func TestPublishFoldsFindingsIntoTheBodyWhenGitHubRejectsTheLines(t *testing.T) {
 	api := &fakeAPI{rejectLines: true}
-	published, err := Publish(context.Background(), setup(t, api), "id2", result(report.Completed, defect))
+	published, err := Publish(context.Background(), setup(t, api), result(report.Completed, defect))
 	if err != nil || published.Inline != 0 || published.InBody != 1 || strings.Join(api.calls, ",") != "review-rejected,review,comment,check" {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
 	if body := api.bodies["review"]["body"].(string); !strings.Contains(body, "a.go:3") || strings.Contains(body, "@octocat") || !strings.Contains(body, "<!-- diffuse:finding:"+report.Fingerprint(defect)+" -->") {
 		t.Fatalf("body = %q", body)
+	}
+}
+
+func TestFoldedReviewSplitsWhenTitlesAndLocationsAloneExceedLimit(t *testing.T) {
+	var findings []report.Finding
+	for i := range 110 {
+		findings = append(findings, report.Finding{
+			Path: strings.Repeat("directory/", 28) + fmt.Sprintf("file%d.go", i),
+			Line: 1, Title: strings.Repeat("文", 110), Body: "Impact", Evidence: "line",
+		})
+	}
+	api := &fakeAPI{rejectLines: true}
+	target := setup(t, api)
+	review := result(report.Completed, findings...)
+	if _, err := Publish(t.Context(), target, review); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range api.reviews {
+		if len(r.body) > maxBodyBytes {
+			t.Fatalf("oversized fallback body of %d bytes", len(r.body))
+		}
+	}
+	if again, err := Publish(t.Context(), target, review); err != nil || again.Repeated != len(findings) {
+		t.Fatalf("missing fallback markers: %+v %v", again, err)
 	}
 }
 
@@ -378,7 +428,7 @@ func TestFoldedReviewKeepsEveryMarkerWhenTruncated(t *testing.T) {
 		findings = append(findings, report.Finding{Path: fmt.Sprintf("pkg/file%d.go", i), Line: i + 1, Severity: report.P0, Title: fmt.Sprintf("Finding %d", i), Body: strings.Repeat("x", 4000), Evidence: fmt.Sprintf("line %d", i)})
 	}
 	api := &fakeAPI{rejectLines: true}
-	published, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed, findings...))
+	published, err := Publish(context.Background(), setup(t, api), result(report.Completed, findings...))
 	if err != nil || published.InBody != 16 {
 		t.Fatalf("published %+v, err %v", published, err)
 	}
@@ -394,7 +444,7 @@ func TestFoldedReviewKeepsEveryMarkerWhenTruncated(t *testing.T) {
 	if strings.Contains(withoutMarkers(body), "Diffuse") {
 		t.Fatalf("the review body names the product: %.80q", body)
 	}
-	published, err = Publish(context.Background(), setup(t, api), "id", result(report.Completed, findings...))
+	published, err = Publish(context.Background(), setup(t, api), result(report.Completed, findings...))
 	if err != nil || published.Repeated != 16 {
 		t.Fatalf("a second run must see every folded finding: %+v, err %v", published, err)
 	}
@@ -404,11 +454,11 @@ func TestPublishRefusesAReviewOfAnotherCommit(t *testing.T) {
 	api := &fakeAPI{}
 	stale := result(report.Completed, defect)
 	stale.Report.Identity.HeadSHA = strings.Repeat("c", 40)
-	if _, err := Publish(context.Background(), setup(t, api), "id", stale); err == nil || len(api.calls) != 0 {
+	if _, err := Publish(context.Background(), setup(t, api), stale); err == nil || len(api.calls) != 0 {
 		t.Fatalf("published a review of a different commit: %v %v", err, api.calls)
 	}
 	api = &fakeAPI{prHead: strings.Repeat("d", 40)}
-	if _, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed, defect)); err == nil || !strings.Contains(err.Error(), "is not the pull request head dddddddddddd") || len(api.calls) != 0 {
+	if _, err := Publish(context.Background(), setup(t, api), result(report.Completed, defect)); err == nil || !strings.Contains(err.Error(), "is not the pull request head dddddddddddd") || len(api.calls) != 0 {
 		t.Fatalf("published a review of a superseded head: %v %v", err, api.calls)
 	}
 }
@@ -419,7 +469,7 @@ func TestPushDuringPublicationStopsRemainingWrites(t *testing.T) {
 		{"/repos/o/r/issues/7/comments", "review"},
 	} {
 		api := &fakeAPI{pushAfterPath: test.after}
-		_, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed, defect))
+		_, err := Publish(context.Background(), setup(t, api), result(report.Completed, defect))
 		if err == nil || !strings.Contains(err.Error(), "pull request moved on") || strings.Join(api.calls, ",") != test.writes {
 			t.Fatalf("push after %s: writes %v, error %v", test.after, api.calls, err)
 		}
@@ -430,7 +480,7 @@ func TestPartialReviewSaysSoInTheSummaryAndTheCheck(t *testing.T) {
 	api := &fakeAPI{}
 	partial := result(report.Partial)
 	partial.Report.Reason = "Stopped before reading the tests."
-	if _, err := Publish(context.Background(), setup(t, api), "id", partial); err != nil {
+	if _, err := Publish(context.Background(), setup(t, api), partial); err != nil {
 		t.Fatal(err)
 	}
 	if body := api.bodies["comment"]["body"].(string); !strings.Contains(body, "> [!WARNING]\n> **Partial review** · Stopped before reading the tests.") || strings.Contains(body, "No issues") {
@@ -446,7 +496,7 @@ func TestPartialReviewSaysSoInTheSummaryAndTheCheck(t *testing.T) {
 func TestOutcomesMapToHonestChecksAndCancelledPostsNothingElse(t *testing.T) {
 	for outcome, want := range map[report.Outcome]string{report.Completed: "success", report.Partial: "neutral", report.Failed: "failure", report.Cancelled: "cancelled"} {
 		api := &fakeAPI{}
-		if _, err := Publish(context.Background(), setup(t, api), "id", result(outcome)); err != nil {
+		if _, err := Publish(context.Background(), setup(t, api), result(outcome)); err != nil {
 			t.Fatal(outcome, err)
 		}
 		if api.bodies["check"]["conclusion"] != want {
@@ -463,7 +513,7 @@ func TestOutcomesMapToHonestChecksAndCancelledPostsNothingElse(t *testing.T) {
 	completed := rated()
 	completed.Report.Outcome, completed.Report.Reason = report.Completed, ""
 	completed.Report.ReviewedFiles, completed.Exclusions = completed.ChangedFiles, nil
-	if _, err := Publish(context.Background(), setup(t, api), "id", completed); err != nil {
+	if _, err := Publish(context.Background(), setup(t, api), completed); err != nil {
 		t.Fatal(err)
 	}
 	if check := api.bodies["check"]; check["conclusion"] != "neutral" || check["output"].(map[string]any)["title"] != "4 issues (1 P0, 1 P1, 1 P2) · 5 of 5 files reviewed" {
@@ -473,7 +523,7 @@ func TestOutcomesMapToHonestChecksAndCancelledPostsNothingElse(t *testing.T) {
 
 func TestMissingCheckPermissionDoesNotFailPublication(t *testing.T) {
 	api := &fakeAPI{checkStatus: http.StatusForbidden}
-	published, err := Publish(context.Background(), setup(t, api), "id", result(report.Completed))
+	published, err := Publish(context.Background(), setup(t, api), result(report.Completed))
 	if err != nil || published.CheckRun || !published.Summary || strings.Join(api.calls, ",") != "comment" {
 		t.Fatalf("published %+v, calls %v, err %v", published, api.calls, err)
 	}
@@ -503,13 +553,17 @@ func TestTargetFromEnvReadsActionsEventAndRejectsUnsafeValues(t *testing.T) {
 	if target, err = TargetFromEnv(func(k string) string { return env[k] }, read); err != nil || target.Number != 4 || target.BotLogin != "app[bot]" {
 		t.Fatalf("explicit target: %+v %v", target, err)
 	}
+	env["DIFFUSE_GITHUB_PR"] = "4.5"
+	if _, err := TargetFromEnv(func(k string) string { return env[k] }, read); err == nil {
+		t.Fatal("accepted a partial PR number")
+	}
 }
 
 func TestPersistentIssueKeepsCheckNeutralWithoutReposting(t *testing.T) {
 	api := &fakeAPI{}
 	review := result(report.Completed)
 	review.Report.Rechecks = []report.Recheck{{Previous: "a.go:1 Incorrect sum", Status: "persists", Path: "a.go", Line: 4, Evidence: "a - b", Reason: "The function still subtracts."}}
-	if _, err := Publish(t.Context(), setup(t, api), "id", review); err != nil {
+	if _, err := Publish(t.Context(), setup(t, api), review); err != nil {
 		t.Fatal(err)
 	}
 	summary := api.bodies["comment"]["body"].(string)

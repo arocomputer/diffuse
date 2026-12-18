@@ -30,8 +30,7 @@ func inlineComments(findings []report.Finding) []comment {
 	return comments
 }
 
-// foldFindings trims explanations to GitHub's size limit while preserving every fingerprint.
-func foldFindings(findings []report.Finding) string {
+func foldFindings(findings []report.Finding) []string {
 	fold := func(limit int) string {
 		var body strings.Builder
 		body.WriteString(count(len(findings), "new issue") + ".")
@@ -42,14 +41,19 @@ func foldFindings(findings []report.Finding) string {
 	}
 	body := fold(maxFindingBytes)
 	if len(body) <= maxBodyBytes {
-		return body
+		return []string{body}
+	}
+	fixed := len(fold(0))
+	if fixed > maxBodyBytes && len(findings) > 1 {
+		mid := len(findings) / 2
+		return append(foldFindings(findings[:mid]), foldFindings(findings[mid:])...)
 	}
 	// Escaping mentions and media can expand the text past GitHub's limit.
-	limit := max((maxBodyBytes-len(fold(0)))/len(findings), 0)
+	limit := max((maxBodyBytes-fixed)/len(findings), 0)
 	for body = fold(limit); len(body) > maxBodyBytes && limit > 0; body = fold(limit) {
 		limit = limit * 3 / 4
 	}
-	return body
+	return []string{body}
 }
 
 func recordingLink(f report.Finding) string {
