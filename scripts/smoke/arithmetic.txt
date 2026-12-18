@@ -1,3 +1,2 @@
 sum(a, b)
-return a - b
-wait
+return a + b
