@@ -1,0 +1,59 @@
+name: Delivery exercise
+on:
+  pull_request:
+    branches: [test/delivery-base-63]
+    types: [opened, ready_for_review, synchronize]
+permissions: {}
+jobs:
+  review:
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'fschrhunt' &&
+      startsWith(github.head_ref, 'test/delivery-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+          no-cache: true
+      - name: Build the trusted revision
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir "$RUNNER_TEMP/source"
+          git archive "$BASE" | tar -x -C "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          go build -trimpath -o "$RUNNER_TEMP/diffuse" .
+          "$RUNNER_TEMP/diffuse" setup --provider custom --endpoint http://127.0.0.1:18393/v1/chat/completions --model scripted
+      - name: Publish the synthetic review
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          env -i PATH="$PATH" python3 -I "$RUNNER_TEMP/source/scripts/smoke/delivery.py" &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          sleep 1
+          result=0
+          "$RUNNER_TEMP/diffuse" review --base "$BASE" --publish 2>"$RUNNER_TEMP/diagnostic" || result=$?
+          cat "$RUNNER_TEMP/diagnostic"
+          case "$result" in
+            0|1) grep -q 'Published to ' "$RUNNER_TEMP/diagnostic" ;;
+            3) grep -q 'the pull request moved on' "$RUNNER_TEMP/diagnostic" ;;
+            *) exit "$result" ;;
+          esac
