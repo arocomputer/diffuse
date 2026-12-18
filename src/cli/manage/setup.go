@@ -17,6 +17,8 @@ import (
 func Run(args []string, stdout, stderr io.Writer) int {
 	rest := args[1:]
 	switch args[0] {
+	case "settings":
+		return settings(rest, stdout, stderr)
 	case "auth":
 		return auth(rest, stdout, stderr)
 	case "setup":

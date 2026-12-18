@@ -24,14 +24,15 @@ type command struct {
 var reviewFlagNames = []string{"--base", "--working", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
 
 var catalog = []command{
+	{"settings", "manage reviewer settings", []string{"--refresh"}, nil, nil},
 	{"setup", "configure the model provider", []string{"--provider", "--model", "--endpoint"}, nil, map[string][]string{
 		"--provider": providerChoices(),
 	}},
 	{"review", "review your changes", reviewFlagNames, []string{"show"}, nil},
-	{"auth", "manage saved provider keys", nil, []string{"login", "list", "check", "logout", "migrate"}, nil},
+	{"auth", "manage saved provider keys", []string{"--offline"}, []string{"login", "list", "check", "logout", "migrate"}, nil},
 	{"doctor", "check the reviewer works", []string{"--format"}, nil, nil},
 	{"update", "update diffuse", []string{"--check"}, nil, nil},
-	{"uninstall", "remove reviews, keys and config with --all", []string{"--dry-run", "--all", "--yes"}, nil, nil},
+	{"uninstall", "remove reviews, keys, cache and config with --all", []string{"--dry-run", "--all", "--yes"}, nil, nil},
 	{"paths", "show where diffuse keeps things", nil, nil, nil},
 	{"completions", "print a shell completion script", nil, []string{"bash", "zsh", "fish"}, nil},
 	{"version", "print the version", nil, nil, nil},

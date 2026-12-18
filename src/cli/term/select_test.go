@@ -17,7 +17,7 @@ func TestKeysAreParsedFromRawTerminalInput(t *testing.T) {
 		"\x03":           {keyCancel},
 		"\x1b[1;5C":      nil, // an unrelated key sequence is swallowed whole
 	} {
-		got := parseKeys([]byte(input))
+		got := parseKeys([]byte(input), false)
 		if len(got) != len(want) {
 			t.Fatalf("%q: got %v, want %v", input, got, want)
 		}
@@ -88,10 +88,10 @@ func TestASplitArrowKeyIsNotMistakenForEscape(t *testing.T) {
 		}
 	}
 	// Joined, the pieces are an arrow; alone, the first piece is Esc.
-	if keys := parseKeys([]byte("\x1b[B")); len(keys) != 1 || keys[0] != keyDown {
+	if keys := parseKeys([]byte("\x1b[B"), false); len(keys) != 1 || keys[0] != keyDown {
 		t.Fatalf("joined arrow = %v", keys)
 	}
-	if keys := parseKeys([]byte("\x1b")); len(keys) != 1 || keys[0] != keyCancel {
+	if keys := parseKeys([]byte("\x1b"), false); len(keys) != 1 || keys[0] != keyCancel {
 		t.Fatalf("a lone ESC must still cancel once nothing follows: %v", keys)
 	}
 }

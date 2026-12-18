@@ -16,13 +16,14 @@ import (
 
 const usage = `Usage: diffuse <command>
 
+  settings     Manage providers, default model, shortlist and timeout
   setup        Configure the model provider and model
   auth         Manage saved provider keys (login, list, check, logout, migrate)
   review       Review your changes; 'diffuse review --help' lists the options
                review show [ID]   reopen a saved review
   doctor       Check the reviewer works, without calling a model
   update       Update diffuse. --check only reports diffuse versions
-  uninstall    Remove reviews, keys and config with --all (--dry-run shows it first)
+  uninstall    Remove reviews, keys, cache and config with --all (--dry-run shows it first)
   paths        Show where diffuse keeps things, and how big they are
   completions  bash | zsh | fish
   version
@@ -34,6 +35,7 @@ Run 'diffuse review --dry-run' first to see exactly what, and where.
 // commands maps each command name to the package that handles it; every handler
 // receives the full argument list, its own name first.
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
+	"settings":    manage.Run,
 	"setup":       manage.Run,
 	"auth":        manage.Run,
 	"doctor":      manage.Run,
