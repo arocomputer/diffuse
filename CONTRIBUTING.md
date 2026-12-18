@@ -4,11 +4,8 @@ V2 is under active development. See the [README](README.md) for what exists and 
 does not, and [development](docs/development.md) for the build, test and release process.
 
 **License.** Diffuse is licensed under the [Apache License 2.0](LICENSE). By submitting
-a contribution you agree it is licensed under those terms (Apache-2.0 section 5), and
-you certify the [Developer Certificate of Origin](https://developercertificate.org/):
-sign off every commit with `git commit -s`, which adds a `Signed-off-by:` line with
-your real name and email. CI checks every commit in a pull request for it. Do not contribute code you did not write or are not allowed
-to license this way, and do not copy or translate code from the `v1` branch, which has
+a contribution you agree it is licensed under those terms (Apache-2.0 section 5). Do
+not contribute code you did not write or are not allowed to license this way, and do not copy or translate code from the `v1` branch, which has
 a different license. Direct licensing questions to **legal@aro.computer** and general
 inquiries to **contact@aro.computer**. Report vulnerabilities only through the private
 security channel described below.
