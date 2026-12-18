@@ -9,7 +9,8 @@ usage() {
     cat <<'USAGE'
 Usage: ./x <command>
 
-  setup            fetch Go modules and install locked Bun dependencies
+  setup            fetch Go modules, install locked Bun dependencies and the
+                   pre-commit hook (Husky)
   check            run the platform suite: format, worker, docs, modules,
                    vet, race tests, native packaging and CLI smoke test
   worker [--check] rebuild the embedded worker, or verify types, license and bundle
@@ -75,6 +76,7 @@ case "$command" in
     setup)
         go mod download
         bun install --frozen-lockfile --ignore-scripts
+        bunx husky@9.1.7
         ;;
     check)
         ./x fmt --check

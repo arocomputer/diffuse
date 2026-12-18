@@ -22,6 +22,6 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: arocomputer/actions/report@14ff3b4e8358b05582c0a540bcf21d06e5ce393f # v1.1.0
+      - uses: arocomputer/actions/report@a36d21a312694625a5b2d8427721a049143c7e84 # report/v1.0.0
         with:
           token: ${{ github.token }}
