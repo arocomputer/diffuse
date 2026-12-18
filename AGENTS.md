@@ -46,7 +46,7 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
   never use `git add .` or `git add -A`. Never bypass hooks or branch protection.
 - V2 is Apache-2.0. Do not copy or translate v1 implementation (a different
   license), and do not add dependencies whose license is not permissive;
-  `./x check` enforces the allowed set. Sign off commits (`git commit -s`).
+  `./x check` enforces the allowed set.
 - Keep solutions small. Do not add dependencies, services, configuration layers,
   an SDK, or public extension contracts without a concrete need.
 - Document public contracts and non-obvious constraints or reasons. Omit comments
@@ -111,7 +111,7 @@ See [development](docs/development.md) for what the checks do and do not prove.
 Keep workflow actions pinned by commit SHA. Local checks and CI must use
 the same `./x` commands. Keep the required check names `Lint workflows`, `Scan for secrets`
 and `v2-ci`. The aggregate must fail closed when
-required jobs fail, cancel or skip (`signoff` skips outside pull requests).
+required jobs fail, cancel or skip.
 Main's ruleset is `.github/rulesets/main.json`: change it on GitHub too, then run
 `sh .github/rulesets/check.sh`. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.

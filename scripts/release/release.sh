@@ -47,7 +47,7 @@ if [ "$count" -eq 0 ]; then
         { print }
     ' CHANGELOG.md > "$work/CHANGELOG.md"
     git -C "$work" add CHANGELOG.md
-    git -C "$work" commit -s -qm "release: $tag"
+    git -C "$work" commit -qm "release: $tag"
     git -C "$work" push -q -u origin "$branch"
     (cd "$work" && gh pr create --base main --head "$branch" --title "release: $tag" \
         --body "Prepare the changelog for $tag. After merging, run scripts/release/release.sh $tag on main.")
