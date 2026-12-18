@@ -45,9 +45,13 @@ func TestSavedKeyPrecedenceAndLogout(t *testing.T) {
 	if _, err := harness.Open(); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"doctor", "--format", "json"}, {"paths"}, {"uninstall", "--dry-run"}} {
+	for _, args := range [][]string{{"doctor", "--format", "json"}, {"auth", "list"}, {"paths"}, {"uninstall", "--dry-run"}} {
+		want := "auth.json"
+		if args[0] == "doctor" || args[0] == "auth" {
+			want = "opencode-go"
+		}
 		code, out, msg := invoke(t, args...)
-		if code != 0 || strings.Contains(out+msg, "synthetic") || !strings.Contains(out, "opencode-go") {
+		if code != 0 || strings.Contains(out+msg, "synthetic") || !strings.Contains(out, want) {
 			t.Errorf("%v did not describe saved credentials safely", args)
 		}
 	}
@@ -159,5 +163,58 @@ func TestGoAccessCheck(t *testing.T) {
 		if calls != 1 || (err == nil) != (tc.want == "") || err != nil && (!strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private")) {
 			t.Errorf("status %d: %v", tc.status, err)
 		}
+	}
+}
+
+func TestMigratePreservesOtherAccountsAndSelectedReviewer(t *testing.T) {
+	s := savedGo(t)
+	path, _ := s.KeyPath()
+	dir := filepath.Dir(path)
+	old := filepath.Join(dir, "auth-anthropic.key")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	if err := os.WriteFile(old, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if code, _, msg := invoke(t, "auth", "migrate"); code != 0 || exists(old) {
+			t.Fatalf("migration failed %v", msg)
+		}
+	}
+	if code, out, _ := invoke(t, "auth", "list"); code != 0 || out != "anthropic\nopencode-go\n" {
+		t.Fatal("unexpected saved providers")
+	}
+	if code, out, _ := invoke(t, "auth", "check", "anthropic"); code != 0 || !strings.Contains(out, "local check only") || strings.Contains(out, "fixture") {
+		t.Fatal("unexpected offline check")
+	}
+	if code, _, _ := invoke(t, "auth", "logout", "anthropic"); code != 0 {
+		t.Fatal("logout failed")
+	}
+	current, err := config.Current()
+	if err != nil || current.Provider != s.Provider {
+		t.Fatal("reviewer changed")
+	}
+	if key, _, err := current.Credential(); err != nil || key != "synthetic" {
+		t.Fatal("logout affected another account")
+	}
+	if code, out, _ := invoke(t, "auth", "list"); code != 0 || out != "opencode-go\n" {
+		t.Fatal("logout did not remove just the selected account")
+	}
+}
+
+func TestMigrationConflictLeavesBothFilesAlone(t *testing.T) {
+	s := savedGo(t)
+	path, _ := s.KeyPath()
+	old := filepath.Join(filepath.Dir(path), "auth-opencode-go.key")
+	if err := os.WriteFile(old, []byte("different"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, msg := invoke(t, "auth", "migrate"); code == 0 || strings.Contains(out+msg, "different") {
+		t.Fatal("unsafe conflict handling")
+	}
+	if data, err := os.ReadFile(old); err != nil || string(data) != "different" {
+		t.Fatal("lost previous key")
+	}
+	if key, _, err := s.Credential(); err != nil || key != "synthetic" {
+		t.Fatal("stored key replaced")
 	}
 }

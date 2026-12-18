@@ -32,7 +32,11 @@ func WriteFile(name string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(dir, ".write-*"+filepath.Ext(name))
+	suffix := filepath.Ext(name)
+	if filepath.Base(name) == "auth.json" {
+		suffix = ".key"
+	}
+	temporary, err := os.CreateTemp(dir, ".write-*"+suffix)
 	if err != nil {
 		return err
 	}

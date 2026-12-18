@@ -2,7 +2,7 @@
 
 ```text
 diffuse setup        choose a provider and model
-diffuse auth         login, check OpenCode Go access or logout
+diffuse auth         login, list, check, logout or migrate saved keys
 diffuse review       review your changes        (review show [ID] reopens a saved one)
 diffuse doctor       check the reviewer works, without calling a model
 diffuse update       update Diffuse. --check only reports Diffuse versions
@@ -16,7 +16,7 @@ On a terminal the first review offers setup. Choose a provider and supply a
 model if it lacks a default. For scripts use `diffuse setup --provider <id>`
 with optional `--model M`. A custom provider needs both `--model M` and
 `--endpoint URL`. Run `diffuse doctor` to check the setup without calling a
-model. Use [diffuse auth login](configuration.md#save-a-provider-key) to save a hosted provider key.
+model. Use [diffuse auth login](configuration.md#save-a-provider-key) to add a provider key and `diffuse auth list` to see saved accounts.
 
 ## Install after the first release (proposed)
 

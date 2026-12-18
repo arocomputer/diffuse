@@ -41,7 +41,7 @@ fields. A match binds data; it is not a signature or proof of correctness.
 Before any provider sees source, both revisions are filtered by a policy the operator
 controls, never the repository:
 
-- `.env` and `.env.*`, credential filenames, private-key files, and common agent
+- `.env` and `.env.*`, credential filenames such as `auth.json`, private-key files, and common agent
   instruction and configuration paths;
 - content with private-key markers or selected GitHub and AWS credential formats;
 - a changed file that is binary (not valid UTF-8, or holding a NUL byte) on either
