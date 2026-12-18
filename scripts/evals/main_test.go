@@ -46,17 +46,22 @@ func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 			t.Error("unexpected provider payload")
 			return
 		}
-		// One turn of tool calls: read the changed file, report the one finding, finish.
-		var calls []map[string]any
-		for i, c := range []struct{ name, arguments string }{
+		steps := []struct{ name, arguments string }{
 			{"read", `{"side":"head","path":"a.go","start":1,"count":200}`},
-			{"report", `{"path":"a.go","line":2,"title":"Defect","body":"Why","severity":"P1","evidence":"var x = 1"}`},
-			{"finish", `{"outcome":"completed","reason":"","summary":"The change declares x."}`},
-		} {
+			{"report", `{"side":"head","support":null,"path":"a.go","line":2,"title":"Defect","body":"Why","severity":"P1","evidence":"var x = 1"}`},
+			{"finish", `{"outcome":"completed","reason":"","title":"Declare x","summary":"The change declares x."}`},
+		}
+		if len(payload.Messages) == 2 {
+			steps = steps[:1]
+		} else {
+			steps = steps[1:]
+		}
+		var calls []map[string]any
+		for i, c := range steps {
 			calls = append(calls, map[string]any{"id": fmt.Sprintf("call_%d", i), "type": "function", "function": map[string]string{"name": c.name, "arguments": c.arguments}})
 		}
-		body, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "tool_calls", "message": map[string]any{"role": "assistant", "content": "", "tool_calls": calls}}}})
-		w.Write(body)
+		body, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "tool_calls", "delta": map[string]any{"tool_calls": calls}}}})
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", body)
 	}))
 	t.Cleanup(server.Close)
 
@@ -65,7 +70,7 @@ func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := config.Save(path, config.Settings{Kind: "diffuse", Provider: "custom", Endpoint: server.URL + "/v1/chat/completions", Model: "fake"}); err != nil {
+	if err := config.Save(path, config.Settings{Provider: "custom", Endpoint: server.URL + "/v1/chat/completions", Model: "fake"}); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
@@ -86,7 +91,7 @@ func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 		t.Fatalf("run: %d %s %s", code, out.String(), diagnostic.String())
 	}
 	s := result.Summary
-	if len(result.Runs) != 4 || calls.Load() != 4 || s.Matched != 2 || s.Unmatched != 2 || s.Missed != 0 || s.CleanRunsWithNoise != 2 || s.Precision != 0.5 || s.Recall != 1 {
+	if len(result.Runs) != 4 || calls.Load() != 8 || s.Matched != 2 || s.Unmatched != 2 || s.Missed != 0 || s.CleanRunsWithNoise != 2 || s.Precision != 0.5 || s.Recall != 1 {
 		t.Fatalf("summary = %+v, runs %d, calls %d", s, len(result.Runs), calls.Load())
 	}
 	out.Reset()
@@ -98,5 +103,28 @@ func TestEvalToolScoresAProfileAgainstLabelledCases(t *testing.T) {
 	}
 	if code := run([]string{"-repeat", "0", root}, &out, &diagnostic); code != 2 {
 		t.Fatalf("a bad repeat exits %d, want 2", code)
+	}
+}
+
+// A billing rejection should neither repeat across cases nor score as a missed bug.
+func TestProviderPaymentRequiredStopsEvaluation(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusPaymentRequired)
+	}))
+	defer server.Close()
+	t.Setenv("DIFFUSE_HOME", t.TempDir())
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Save(path, config.Settings{Provider: "custom", Endpoint: server.URL, Model: "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostic bytes.Buffer
+	code := run([]string{"-repeat", "3", "../../evals/defects/empty-search"}, &out, &diagnostic)
+	if code != 3 || calls.Load() != 1 || !strings.Contains(diagnostic.String(), "HTTP 402") || !strings.Contains(out.String(), "recall n/a") {
+		t.Fatalf("code=%d calls=%d %s %s", code, calls.Load(), out.String(), diagnostic.String())
 	}
 }

@@ -9,7 +9,7 @@ usage() {
     cat <<'USAGE'
 Usage: ./x <command>
 
-  worker           rebuild the embedded OpenAI Responses worker with Bun
+  worker           rebuild the embedded provider worker with Bun
   check            everything CI runs on each platform: format, docs and licenses,
                    module tidiness, vet, race-enabled tests and native archive verification
   test [args]      race-enabled tests; args go to `go test` and default to all packages,
@@ -67,7 +67,7 @@ esac
 [ "$command" = audit ] || need_go
 
 case "$command" in
-    worker) bun build src/agents/diffuse/worker.ts --target=bun --outfile src/agents/diffuse/worker.js ;;
+    worker) bun build src/harness/worker.ts --target=bun --outfile src/harness/worker.js ;;
     check)
         check_format
         if [ "$(bun --version)" != "$(cat .bun-version)" ]; then
@@ -82,7 +82,7 @@ case "$command" in
         '
         cmp LICENSE node_modules/@arocomputer/ai/LICENSE
         tail -n "$(wc -l < node_modules/@arocomputer/ai/NOTICE | tr -d ' ')" NOTICE | cmp - node_modules/@arocomputer/ai/NOTICE
-        if ! bun build src/agents/diffuse/worker.ts --target=bun | cmp - src/agents/diffuse/worker.js; then
+        if ! bun build src/harness/worker.ts --target=bun | cmp - src/harness/worker.js; then
             echo "Embedded worker is stale. Run ./x worker" >&2
             exit 1
         fi

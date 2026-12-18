@@ -17,8 +17,7 @@ type place struct {
 	name, path, what string
 }
 
-// places lists what Diffuse stores and where. Everything is inside the Diffuse home
-// directory, so finding it, and removing it, is one directory.
+// places lists only the configuration and history managed by the review CLI.
 func places() (string, []place, error) {
 	base, err := home.Dir()
 	if err != nil {
@@ -29,8 +28,7 @@ func places() (string, []place, error) {
 		return "", nil, err
 	}
 	return base, []place{
-		{"config", configPath, "your reviewer choice"},
-		{"agents", filepath.Join(base, "agents"), "diffuse's own Claude Code and Codex, and their sign-ins"},
+		{"config", configPath, "your provider settings"},
 		{"reviews", filepath.Join(base, "reviews"), "saved reviews (they quote your changed source)"},
 	}, nil
 }

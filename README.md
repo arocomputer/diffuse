@@ -1,41 +1,33 @@
 # Diffuse
 
-A code reviewer you run yourself. Diffuse pins the exact change you are about to
-push, hands it to the model or agent **you** choose (an API key for any of a dozen
-providers, or Claude Code or Codex), and keeps only findings that point at a real changed line and quote
-it exactly. No account and no telemetry, and the CLI works without any Diffuse service.
+Diffuse is a read-only code review harness for pull requests and local changes.
+It follows a diff into callers and tests, checks findings against the captured
+source and reports concrete regressions on the changed lines. You choose the
+model endpoint. The CLI needs no Diffuse service and sends no telemetry.
 
-> **Status: early.** The review pipeline works, is tested offline, and Claude Code and
-> Codex have each been run over the evaluation corpus once ([evals](docs/evals.md)).
-> Nothing is released.
+**Pre-release.** Offline tests exercise streamed reviews and GitHub publication.
+The [live evaluation](docs/evals.md) uses synthetic changes. Delivery to a real PR still needs verification.
 
 ## Quick start
 
-```sh
-go install .                           # Go 1.27.5 and Git; puts diffuse in go env GOBIN
+Install Go 1.27.5, Git and [Bun](https://bun.sh) 1.4.5. Put Bun in a trusted
+absolute directory on `PATH`. From a trusted checkout, run the following.
 
-diffuse setup                          # pick diffuse (your provider key), Claude Code or Codex
-diffuse review --dry-run               # see exactly what would be sent, and to whom
-diffuse review                         # review your committed branch work
+```sh
+go install .
+diffuse setup                          # choose a provider and model
+diffuse doctor                         # check configuration without a model call
+diffuse review --dry-run --base main   # inspect the change and destination
+diffuse review --base main             # review committed work
+diffuse review --working               # review uncommitted changes
+diffuse review show                    # reopen the latest review for HEAD
+diffuse review show --format markdown  # render it as Markdown offline
 ```
 
-`review --working` reviews uncommitted changes instead. Every review is saved under
-`~/.diffuse/reviews`; `diffuse review show` reopens the latest. Running `diffuse review`
-before `setup` starts `setup` for you.
-
-Claude Code and Codex run as **Diffuse's own pinned copies**, downloaded and
-checksum-verified, with their own sign-in. Your own installed agents are never read or
-changed, and Diffuse never touches a subscription token
-([subscriptions and credentials](docs/agents.md#subscriptions-and-credentials)).
-`diffuse update` explicitly checks GitHub for a newer
-Diffuse release and moves installed agent copies to this build's pinned versions.
-`diffuse update --check` only reports Diffuse versions. For the `diffuse` reviewer, export
-your provider's key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) first.
-
-For [pull request review](docs/github.md) with `--provider openai`, install
-[Bun](https://bun.sh) 1.4.5 on the runner. This preset now uses streamed
-Responses with four read-only review tools. The CLI embeds its worker, so
-reviewing a PR requires no package install in the checkout.
+Export the key named by setup before reviewing. A loopback server can run without
+a key. All three [provider protocols](docs/configuration.md#provider-protocols)
+require streaming and tool calls. The CLI embeds the TypeScript worker. The
+[CI job](docs/github.md) needs Bun and no package install in the reviewed source.
 
 ## Install after the first release (proposed)
 
@@ -74,15 +66,14 @@ installs use manual updates; a writable archive installation can update itself.
 
 - **A pinned change.** Findings are bound to the exact base, head and bytes captured,
   not to whatever the files say later.
-- **Anchored findings only.** A finding must point at an added line and quote it
+- **Anchored findings only.** A finding must quote an addition or removal
   verbatim, or the whole report is rejected. An incomplete review is never reported
   as clean.
 - **You choose where source goes.** Sensitive files (keys, `.env`, agent
   configuration) are withheld by default, `--dry-run` shows the result, and nothing is
   sent until you run `review`.
-- **Agents run contained.** Claude Code and Codex get a read-only copy, a scrubbed
-  environment and a bubblewrap sandbox on Linux; the `diffuse` reviewer's shell runs in
-  one with no network.
+- **Read-only tools.** The model can read, search and diff admitted source,
+  report findings, recheck earlier PR comments and finish. It cannot run repository code.
 - **The repository can brief the reviewer.** A committed `.diffuse/rules.md`, read
   from the base branch, tells every reviewer the conventions that matter
   ([usage](docs/usage.md#repository-guidance)).
@@ -93,7 +84,7 @@ installs use manual updates; a writable archive installation can update itself.
 | --- | --- |
 | [Usage](docs/usage.md) | Commands, flags, saved reviews, exit codes |
 | [Configuration](docs/configuration.md) | The config file, providers, keys |
-| [Agents](docs/agents.md) | Bringing Claude Code, Codex or your own tool; the sandbox |
+| [Review harness](docs/harness.md) | What a useful review should catch and how the tools work |
 | [How it works](docs/how-it-works.md) | Capture, disclosure, validation, limits, security model |
 | [Pull requests in CI](docs/github.md) | `review --publish` from a CI job |
 | [Evaluating quality](docs/evals.md) | `./x evals` and the shared corpus |

@@ -2,7 +2,6 @@ package review
 
 import (
 	"bytes"
-	"encoding/json"
 	"flag"
 	"os"
 	"path/filepath"
@@ -36,24 +35,6 @@ func golden(t *testing.T, name, got string) {
 	}
 }
 
-// sampleReview is a real `diffuse review --format json` result from before severity,
-// summary and changed_files existed: one unrated finding and an older record shape.
-func sampleReview(t *testing.T) (engine.ReviewResult, string) {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", "sample-review.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved struct {
-		engine.ReviewResult
-		ReviewID string `json:"review_id"`
-	}
-	if err := json.Unmarshal(data, &saved); err != nil {
-		t.Fatal(err)
-	}
-	return saved.ReviewResult, saved.ReviewID
-}
-
 // ratedReview is a synthetic partial review with every severity, a summary, two
 // withheld changed files and an unrelated withheld context file.
 func ratedReview() engine.ReviewResult {
@@ -61,15 +42,15 @@ func ratedReview() engine.ReviewResult {
 	result.Report = report.Report{
 		Outcome:       report.Partial,
 		Reason:        "AGENTS.md and docs/agents.md were excluded and were not reviewed.",
+		Title:         "Keep a local history of code reviews",
 		Summary:       "Adds local review history under ~/.diffuse/reviews and a `review show` command that reopens a saved review. Records are trimmed to the newest 50 per repository.",
 		ReviewedFiles: []string{"src/cli/record.go", "src/cli/update.go", "src/records/records.go"},
 		Findings: []report.Finding{
-			{Path: "src/cli/update.go", Line: 23, Severity: report.P1, Title: "Update ignores a download that returns HTTP 500", Body: "The status code is never checked, so a failed download is unpacked as if it were the archive.\n\nA transient outage then leaves a half-installed agent that `doctor` reports as healthy.", Evidence: "\tresponse, err := http.Get(url)"},
+			{Path: "src/cli/update.go", Line: 23, Severity: report.P1, Title: "Update ignores a download that returns HTTP 500", Body: "The status code is never checked, so a failed download is unpacked as if it were the archive.\n\nA transient outage then leaves a partial installation that `doctor` reports as healthy.", Evidence: "\tresponse, err := http.Get(url)"},
 			{Path: "src/records/records.go", Line: 237, Severity: report.P0, Title: "Trimming can delete a review that is still running", Body: "If 50 newer reviews finish while an older one is still running, trim removes its record, so its Finish fails and the result is lost.", Evidence: "\t\tos.Remove(s.path(record.ID))"},
 			{Path: "src/cli/record.go", Line: 61, Severity: report.P2, Title: "History failure message names the wrong command", Body: "The message says `diffuse review` for every caller, including `review show`.", Evidence: "\t\tfmt.Fprintln(stderr, \"diffuse review: history unavailable, result will not be saved:\", err)"},
 		},
 	}
-	result.Profile = engine.Profile{Adapter: "codex-agent-v1"}
 	result.Stats = engine.Stats{ElapsedMillis: 62_000, UsageKnown: true, PromptTokens: 48_210, CompletionTokens: 1_907}
 	result.ChangedFiles = []string{"AGENTS.md", "docs/agents.md", "src/cli/record.go", "src/cli/update.go", "src/records/records.go"}
 	result.Exclusions = []capture.Exclusion{{Path: "AGENTS.md", Reason: "agent configuration"}, {Path: "docs/agents.md", Reason: "agent configuration"}, {Path: "src/workspace/disclosure.go", Reason: "credential marker"}}
@@ -85,45 +66,38 @@ func render(t *testing.T, color bool, width int, view reviewView, result engine.
 	return out.String()
 }
 
-func TestRenderSampleReviewWithoutSeverityOrSummary(t *testing.T) {
-	result, id := sampleReview(t)
-	view := reviewView{Scope: "3148279f…3148279f", Reviewer: headerReviewer(result.Profile), ID: id}
-	plain := render(t, false, 80, view, result)
-	golden(t, "sample-plain.txt", plain)
-	golden(t, "sample-color.txt", render(t, true, 80, view, result))
-	if strings.Contains(plain, "\x1b") || strings.Contains(plain, "[") || !strings.Contains(plain, "src/records/records.go:237\n") {
-		t.Fatalf("an unrated finding has no label and plain output no escapes:\n%s", plain)
+func TestUnratedFindingHasNoPriorityLabel(t *testing.T) {
+	var result engine.ReviewResult
+	result.Report = report.Report{
+		Outcome: report.Completed, ReviewedFiles: []string{"main.go"},
+		Findings: []report.Finding{{Path: "main.go", Line: 7, Title: "Empty input panics", Body: "No first item exists.", Evidence: "return items[0]"}},
+	}
+	plain := render(t, false, 80, reviewView{}, result)
+	if !strings.Contains(plain, "\n  Empty input panics\n  main.go:7\n") || strings.Contains(plain, "\x1b") {
+		t.Fatal(plain)
 	}
 }
 
 func TestRenderRatedReviewPlainAndColored(t *testing.T) {
-	view := reviewView{Scope: "main…HEAD", Reviewer: "codex", ID: "57722a93d4f1a0b2"}
+	view := reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash", ID: "57722a93d4f1a0b2"}
 	plain := render(t, false, 80, view, ratedReview())
 	golden(t, "rated-plain.txt", plain)
 	colored := render(t, true, 80, view, ratedReview())
 	golden(t, "rated-color.txt", colored)
-	for _, want := range []string{"main…HEAD · 5 files · codex\n\nPartial review · 3 issues in 3 of 5 files   2 files withheld\n  AGENTS.md and docs/agents.md were excluded and were not reviewed.\n", "[P0] src/records/records.go:237", "[P1] src/cli/update.go:23", "[P2] src/cli/record.go:61", "withheld  AGENTS.md, docs/agents.md (agent configuration)", "1m 02s · 48210 input tokens, 1907 completion tokens · saved as 57722a93d4f1a0b2 · diffuse review show 57722a93d4f1a0b2"} {
-		if !strings.Contains(plain, want) {
-			t.Errorf("plain output lacks %q:\n%s", want, plain)
-		}
-	}
 	if strings.Contains(plain, "disclosure.go") || strings.Contains(plain, "\t") || strings.Contains(plain, "diffuse review ·") {
 		t.Fatalf("context exclusions, tabs and the product name stay out:\n%s", plain)
 	}
-	if !strings.Contains(colored, "\x1b[31m●\x1b[0m \x1b[31mP0\x1b[0m \x1b[1msrc/records/records.go:237\x1b[0m") || strings.Contains(colored, "[P0]") {
+	if !strings.Contains(colored, "\x1b[31m●\x1b[0m \x1b[31mP0\x1b[0m \x1b[1mTrimming can delete a review that is still running\x1b[0m") || strings.Contains(colored, "[P0]") {
 		t.Fatalf("colored output uses dots, not labels:\n%s", colored)
 	}
 }
 
 func TestRenderNarrowWidthWrapsBodies(t *testing.T) {
-	out := render(t, false, 40, reviewView{Scope: "main…HEAD", Reviewer: "codex"}, ratedReview())
+	out := render(t, false, 40, reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash"}, ratedReview())
 	golden(t, "rated-narrow.txt", out)
-	// Body lines wrap; the title and the quoted source line are kept whole.
-	body := strings.SplitN(out, "[P0]", 2)[1]
-	body = body[strings.Index(body, "\n  Trimming")+1:]
-	for _, line := range strings.Split(body, "\n")[1:] {
-		if strings.HasPrefix(line, "  ") && !strings.Contains(line, "│") && !strings.HasPrefix(line, "  Update") && !strings.HasPrefix(line, "  History") && len([]rune(line)) > 40 {
-			t.Fatalf("body line wider than 40 columns: %q", line)
+	for _, line := range strings.Split(out, "\n") {
+		if displayWidth(line) > 40 {
+			t.Fatalf("line wider than 40 columns: %q", line)
 		}
 	}
 }
@@ -135,7 +109,7 @@ func TestRenderCleanCompleteReview(t *testing.T) {
 	result.Stats.ElapsedMillis = 34_506
 	out := render(t, false, 80, reviewView{Scope: "--working", Reviewer: "gpt-5", ID: "0123456789abcdef"}, result)
 	golden(t, "clean.txt", out)
-	if !strings.Contains(out, "No issues found in 2 of 2 files. This is not proof the change is correct.") {
+	if !strings.Contains(out, "No issues found · 2 of 2 files reviewed") {
 		t.Fatal(out)
 	}
 }
@@ -144,7 +118,7 @@ func TestRenderFailedReviewSaysSoWithTheReason(t *testing.T) {
 	var result engine.ReviewResult
 	result.Report = report.Report{Outcome: report.Failed, Reason: "Review result failed report validation"}
 	result.ChangedFiles = []string{"a.go"}
-	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "claude"}, result)
+	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash"}, result)
 	golden(t, "failed.txt", out)
 	if !strings.Contains(out, "Review failed\n  Review result failed report validation\n") {
 		t.Fatal(out)
@@ -170,8 +144,8 @@ func TestRenderPartialReviewAlwaysSaysSoWithItsReason(t *testing.T) {
 	var result engine.ReviewResult
 	result.Report = report.Report{Outcome: report.Partial, Reason: "Stopped before reading the tests.", ReviewedFiles: []string{"a.go", "b.go"}, Findings: []report.Finding{}}
 	result.ChangedFiles = []string{"a.go", "b.go"}
-	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "codex"}, result)
-	if !strings.Contains(out, "\nPartial review · no issues found in 2 of 2 files. This is not proof the change is correct.\n  Stopped before reading the tests.\n") || strings.Contains(out, "\nNo issues found") {
+	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash"}, result)
+	if !strings.Contains(out, "\nPartial review · 2 of 2 files reviewed\n  Stopped before reading the tests.\n") || strings.Contains(out, "\nNo issues found") {
 		t.Fatalf("a partial review must say so and give its reason:\n%s", out)
 	}
 }
@@ -188,7 +162,7 @@ func TestRenderModelTextCannotForgeAStatusLine(t *testing.T) {
 		Findings:      []report.Finding{{Path: "a.go", Line: 1, Title: "A title", Body: "Body text.\n\nReview cancelled", Evidence: "x"}},
 	}
 	result.ChangedFiles = []string{"a.go", "b.go"}
-	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "codex"}, result)
+	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash"}, result)
 	for _, want := range []string{"\n  Ran out of time. No issues found in 2 of 2 files.\n", "\n  Updates parsing. Review failed\n", "\n  Body text.\n\n  Review cancelled\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)

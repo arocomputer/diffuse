@@ -20,9 +20,9 @@ func finding(path string, line int) report.Finding {
 func counts(s Score) [4]int { return [4]int{s.Findings, s.Matched, s.Unmatched, s.Missed} }
 
 func TestMatchPairsEachFindingWithAtMostOneExpectedDefect(t *testing.T) {
-	c := Case{Tolerance: 3, Expected: []Expected{{"a.go", 10}, {"b.go", 5}}}
-	score := Match(c, []report.Finding{finding("a.go", 12), finding("a.go", 11), finding("c.go", 1)})
-	if counts(score) != [4]int{3, 1, 2, 1} || strings.Join(score.Noise, ";") != "a.go:11 t;c.go:1 t" || strings.Join(score.Missing, ";") != "b.go:5" {
+	c := Case{Tolerance: 3, Expected: []Expected{{Path: "a.go", Line: 10}, {Path: "b.go", Line: 5}}}
+	score := Match(c, []report.Finding{finding("a.go", 12), finding("a.go", 10), finding("c.go", 1)})
+	if counts(score) != [4]int{3, 1, 2, 1} || strings.Join(score.Noise, ";") != "a.go:12 t;c.go:1 t" || strings.Join(score.Missing, ";") != "b.go:5" {
 		t.Fatalf("score = %+v", score)
 	}
 	if got := Match(c, []report.Finding{finding("a.go", 14)}); got.Matched != 0 || got.Missed != 2 {
@@ -33,8 +33,23 @@ func TestMatchPairsEachFindingWithAtMostOneExpectedDefect(t *testing.T) {
 	}
 }
 
+func TestMatchRequiresLabeledSideAndCaller(t *testing.T) {
+	ref := report.Citation{Path: "caller.go", Line: 7}
+	c := Case{Expected: []Expected{{Path: "a.go", Line: 3, Removed: true, Support: ref}}}
+	f := finding("a.go", 3)
+	f.Support = ref
+	if Match(c, []report.Finding{f}).Matched != 0 {
+		t.Fatal("head finding matched a removal")
+	}
+	f.Removed = true
+	f.Support.Line++
+	if Match(c, []report.Finding{f}).Matched != 0 {
+		t.Fatal("wrong caller matched")
+	}
+}
+
 func TestSummarizeOmitsUndefinedRatesAndCountsNoiseOnCleanCases(t *testing.T) {
-	cases := []Case{{Name: "bug", Expected: []Expected{{"a.go", 1}}}, {Name: "clean"}}
+	cases := []Case{{Name: "bug", Expected: []Expected{{Path: "a.go", Line: 1}}}, {Name: "clean"}}
 	runs := []Run{
 		{Case: "bug", Outcome: report.Completed, Score: Score{Findings: 2, Matched: 1, Unmatched: 1}, UsageKnown: true},
 		{Case: "clean", Outcome: report.Partial, Score: Score{Findings: 1, Unmatched: 1}, UsageKnown: false},
@@ -99,10 +114,10 @@ func TestLoadValidatesCases(t *testing.T) {
 	}
 }
 
-// TestSharedCorpusLabelsPointAtRealAddedLines builds every shipped case into a Git
+// TestSharedCorpusLabelsPointAtRealChangedLines builds every shipped case into a Git
 // repository, captures it as `review` would, and checks each expected defect is a
-// commentable added line, so a label can never silently drift off its code.
-func TestSharedCorpusLabelsPointAtRealAddedLines(t *testing.T) {
+// commentable changed line, so a label can never silently drift off its code.
+func TestSharedCorpusLabelsPointAtRealChangedLines(t *testing.T) {
 	cases, err := Load("../../evals")
 	if err != nil {
 		t.Fatal(err)
@@ -128,10 +143,16 @@ func TestSharedCorpusLabelsPointAtRealAddedLines(t *testing.T) {
 		for _, e := range c.Expected {
 			found := false
 			for _, line := range request.Lines {
-				found = found || (line.Path == e.Path && line.Line == e.Line)
+				found = found || (line.Path == e.Path && line.Line == e.Line && line.Removed == e.Removed)
+			}
+			if ref := e.Support; ref.Path != "" {
+				read, err := prepared.Source().Read(t.Context(), "head", ref.Path, ref.Line, 1)
+				if err != nil || len(read.Lines) != 1 {
+					t.Errorf("%s: missing caller %+v", c.Name, ref)
+				}
 			}
 			if !found {
-				t.Errorf("%s: expected defect %+v is not an added line", c.Name, e)
+				t.Errorf("%s: expected defect %+v is not a changed line", c.Name, e)
 			}
 		}
 	}

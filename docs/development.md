@@ -5,8 +5,7 @@
 Go **1.27.5** (`go.mod` is authoritative and `.go-version` must match; `./x` sets
 `GOTOOLCHAIN=local` and checks the version first, so an old install fails with a clear
 message instead of downloading another compiler), Git, and a C compiler (race tests).
-Linux or macOS: CI runs Linux amd64, Linux arm64 and macOS (Apple silicon), and the agent
-sandbox needs Linux with [bubblewrap](https://github.com/containers/bubblewrap). No
+Linux or macOS: CI runs Linux amd64, Linux arm64 and macOS (Apple silicon). No
 provider credentials, `.env`, database or model calls are needed.
 
 Install Bun **1.4.5** (`.bun-version`) and run
@@ -14,9 +13,10 @@ Install Bun **1.4.5** (`.bun-version`) and run
 The sole bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
 The lockfile currently pins the compiled 0.1.0 package by Git commit pending
 npm publication. Upgrade the dependency, NOTICE and SBOM together. Run
-`./x worker` after editing `src/agents/diffuse/worker.ts` or changing the library.
+`./x worker` after editing `src/harness/worker.ts` or changing the library.
 Commit the generated JS so `go install` can embed it without fetching npm packages.
-Worker tests start Bun with a fake fetch and disposable credentials.
+Worker tests start Bun with disposable credentials and use either a stubbed
+fetch or a loopback HTTP server streaming scripted replies.
 
 ## Commands
 
@@ -44,8 +44,7 @@ never rewrite source, and they do not load an operator `.env`.
 
 `go run . review --base main` runs the working tree's code; `go install .` puts a
 `diffuse` on `PATH` (in `go env GOBIN`, else `go env GOPATH`/bin). Both use
-`~/.diffuse`: run `setup` there once, and Diffuse's own Claude Code and Codex stay
-signed in across rebuilds. For a second instance that cannot touch your daily one, point
+`~/.diffuse` for provider settings and review history. To isolate a test run, point
 `DIFFUSE_HOME` at another directory. Every review prints a `log` line with the path of
 the reviewer's own output for the run, kept beside the saved review; `diffuse review
 show ID` prints it again. The first live check of a change is one labelled case against
@@ -53,50 +52,27 @@ the configured reviewer, `./x evals evals/defects/path-traversal`.
 
 ## What the tests prove
 
-A passing run is not evidence of good findings, a safe agent sandbox or a working
+A passing run is not evidence of good findings or a working
 service. Tests sit beside the code and use synthetic temporary Git repositories without
 remotes; they read no `.env`, call no provider and fetch nothing.
 
 - `engine/report`, `engine/capture`, `engine`: identity, evidence and coverage; captured
   bytes, dirty edits, committed-context isolation, base discovery, hostile paths, limits,
   cancellation; the unified diff per changed file and its removal for withheld files;
-  the guidance file read from the base revision within its bounds; both-revision
-  exclusions and overrides; the verification pass (a confirmed candidate kept and an unconfirmed one
-  saved, a verifier that fails, is cancelled or did not read a candidate's file dropping
-  nothing, no run without findings, the candidate list bound).
-- `engine/capture` (`load`): the loader that reads a materialized directory back
-  (round trip, symlinks and special files refused).
-- `agents/share/tools`, `agents/share/sandbox`, `agents/share` (`instructions`): each rule of the review tools (a wrong quote refused with the true line and the
-  retry stored with it, non-commentable and blank lines, duplicates, `completed` refused while a file
-  is unread, an empty file read at end-of-file but not a file whose line is too long to
-  return, withheld files forcing `partial`, a refusal withdrawing a finish accepted in the
-  same response, an unfinished session partial, the event stream surviving a kill);
-  with `bash`, coverage declared by `finish` and `read`/`search` gone; the `bash` tool's
-  output and timeout bounds, and a real-sandbox run (skipped where namespaces are
-  unavailable) reading the copy, refused a sentinel beside the checkout and a write,
-  seeing no operator environment and no host listener, and killed at its limit; the one
-  brief shared by the tool reviewer and the agents, the agents keeping the JSON object.
-- `agents/diffuse`: the `diffuse` reviewer's two provider protocols over fake transports speaking
-  tool calls (a read-report-finish run with measured coverage, the diff and commentable
-  ranges in the first message with the oversized diff cut by whole files, refusals as
-  error results, a refused report keeping any finish of its response from ending the run,
-  prose answered by one reminder, credentials, redirects, truncation, budgets,
-  cancellation, fail-closed cases; bash offered only with a sandbox, and a real
-  sandboxed run where the host allows it).
-- `agents/share` (`run`, `login`, `install`): the environment is scrubbed, output is bounded and killed with its process
-  group, what the agent printed on stderr is kept as the run's log, and a real bubblewrap run hides sentinels in a fake home PATH directory and
-  another host directory outside the allowlist while keeping the change copy read-only,
-  and cannot replace its executable through a symlinked agent home or by swapping out
-  the launcher symlink in its read-only home.
-  Doctor also runs a stand-in inside the sandbox (skipped where namespaces are
-  unavailable; the host sentinels need a checkout outside `/tmp`).
-- `cli/review`, `cli/manage`, `cli/complete`, `cli/term`, `cli`: end-to-end reviews against a loopback stub provider (history, `--dry-run`,
-  `--verify` and `verify = true` with `show --all`, the already-reported list reaching
-  the model under `--publish`, commit metadata unable to change the selected reviewer,
-  `--publish` against a fake GitHub, agent reviewers and the `diffuse` reviewer with hosted
-  and local providers, the guidance file reaching the model from the base revision,
-  `doctor`; the stub model reads through `bash` on a host with a sandbox and through
-  `read` elsewhere),
+  root and directory guidance filtered and bounded on the base revision; both-revision
+  exclusions and overrides.
+- `harness/tools` checks anchors and caller citations against returned head
+  lines. Tests cover incorrect quotes and retries, invalid anchors, duplicates,
+  unread files, empty files, oversized lines, withheld files and unfinished
+  sessions. They also check that the event log survives an interruption.
+- `harness` exercises all three protocols with simulated replies, including
+  the Bun worker and interrupted streams. Tests check measured coverage, the
+  initial diff and commentable lines, whole-file truncation, tool results across
+  turns, source history compaction, PR rechecks, refused reports withdrawing a finish and the reminder for prose replies.
+  They also cover credentials, OpenCode Go session routing, redirects, budgets and cancellation.
+- CLI tests run setup, doctor, preview and saved reviews against loopback
+  providers. They check base-revision guidance and previously posted findings
+  reaching the model. Publication uses a fake GitHub API. Other checks include
   golden files for the terminal renderer (plain and colored, narrow, a real saved review
   without severity, clean, failed), and release updates against a loopback fake
   (checksums, atomic replacement, read-only checks, manual fallbacks and rejected HTTP
@@ -104,13 +80,14 @@ remotes; they read no `.env`, call no provider and fetch nothing.
 - `store/config`, `store/reviews`, `publish/github`: strict parsing, record lifecycle, the log kept beside the record, the summary comment
   created then edited in place (or replaced when it cannot be edited), findings never
   posted twice (only a marker by the publisher's own bot login counts), the bot's own
-  findings read back newest first for the next run, stale-head refusal, text
+  findings read back newest first for the next run, pushes during publication, text
   neutralization, golden files for each body.
+- `scripts/evals` covers scoring, provider rejection, label locations and a scripted
+  Responses replay of the empty-search and empty-batch pairs through the Bun worker. The replay
+  exercises tool results and citations. Live model judgment is measured separately.
 
-Golden files live in a `testdata` directory beside the renderer; after an intended
+Golden files live in a `testdata` directory beside the renderer. After an intended
 output change run `go test ./src/cli/review ./src/publish/github -update` and review the diff.
-- `scripts/evals`: scoring, the verification experiment, and that every shipped corpus
-  label points at a real added line.
 
 `./x smoke` additionally drives the real binary through committed versus dirty input,
 new-file inclusion, byte-for-byte index preservation and a missing-base failure.
@@ -124,8 +101,7 @@ cancellation or a skip in any of them fails it. The aggregate keeps its name bec
 branch protection rule requires that exact string. Do not add path filters or a merge
 queue that would leave it pending. Runners and actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
-provider secret. There is no container image: Diffuse is a CLI, and the agent sandbox is
-bubblewrap, not Docker.
+provider secret. There is no container image.
 
 ## Repository policy
 
@@ -149,17 +125,6 @@ Dependabot opens one weekly pull request for dependency and GitHub Actions updat
 CI installs pinned `govulncheck`, `actionlint` and Gitleaks; `./x audit` uses what is on
 your `PATH` and installs nothing. Advisory scanning needs network access; secret scanning
 does not, and its redacted output is not permission to commit credentials.
-
-## Bumping a managed agent
-
-`src/agents/claude/claude.go` and `src/agents/codex/codex.go` pin each agent's version, download
-URLs and SHA-256 for linux and darwin on amd64 and arm64; a test checks they are well formed. To bump Claude Code, read the new
-`manifest.json` at `https://downloads.claude.ai/claude-code-releases/VERSION/manifest.json`
-for the four platforms' checksums; for Codex, take each `codex-*.tar.gz` asset's
-`digest` from the GitHub release (`gh api repos/openai/codex/releases/tags/rust-vVERSION`).
-Update the version, URLs and hashes together, run `./x check`, then run `diffuse setup`
-against the new pin and a real review before merging, since the adapters depend on the
-agent's flags.
 
 ## Releasing
 
@@ -210,7 +175,7 @@ execution, and adds no action. Do not bypass that check or use a made-up checksu
 Once those pins and the artifact identity/policy are agreed, the proposed release steps are:
 
 1. Merge to `main` and let all `v2-ci` checks pass. Locally run `./x lint`, `./x check`
-   and `./x smoke`. Advisory checks and managed-agent live verification remain the
+   and `./x smoke`. Advisory checks and live model verification remain the
    separate maintainer checks described above; offline tests prove no model quality.
 2. From an up-to-date `main`, choose an unused canonical tag. For example, for a future
    first release: `git tag -s v0.1.0`, then `git push origin v0.1.0`. These are maintainer
@@ -286,5 +251,5 @@ action versions and signing flow have not been exercised in a real release.
 | Race compiler error | Install a C compiler and enable CGO |
 | `git … failed` during capture | Confirm a committed `HEAD`, supported files and a locally available base; diagnostics omit raw Git stderr because it can quote source |
 | Symlink, submodule or size error | These fail by design; see [how it works](how-it-works.md#capture) |
-| `bubblewrap` missing or not allowed | Install it and check unprivileged user namespaces, or set `sandbox = "none"` knowing the consequences ([agents](agents.md)) |
+
 | Docs check fails | Fix or remove the missing local link destination |

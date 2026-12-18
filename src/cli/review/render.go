@@ -20,7 +20,7 @@ type reviewView struct {
 	Reviewer string // the reviewer's name, from headerReviewer
 	ID       string // the saved review ID, or "" when history was unavailable
 	Log      string // the path of the reviewer's own output for the run, or ""
-	All      bool   // list the findings the verification pass left unconfirmed too
+	All      bool   // include unconfirmed findings from older reviews
 }
 
 // Body text wraps to the terminal width, defaulting to 80 columns and never past 100,
@@ -44,27 +44,36 @@ func renderWidth(measured int) int {
 	return measured
 }
 
-// renderReview prints one review: a header naming what was reviewed, the verdict as a
-// fact about coverage, each finding as `severity path:line`, its title, wrapped body
-// and quoted line, with All the unconfirmed findings under their own heading, then
-// what was withheld and, in the footer, how the verification pass went and where the
-// review was saved. Styles and
-// severity dots appear only when t is a color terminal; elsewhere the label is
-// `[P0]`. Model and source text passes through term.Text, so nothing in it can
-// move the cursor, and every line made of it is indented, so none can pass for a
-// status line of our own.
+// renderReview prints validated findings and coverage. Escape and indent untrusted
+// source and model text so it cannot move the cursor or impersonate status lines.
 func renderReview(out io.Writer, t *term.Term, width int, view reviewView, result engine.ReviewResult) error {
 	rep := result.Report
 	facts := engine.NewView(result)
 	var text strings.Builder
-	files := facts.Changed
-	if files == 0 {
-		files = facts.Reviewed
+	if rep.Title != "" {
+		text.WriteString(t.Bold(wrap(oneParagraph(rep.Title), width, "  ")) + "\n")
 	}
-	fmt.Fprintf(&text, "%s · %s · %s\n\n", t.Bold(term.Text(view.Scope)), plural(files, "file"), term.Text(view.Reviewer))
-	writeVerdict(&text, t, width, rep, facts)
+	meta := view.Scope
+	if meta == "" {
+		meta = view.Reviewer
+	} else if view.Reviewer != "" {
+		meta += " · " + view.Reviewer
+	}
+	if meta != "" {
+		text.WriteString(t.Dim(wrap(meta, width, "  ")) + "\n\n")
+	}
 	if rep.Summary != "" {
-		text.WriteString("\n" + wrap(oneParagraph(rep.Summary), width, "  ") + "\n")
+		text.WriteString(wrap(oneParagraph(rep.Summary), width, "  ") + "\n\n")
+	}
+	writeVerdict(&text, t, width, rep, facts)
+	for _, check := range rep.Rechecks {
+		status := term.Text(check.Status)
+		indent := strings.Repeat(" ", displayWidth(status)+2)
+		previous := wrap(oneParagraph(check.Previous), width, indent)
+		text.WriteString("\n" + t.Bold(status) + "  " + strings.TrimPrefix(previous, indent) + "\n")
+		if check.Line > 0 {
+			text.WriteString(wrap(fmt.Sprintf("%s:%d  %s", check.Path, check.Line, check.Reason), width, "  ") + "\n")
+		}
 	}
 	for _, finding := range facts.Findings {
 		text.WriteString("\n" + renderFinding(t, width, finding))
@@ -78,68 +87,54 @@ func renderReview(out io.Writer, t *term.Term, width int, view reviewView, resul
 			text.WriteString("\n" + renderFinding(t, width, finding))
 		}
 	}
-	text.WriteString("\n")
-	for _, group := range groupWithheld(facts.Withheld) {
-		fmt.Fprintf(&text, "%s  %s (%s)\n", t.Dim("withheld"), term.Text(strings.Join(group.paths, ", ")), term.Text(group.reason))
-	}
-	if view.Log != "" {
-		fmt.Fprintf(&text, "%s  %s\n", t.Dim("log"), view.Log)
+	if len(facts.Withheld) > 0 {
+		text.WriteString("\n" + t.Bold("Withheld") + "\n")
+		for _, group := range groupWithheld(facts.Withheld) {
+			text.WriteString(wrap(strings.Join(group.paths, ", ")+" · "+group.reason, width, "  ") + "\n")
+		}
 	}
 	footer := []string{elapsed(result.Stats.ElapsedMillis)}
 	if result.Stats.UsageKnown {
-		footer = append(footer, fmt.Sprintf("%d input tokens, %d completion tokens", result.Stats.PromptTokens, result.Stats.CompletionTokens))
+		footer = append(footer, fmt.Sprintf("%d tokens in · %d out", result.Stats.PromptTokens, result.Stats.CompletionTokens))
 	}
 	if facts.Verification != "" {
-		footer = append(footer, term.Text(facts.Verification))
+		footer = append(footer, facts.Verification)
+	}
+	text.WriteString("\n" + t.Dim(wrap(strings.Join(footer, " · "), width, "")) + "\n")
+	if view.Log != "" {
+		text.WriteString(t.Dim(wrap("Log · "+view.Log, width, "")) + "\n")
 	}
 	if view.ID != "" {
-		footer = append(footer, "saved as "+view.ID, "diffuse review show "+view.ID)
+		text.WriteString(t.Code(wrap("diffuse review show "+view.ID, width, "")) + "\n")
 	}
-	text.WriteString(t.Dim(strings.Join(footer, " · ")) + "\n")
 	_, err := io.WriteString(out, text.String())
 	return err
 }
 
-// writeVerdict states coverage as a fact: how many issues in how many of the changed
-// files, with withheld files counted calmly rather than as a failure. The line follows
-// the report's outcome, never the counts alone: a partial review says so and gives its
-// reason even when every changed file is listed as reviewed, and a failed or cancelled
-// review says so with the reason. The reason is model text, so it is collapsed to one
-// paragraph and indented under the verdict.
+// writeVerdict reserves a clean verdict for a completed review.
 func writeVerdict(text *strings.Builder, t *term.Term, width int, rep report.Report, facts engine.View) {
+	verdict := "Review " + string(rep.Outcome)
 	switch rep.Outcome {
-	case report.Failed, report.Cancelled:
-		text.WriteString(t.Bold("Review "+string(rep.Outcome)) + "\n")
-		if rep.Reason != "" && !strings.EqualFold(rep.Reason, "Review "+string(rep.Outcome)) {
-			text.WriteString(wrap(oneParagraph(rep.Reason), width, "  ") + "\n")
+	case report.Completed, report.Partial:
+		var parts []string
+		if rep.Outcome == report.Partial {
+			parts = append(parts, "Partial review")
 		}
-		return
+		if n := rep.IssueCount(); n > 0 {
+			parts = append(parts, plural(n, "issue"))
+		} else if rep.Outcome == report.Completed {
+			parts = append(parts, "No issues found")
+		}
+		verdict = strings.Join(parts, " · ")
+		coverage := facts.Coverage() + " reviewed"
+		if displayWidth(verdict+" · "+coverage) > width {
+			verdict += "\n" + coverage
+		} else {
+			verdict += " · " + coverage
+		}
 	}
-	coverage := plural(facts.Reviewed, "file")
-	if facts.Changed > 0 {
-		coverage = fmt.Sprintf("%d of %s", facts.Reviewed, plural(facts.Changed, "file"))
-	}
-	verdict := "No issues found in " + coverage
-	if n := len(facts.Findings); n > 0 {
-		verdict = plural(n, "issue") + " in " + coverage
-	}
-	partial := rep.Outcome == report.Partial
-	if partial {
-		verdict = "Partial review · " + strings.ToLower(verdict[:1]) + verdict[1:]
-	}
-	withheld := ""
-	if n := len(facts.Withheld); n > 0 {
-		withheld = "   " + plural(n, "file") + " withheld"
-	}
-	switch {
-	case len(facts.Findings) > 0:
-		text.WriteString(t.Bold(verdict) + withheld + "\n")
-	case withheld == "":
-		text.WriteString(t.Bold(verdict+".") + " This is not proof the change is correct.\n")
-	default:
-		text.WriteString(t.Bold(verdict) + withheld + "\nThis is not proof the change is correct.\n")
-	}
-	if partial && rep.Reason != "" {
+	text.WriteString(t.Bold(wrap(verdict, width, "")) + "\n")
+	if rep.Outcome != report.Completed && rep.Reason != "" && !strings.EqualFold(rep.Reason, verdict) {
 		text.WriteString(wrap(oneParagraph(rep.Reason), width, "  ") + "\n")
 	}
 }
@@ -150,15 +145,29 @@ func oneParagraph(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// renderFinding draws one finding: the severity label and bold location on one line,
-// the title, the wrapped body, then the quoted line behind a line-number gutter.
+// renderFinding leads with the failure. Wrapped evidence keeps its original
+// spacing and only the first row carries the source line number.
 func renderFinding(t *term.Term, width int, finding report.Finding) string {
 	var text strings.Builder
 	label := severityLabel(t, finding.Severity)
-	fmt.Fprintf(&text, "%s%s\n", label, t.Bold(fmt.Sprintf("%s:%d", term.Text(finding.Path), finding.Line)))
-	fmt.Fprintf(&text, "  %s\n", term.Text(finding.Title))
-	text.WriteString(wrap(finding.Body, width, "  ") + "\n")
-	fmt.Fprintf(&text, "\n  %s %s\n", t.Dim(strconv.Itoa(finding.Line)+" │"), term.Text(strings.Trim(finding.Evidence, " \t")))
+	indent := "  "
+	if finding.Severity != "" {
+		indent = strings.Repeat(" ", displayWidth(string(finding.Severity))+3)
+	}
+	title := wrap(oneParagraph(finding.Title), width, indent)
+	if label != "" {
+		title = strings.TrimPrefix(title, indent)
+	}
+	text.WriteString(label + t.Bold(title) + "\n")
+	location := fmt.Sprintf("%s:%d%s", finding.Path, finding.Line, finding.SideLabel())
+	text.WriteString(t.Code(wrap(location, width, "  ")) + "\n")
+	text.WriteString(wrap(finding.Body, width, "  ") + "\n\n")
+	number := strconv.Itoa(finding.Line)
+	evidence := term.Text(strings.Trim(finding.Evidence, " \t"))
+	for _, line := range pieces(evidence, max(1, width-len(number)-5)) {
+		fmt.Fprintf(&text, "  %s %s\n", t.Dim(number+" │"), strings.TrimRight(line, " "))
+		number = strings.Repeat(" ", len(number))
+	}
 	return text.String()
 }
 
@@ -328,9 +337,7 @@ func elapsed(millis int64) string {
 	return fmt.Sprintf("%ds", seconds)
 }
 
-// headerReviewer names the reviewer for the header: the diffuse reviewer by its model,
-// with "bash" after it when it worked through the sandboxed shell, an agent by its
-// kind and, when one was chosen, its model.
+// headerReviewer preserves the shell marker on reviews saved before its removal.
 func headerReviewer(p engine.Profile) string {
 	if p.Endpoint != "" {
 		if strings.HasPrefix(p.Tools, "bash") {

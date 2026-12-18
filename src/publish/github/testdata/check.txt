@@ -1,5 +1,37 @@
 neutral
 Partial review · 4 issues (1 P0, 1 P1, 1 P2) · 4 of 5 files reviewed
-This review is partial: AGENTS.md was withheld and was not reviewed.
+## Keep a local history of code reviews
 
-4 issues found in 4 of 5 files; see the review comments.
+Adds local review history and a `review show` command. Records are trimmed to the newest 50 per repository.
+
+> [!WARNING]
+> **Partial review** · AGENTS.md was withheld and was not reviewed.
+
+### Findings (4)
+
+🔴 **P0** · **Trimming can delete a review that is still running** · `src/records/records.go:237`
+
+If 50 newer reviews finish while an older one is still running, trim removes its record.
+
+🟠 **P1** · **Update ignores a download that returns HTTP 500** · `src/cli/update.go:23`
+
+The status code is never checked.
+
+🟡 **P2** · **Message | names the wrong command** · `src/cli/record.go:61`
+
+It says `diffuse review` for every caller.
+
+**Unrated note** · `src/cli/main.go:9`
+
+No severity given.
+
+<details>
+<summary>Coverage · 4 of 5 files reviewed · 1 withheld</summary>
+
+- `AGENTS.md` · Withheld (agent configuration)
+- `src/cli/main.go`
+- `src/cli/record.go`
+- `src/cli/update.go`
+- `src/records/records.go`
+
+</details>

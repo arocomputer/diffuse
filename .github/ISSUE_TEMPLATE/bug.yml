@@ -27,7 +27,7 @@ body:
       label: Area
       description: The part this is about, if you know. It labels the issue.
       options:
-        - agents
+        - harness
         - engine
         - cli
         - publish

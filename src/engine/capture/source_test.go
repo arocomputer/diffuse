@@ -2,8 +2,6 @@ package capture
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -32,21 +30,21 @@ func TestSourceIsFrozenAndExposesOnlyAdmittedBytes(t *testing.T) {
 
 func TestSearchIsLiteralDeterministicAndExplicitlyBounded(t *testing.T) {
 	source := NewSource(Snapshot{Files: map[string]File{"b": {Content: []byte("literal.*\n")}, "a": {Content: []byte(strings.Repeat("literal.*\n", 60))}, "binary": {Content: []byte("literal.*\x00")}}})
-	read, err := source.Search(context.Background(), "head", "literal.*", "")
+	read, err := source.Search(context.Background(), SearchQuery{Side: "head", Query: "literal.*", Prefix: ""})
 	if err != nil || len(read.Lines) != 50 || read.Lines[0].Path != "a" || !read.Truncated {
 		t.Fatal("search bounds/order wrong", read, err)
 	}
-	read, err = source.Search(context.Background(), "head", "literal.*", "b")
+	read, err = source.Search(context.Background(), SearchQuery{Side: "head", Query: "literal.*", Prefix: "b"})
 	if err != nil || len(read.Lines) != 1 || read.Truncated {
 		t.Fatal("path prefix not applied", read, err)
 	}
-	read, err = source.Search(context.Background(), "head", "literal.+", "")
+	read, err = source.Search(context.Background(), SearchQuery{Side: "head", Query: "literal.+", Prefix: ""})
 	if err != nil || len(read.Lines) != 0 {
 		t.Fatal("query was interpreted as regex")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := source.Search(ctx, "head", "literal", ""); err == nil {
+	if _, err := source.Search(ctx, SearchQuery{Side: "head", Query: "literal", Prefix: ""}); err == nil {
 		t.Fatal("search ignored cancellation")
 	}
 }
@@ -65,31 +63,8 @@ func TestOverlongLinesDoNotBlockPaginationOrHideLaterMatches(t *testing.T) {
 	if next, err := source.Read(ctx, "head", "a", 3, 1); err != nil || next.Lines[0].Text != "xafter" {
 		t.Fatal("pagination blocked past overlong line", next, err)
 	}
-	found, err := source.Search(ctx, "head", "x", "")
+	found, err := source.Search(ctx, SearchQuery{Side: "head", Query: "x", Prefix: ""})
 	if err != nil || !found.Truncated || len(found.Lines) != 2 || len(found.Lines[0].Text) != clippedLineBytes || found.Lines[1].Line != 3 {
 		t.Fatal("search hid or silently clipped matches", found, err)
-	}
-}
-
-func TestMaterializeWritesOnlyAdmittedFilesReadOnlyBelowTheDirectory(t *testing.T) {
-	source := NewSource(Snapshot{
-		Files:     map[string]File{"dir/a.go": {Mode: "100644", Content: []byte("head\n")}},
-		BaseFiles: map[string]File{"dir/a.go": {Mode: "100644", Content: []byte("base\n")}},
-	})
-	directory := t.TempDir()
-	if err := source.Materialize(directory); err != nil {
-		t.Fatal(err)
-	}
-	for side, want := range map[string]string{"head": "head\n", "base": "base\n"} {
-		name := filepath.Join(directory, side, "dir", "a.go")
-		data, err := os.ReadFile(name)
-		info, statErr := os.Stat(name)
-		if err != nil || string(data) != want || statErr != nil || info.Mode().Perm() != 0o400 {
-			t.Fatalf("%s: %q %v %v", side, data, err, info)
-		}
-	}
-	evil := NewSource(Snapshot{Files: map[string]File{"../escape": {Content: []byte("x")}}})
-	if err := evil.Materialize(t.TempDir()); err == nil {
-		t.Fatal("materialized a path outside the directory")
 	}
 }

@@ -1,34 +1,39 @@
-[1mmain…HEAD[0m · 5 files · codex
-
-[1mPartial review · 3 issues in 3 of 5 files[0m   2 files withheld
-  AGENTS.md and docs/agents.md were excluded and were not reviewed.
+[1m  Keep a local history of code reviews[0m
+[2m  main…HEAD · deepseek-v4.1-flash[0m
 
   Adds local review history under ~/.diffuse/reviews and a `review show` command
   that reopens a saved review. Records are trimmed to the newest 50 per
   repository.
 
-[31m●[0m [31mP0[0m [1msrc/records/records.go:237[0m
-  Trimming can delete a review that is still running
+[1mPartial review · 3 issues · 3 of 5 files reviewed[0m
+  AGENTS.md and docs/agents.md were excluded and were not reviewed.
+
+[31m●[0m [31mP0[0m [1mTrimming can delete a review that is still running[0m
+[36m  src/records/records.go:237[0m
   If 50 newer reviews finish while an older one is still running, trim removes
   its record, so its Finish fails and the result is lost.
 
   [2m237 │[0m os.Remove(s.path(record.ID))
 
-[33m●[0m [33mP1[0m [1msrc/cli/update.go:23[0m
-  Update ignores a download that returns HTTP 500
+[33m●[0m [33mP1[0m [1mUpdate ignores a download that returns HTTP 500[0m
+[36m  src/cli/update.go:23[0m
   The status code is never checked, so a failed download is unpacked as if it
   were the archive.
 
-  A transient outage then leaves a half-installed agent that `doctor` reports as
+  A transient outage then leaves a partial installation that `doctor` reports as
   healthy.
 
   [2m23 │[0m response, err := http.Get(url)
 
-[34m●[0m [34mP2[0m [1msrc/cli/record.go:61[0m
-  History failure message names the wrong command
+[34m●[0m [34mP2[0m [1mHistory failure message names the wrong command[0m
+[36m  src/cli/record.go:61[0m
   The message says `diffuse review` for every caller, including `review show`.
 
-  [2m61 │[0m fmt.Fprintln(stderr, "diffuse review: history unavailable, result will not be saved:", err)
+  [2m61 │[0m fmt.Fprintln(stderr, "diffuse review: history unavailable, result will no
+  [2m   │[0m t be saved:", err)
 
-[2mwithheld[0m  AGENTS.md, docs/agents.md (agent configuration)
-[2m1m 02s · 48210 input tokens, 1907 completion tokens · saved as 57722a93d4f1a0b2 · diffuse review show 57722a93d4f1a0b2[0m
+[1mWithheld[0m
+  AGENTS.md, docs/agents.md · agent configuration
+
+[2m1m 02s · 48210 tokens in · 1907 out[0m
+[36mdiffuse review show 57722a93d4f1a0b2[0m

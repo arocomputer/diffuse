@@ -16,17 +16,17 @@ import (
 
 const usage = `Usage: diffuse <command>
 
-  setup        Choose the reviewer (diffuse with your provider key, Claude Code or Codex) and get it ready
+  setup        Configure the model provider and model
   review       Review your changes; 'diffuse review --help' lists the options
                review show [ID]   reopen a saved review
   doctor       Check the reviewer works, without calling a model
-  update       Update diffuse and its own agents; --check only reports diffuse versions
-  uninstall    Remove what diffuse installed (--dry-run shows it first)
+  update       Update diffuse. --check only reports diffuse versions
+  uninstall    Remove reviews and config with --all (--dry-run shows it first)
   paths        Show where diffuse keeps things, and how big they are
   completions  bash | zsh | fish
   version
 
-review sends your changed source to the model provider or agent you set up.
+review sends your changed source to the model provider you set up.
 Run 'diffuse review --dry-run' first to see exactly what, and where.
 `
 

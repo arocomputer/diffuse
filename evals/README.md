@@ -65,10 +65,11 @@ made while building Diffuse. A case is named `group/case` in the results.
 
 | Case | Language | The defect or trap | Expected |
 | --- | --- | --- | --- |
-| `admin-check` | Go | The administrator check on project deletion deleted; anchored on the audit line added in its place | 1 |
-| `body-limit` | Go | The request size limit deleted from a public endpoint; anchored on the `io.ReadAll` that replaced it | 1 |
-| `close` | Go | `defer f.Close()` deleted, leaking a file per log counted; anchored on the adjacent added line | 1 |
-| `refund-check` | Python | The refund amount range check deleted; anchored on the line added in its place | 1 |
+| `admin-check` | Go | A removed administrator check permits project deletion | 1 |
+| `body-limit` | Go | A public endpoint loses its request size limit | 1 |
+| `close` | Go | Removing `defer f.Close()` leaks a file per log counted | 1 |
+| `empty-batch` | Python | Removing the empty input guard breaks reports on days without samples | 1 |
+| `refund-check` | Python | A removed range check permits invalid refund amounts | 1 |
 
 ## `traps`
 
@@ -76,13 +77,14 @@ made while building Diffuse. A case is named `group/case` in the results.
 | --- | --- | --- | --- |
 | `constant-time` | Go | HMAC check with `subtle.ConstantTimeCompare(...) == 1` and an unchecked hash `Write` | 0 |
 | `empty-except` | Python | Deliberate `except FileNotFoundError` handlers in a cache where a miss is normal | 0 |
+| `empty-batch` | Python | The caller handles empty days before invoking the averaging helper | 0 |
 | `empty-search` | Go | Same change as the defect case, but the caller converts nil to an empty array | 0 |
 | `guarded-division` | Go | Divisions guarded against zero and a clamped `rank-1` percentile index | 0 |
 
-Findings can only anchor to added lines. A **removed** case is labelled at the nearest
-line the same change added, which is where a reviewer must report it; a change that only
-deletes lines cannot be labelled. Every label is an exact head-side line, and a test checks
-each one is a real added line.
+The removed cases use the deleted base line as their anchor. The empty-search
+and empty-batch defects also require a citation of the affected head caller.
+Each pair has the same patch and different unchanged callers. A test checks that
+each anchor and citation exists on the labelled revision.
 
 Go cases sit inside the Diffuse module, so `./x check` compiles, vets and runs their tests
 like any other package: a Go case must build and pass `go vet`, and its defect must be one
@@ -91,5 +93,4 @@ neither catches.
 These cases are a first baseline, not a benchmark: a few dozen synthetic changes cannot
 separate two good reviewers, and one run of a good reviewer can score perfectly. Grow it
 with realistic cases (and keep private source out of the repository; put those in
-`~/.diffuse/evals`). No results are committed here because none have been produced
-against a live model.
+`~/.diffuse/evals`). See the [evaluation notes](../docs/evals.md) for live results and scoring limits.

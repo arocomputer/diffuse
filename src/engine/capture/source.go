@@ -5,8 +5,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -14,7 +12,7 @@ import (
 
 const maxToolBytes = 64 << 10
 
-// clippedLineBytes bounds the prefix Search shows of a line too long to return whole.
+// clippedLineBytes bounds individual previews in a search window.
 const clippedLineBytes = 1 << 10
 
 // Source is an owned, read-only capability over admitted bytes, with no host paths.
@@ -39,8 +37,7 @@ type SourceLine struct {
 	Text string `json:"text"`
 }
 
-// ReadResult never silently drops excess source; Truncated indicates unread data,
-// including Search lines clipped because they exceed the tool byte limit.
+// ReadResult indicates when a subsequent read is needed.
 type ReadResult struct {
 	Lines     []SourceLine `json:"lines"`
 	Truncated bool         `json:"truncated"`
@@ -99,6 +96,26 @@ func (s *Source) Manifest() []Entry {
 	return entries
 }
 
+// Line returns an exact one-based source line without allocating a full line table.
+func (f File) Line(n int) (string, bool) {
+	if n < 1 || !textSource(f.Content) {
+		return "", false
+	}
+	data := f.Content
+	for len(data) > 0 {
+		line, rest, _ := bytes.Cut(data, []byte("\n"))
+		n--
+		if n == 0 {
+			return string(line), true
+		}
+		data = rest
+	}
+	return "", false
+}
+
+// HeadLine looks up previously inspected evidence on the admitted head.
+func (s *Source) HeadLine(path string, n int) (string, bool) { return s.head[path].Line(n) }
+
 // Read returns up to 200 numbered lines and 64 KiB of text from one admitted file.
 // A line over 64 KiB is never returned; the error names the start that skips it.
 func (s *Source) Read(ctx context.Context, side, name string, start, count int) (ReadResult, error) {
@@ -142,62 +159,6 @@ func (s *Source) Read(ctx context.Context, side, name string, start, count int) 
 	return result, nil
 }
 
-// Search performs literal, case-sensitive text search, with a path prefix filter.
-// It returns at most 50 matches/64 KiB and explicit truncation. A matching line over
-// 64 KiB is returned clipped to its first 1 KiB and marks the result truncated.
-func (s *Source) Search(ctx context.Context, side, query, prefix string) (ReadResult, error) {
-	if err := ctx.Err(); err != nil {
-		return ReadResult{}, err
-	}
-	if query == "" || len(query) > 1024 || strings.ContainsAny(query, "\n\r\x00") {
-		return ReadResult{}, fmt.Errorf("query must be a nonempty single-line literal of at most 1024 bytes")
-	}
-	if prefix != "" && !safePath(strings.TrimSuffix(prefix, "/")) {
-		return ReadResult{}, fmt.Errorf("invalid path prefix")
-	}
-	files, err := s.files(side)
-	if err != nil {
-		return ReadResult{}, err
-	}
-	names := make([]string, 0, len(files))
-	for name := range files {
-		if strings.HasPrefix(name, prefix) {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	result := ReadResult{Lines: []SourceLine{}}
-	used := 0
-	for _, name := range names {
-		if err := ctx.Err(); err != nil {
-			return ReadResult{}, err
-		}
-		file := files[name]
-		if !textSource(file.Content) {
-			continue
-		}
-		for i, line := range sourceLines(file.Content) {
-			if err := ctx.Err(); err != nil {
-				return ReadResult{}, err
-			}
-			if !strings.Contains(line, query) {
-				continue
-			}
-			if len(line) > maxToolBytes {
-				line = clipLine(line)
-				result.Truncated = true
-			}
-			if len(result.Lines) == 50 || used+len(line) > maxToolBytes {
-				result.Truncated = true
-				return result, nil
-			}
-			result.Lines = append(result.Lines, SourceLine{name, i + 1, line})
-			used += len(line)
-		}
-	}
-	return result, nil
-}
-
 // files only selects captured revisions; side is never interpreted as a path.
 func (s *Source) files(side string) (map[string]File, error) {
 	switch side {
@@ -228,35 +189,4 @@ func clipLine(line string) string {
 		n--
 	}
 	return line[:n]
-}
-
-// Materialize writes the admitted base and head files below dir/base and dir/head as
-// read-only regular files, and their unified diff as dir/change.diff, for an external
-// agent that can only browse a directory. Paths are canonical repository-relative
-// names, checked again here so no entry can land outside dir. Excluded files are
-// absent because they were never admitted.
-func (s *Source) Materialize(dir string) error {
-	diff, _ := s.Diff(0)
-	if err := os.WriteFile(filepath.Join(dir, "change.diff"), []byte(diff), 0o400); err != nil {
-		return err
-	}
-	for side, files := range map[string]map[string]File{"base": s.base, "head": s.head} {
-		root := filepath.Join(dir, side)
-		if err := os.MkdirAll(root, 0o700); err != nil {
-			return err
-		}
-		for name, file := range files {
-			target := filepath.Join(root, filepath.FromSlash(name))
-			if relative, err := filepath.Rel(root, target); err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-				return fmt.Errorf("refusing to materialize an unsafe path")
-			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(target, file.Content, 0o400); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

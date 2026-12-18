@@ -14,22 +14,20 @@ import (
 type View struct {
 	// Findings ordered by severity (P0, P1, P2, unrated), then path and line.
 	Findings []report.Finding
-	// Reviewed is how many changed files the reviewer declared covered; Changed is how
-	// many the capture found, or 0 when the saved result predates changed_files.
-	Reviewed, Changed int
+	// Reviewed counts fully inspected files. Partial counts other files
+	// with some changed lines inspected. Changed includes withheld paths.
+	Reviewed, Partial, Changed int
 	// Withheld lists changed files kept from the reviewer, with reasons. For a result
 	// saved before changed_files existed (nil, not empty) it lists every exclusion,
 	// since the two cannot be told apart.
 	Withheld []capture.Exclusion
-	// Verification is the verification pass as a phrase for the coverage line: "" when
-	// verify was off, "N findings, M unconfirmed" when it concluded, or "not verified:"
-	// and the reason when it did not and the findings stand as first reported.
+	// Verification summarizes the optional second pass in older saved reviews.
 	Verification string
 }
 
 // NewView derives the shared view from a result.
 func NewView(result ReviewResult) View {
-	view := View{Findings: append([]report.Finding(nil), result.Report.Findings...), Reviewed: len(result.Report.ReviewedFiles), Changed: len(result.ChangedFiles)}
+	view := View{Findings: append([]report.Finding(nil), result.Report.Findings...), Reviewed: len(result.Report.ReviewedFiles), Partial: len(result.Report.PartialFiles), Changed: len(result.ChangedFiles)}
 	sort.SliceStable(view.Findings, func(i, j int) bool {
 		a, b := view.Findings[i], view.Findings[j]
 		if a.Severity.Rank() != b.Severity.Rank() {
@@ -63,6 +61,19 @@ func count(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// Coverage labels partial files consistently in the CLI, PR summary and check.
+func (v View) Coverage() string {
+	seen := v.Reviewed + v.Partial
+	text := count(seen, "file")
+	if v.Changed > 0 {
+		text = fmt.Sprintf("%d of %s", seen, count(v.Changed, "file"))
+	}
+	if v.Partial > 0 {
+		text += fmt.Sprintf(" (%d partial)", v.Partial)
+	}
+	return text
 }
 
 // Count reports how many findings carry severity s; the empty severity counts unrated ones.

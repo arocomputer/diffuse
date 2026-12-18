@@ -1,0 +1,14 @@
+{
+  "language": "python",
+  "expected": [
+    {
+      "path": "metrics.py",
+      "line": 3,
+      "removed": true,
+      "support": {
+        "path": "report.py",
+        "line": 6
+      }
+    }
+  ]
+}

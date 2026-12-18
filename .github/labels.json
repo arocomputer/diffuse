@@ -1,8 +1,8 @@
 {
   "areas": {
-    "agents": {
-      "description": "The review agents and their prompts",
-      "paths": ["src/agents/**"]
+    "harness": {
+      "description": "The review harness, tools and prompt",
+      "paths": ["src/harness/**"]
     },
     "engine": {
       "description": "The review engine",

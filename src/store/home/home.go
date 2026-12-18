@@ -1,7 +1,6 @@
 // Package home is where ~/.diffuse is and how files are written there: Dir locates the
 // directory (DIFFUSE_HOME overrides it) and WriteFile replaces a file in it atomically
-// with private permissions. The config, the managed agents and the review history all
-// live below it. It imports nothing from this module.
+// with private permissions for configuration and review history.
 package home
 
 import (

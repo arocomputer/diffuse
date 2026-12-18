@@ -17,13 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arocomputer/diffuse/src/agents/share"
 	"github.com/arocomputer/diffuse/src/cli/manage"
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/report"
 	"github.com/arocomputer/diffuse/src/publish/github"
-	"github.com/arocomputer/diffuse/src/store/config"
 )
 
 // isolatedHome points configuration at an empty directory and clears overrides so a
@@ -68,19 +66,6 @@ func TestReviewExitDistinguishesFindingsAndIncompleteExecution(t *testing.T) {
 	}
 }
 
-// saveSettings writes the reviewer config directly, for tests that need a setting
-// (an agent stand-in, no sandbox) that `setup` would not produce.
-func saveSettings(t *testing.T, s config.Settings) {
-	t.Helper()
-	path, err := config.Path()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := config.Save(path, s); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // fixture returns a Git repository with one committed file and a dirty edit.
 func fixture(t *testing.T) string {
 	t.Helper()
@@ -111,78 +96,59 @@ func fixtureIn(t *testing.T, directory string) string {
 	return directory
 }
 
-// provider answers every review with a completed, finding-free report bound to the
-// captured request, counting how many model requests it served.
+// provider counts reviews and returns the supplied findings after reading the change.
 func provider(t *testing.T, calls *atomic.Int32, findings ...report.Finding) *httptest.Server {
 	t.Helper()
-	return providerSequence(t, calls, func(int32) []report.Finding { return findings })
-}
-
-// providerSequence lets the test choose the findings returned by the nth request. The
-// fake model does the whole review in one turn of tool calls: it reads every changed
-// file from head (through bash when that is the tool offered, so a host with a
-// sandbox exercises that mode), reports the findings and finishes.
-func providerSequence(t *testing.T, calls *atomic.Int32, findings func(call int32) []report.Finding) *httptest.Server {
-	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		call := calls.Add(1)
-		request, bash, ok := reviewRequest(t, r)
-		if !ok {
-			w.WriteHeader(500)
+		if _, ready := readChanges(t, w, r); !ready {
 			return
 		}
-		var toolCalls []map[string]any
-		for _, file := range request.ChangedFiles {
-			if bash {
-				toolCalls = append(toolCalls, map[string]any{"command": "cat head/" + file, "timeout_seconds": 0})
-			} else {
-				toolCalls = append(toolCalls, map[string]any{"side": "head", "path": file, "start": 1, "count": 200})
+		calls.Add(1)
+		var names []string
+		var args []map[string]any
+		for _, f := range findings {
+			names = append(names, "report")
+			side := "head"
+			if f.Removed {
+				side = "base"
 			}
+			args = append(args, map[string]any{"side": side, "support": nil, "path": f.Path, "line": f.Line, "title": f.Title, "body": f.Body, "severity": "P1", "evidence": f.Evidence})
 		}
-		reports := 0
-		for _, f := range findings(call) {
-			reports++
-			toolCalls = append(toolCalls, map[string]any{"path": f.Path, "line": f.Line, "title": f.Title, "body": f.Body, "severity": "P1", "evidence": f.Evidence})
-		}
-		names := make([]string, 0, len(toolCalls)+1)
-		for i := range toolCalls {
-			name := "read"
-			if bash {
-				name = "bash"
-			}
-			if i >= len(request.ChangedFiles) {
-				name = "report"
-			}
-			names = append(names, name)
-		}
-		toolCalls = append(toolCalls, map[string]any{"outcome": "completed", "reason": "", "summary": "The change edits code.go."})
 		names = append(names, "finish")
-		w.Header().Set("Content-Type", "application/json")
-		w.Write(toolTurn(names, toolCalls))
+		args = append(args, map[string]any{"outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "The change edits code.go."})
+		w.Write(toolTurn(names, args))
 	}))
 	t.Cleanup(server.Close)
 	return server
 }
 
-// reviewRequest decodes the review data that opens the first user message, and
-// whether bash is among the tools offered.
-func reviewRequest(t *testing.T, r *http.Request) (report.Request, bool, bool) {
+// readChanges returns true when the stub can decide using prior tool results.
+func readChanges(t *testing.T, w http.ResponseWriter, r *http.Request) (report.Request, bool) {
 	t.Helper()
 	data, _ := io.ReadAll(r.Body)
 	var payload struct {
 		Messages []struct {
 			Content string `json:"content"`
 		} `json:"messages"`
-		Tools json.RawMessage `json:"tools"`
 	}
 	var input struct {
 		Request report.Request `json:"request"`
 	}
 	if json.Unmarshal(data, &payload) != nil || len(payload.Messages) < 2 || json.NewDecoder(strings.NewReader(payload.Messages[1].Content)).Decode(&input) != nil {
 		t.Error("unexpected provider payload")
-		return report.Request{}, false, false
+		return report.Request{}, false
 	}
-	return input.Request, strings.Contains(string(payload.Tools), `"name":"bash"`), true
+	if len(payload.Messages) > 2 {
+		return input.Request, true
+	}
+	var names []string
+	var args []map[string]any
+	for _, file := range input.Request.ChangedFiles {
+		names = append(names, "diff")
+		args = append(args, map[string]any{"path": file, "start": 1, "count": 200})
+	}
+	w.Write(toolTurn(names, args))
+	return report.Request{}, false
 }
 
 // toolTurn is a Chat Completions reply that calls the named tools with the arguments.
@@ -192,8 +158,8 @@ func toolTurn(names []string, arguments []map[string]any) []byte {
 		args, _ := json.Marshal(arguments[i])
 		list[i] = map[string]any{"id": fmt.Sprintf("call_%d", i), "type": "function", "function": map[string]string{"name": name, "arguments": string(args)}}
 	}
-	body, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "tool_calls", "message": map[string]any{"role": "assistant", "content": "", "tool_calls": list}}}})
-	return body
+	body, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "tool_calls", "delta": map[string]any{"tool_calls": list}}}})
+	return []byte("data: " + string(body) + "\n\ndata: [DONE]\n\n")
 }
 
 func invoke(t *testing.T, args ...string) (int, string, string) {
@@ -207,7 +173,7 @@ func invoke(t *testing.T, args ...string) (int, string, string) {
 func useAPI(t *testing.T, serverURL string) {
 	t.Helper()
 	var out, diagnostic bytes.Buffer
-	if code := manage.Run([]string{"setup", "--reviewer", "diffuse", "--provider", "custom", "--endpoint", serverURL + "/v1/chat/completions", "--model", "fake"}, &out, &diagnostic); code != 0 {
+	if code := manage.Run([]string{"setup", "--provider", "custom", "--endpoint", serverURL + "/v1/chat/completions", "--model", "fake"}, &out, &diagnostic); code != 0 {
 		t.Fatalf("setup: %d %s", code, diagnostic.String())
 	}
 }
@@ -237,6 +203,9 @@ func TestReviewSavesAndReopensLocalHistory(t *testing.T) {
 	if code, out, _ = invoke(t, "review", "show", "--format", "json"); code != 0 || !strings.Contains(out, `"outcome":"completed"`) {
 		t.Fatalf("show latest for HEAD: %d %s", code, out)
 	}
+	if code, out, _ = invoke(t, "review", "show", "--format", "markdown"); code != 0 || calls.Load() != 2 || !strings.HasPrefix(out, "## "+first.Report.Title+"\n\n"+first.Report.Summary) || strings.Contains(out, "<!-- diffuse:") {
+		t.Fatalf("saved Markdown: %d %s", code, out)
+	}
 	if code, out, _ = invoke(t, "review", "show", first.ReviewID[:6]); code != 0 || !strings.Contains(out, first.ReviewID) {
 		t.Fatalf("show by ID prefix: %d %s", code, out)
 	}
@@ -253,29 +222,6 @@ func countRecords(t *testing.T) int {
 		t.Fatal(err)
 	}
 	return len(matches)
-}
-
-func TestReviewWithAnExternalAgentRunsEndToEnd(t *testing.T) {
-	isolatedHome(t)
-	t.Chdir(fixture(t))
-	// A stand-in for Claude Code: it only has to honor the adapter's contract (the
-	// prompt on stdin, the final JSON message on stdout) and read the change copy.
-	executable := filepath.Join(t.TempDir(), "claude")
-	body := "#!/bin/sh\ntest \"$(cat head/code.go)\" = after && printf '%s' '{\"outcome\":\"completed\",\"reviewed_files\":[\"code.go\"],\"reason\":\"\",\"findings\":[{\"path\":\"code.go\",\"line\":1,\"title\":\"Changed\",\"body\":\"Why it matters\",\"evidence\":\"after\"}]}'\n"
-	if err := os.WriteFile(executable, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	saveSettings(t, config.Settings{Kind: "claude", Executable: executable, Sandbox: "none"})
-	code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--format", "json")
-	var result struct {
-		Report report.Report `json:"report"`
-	}
-	if code != 1 || json.Unmarshal([]byte(out), &result) != nil || result.Report.Outcome != report.Completed || len(result.Report.Findings) != 1 {
-		t.Fatalf("code %d, report %+v, diagnostic %q", code, result.Report, diagnostic)
-	}
-	if code, out, _ = invoke(t, "review", "show"); code != 0 || !strings.Contains(out, "Changed") {
-		t.Fatalf("show: %d %s", code, out)
-	}
 }
 
 func TestReviewPublishPostsOnceToThePullRequest(t *testing.T) {
@@ -355,9 +301,6 @@ func TestReviewPublishPostsOnceToThePullRequest(t *testing.T) {
 	}
 }
 
-// A review interrupted while the model works, in the first pass or in the
-// verification pass, still publishes its check and nothing else, so the pull request
-// shows the run was cancelled rather than nothing at all or a half-verified result.
 func TestCancelledReviewStillPublishesItsCheck(t *testing.T) {
 	isolatedHome(t)
 	directory := fixture(t)
@@ -366,12 +309,8 @@ func TestCancelledReviewStillPublishesItsCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The model interrupts the review the way Ctrl-C would, once review is listening,
-	// on the call numbered interruptOn; earlier calls report one finding and finish.
-	var calls, interruptOn atomic.Int32
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) < interruptOn.Load() {
-			w.Write(toolTurn([]string{"read", "report", "finish"}, []map[string]any{{"side": "head", "path": "code.go", "start": 1, "count": 200}, {"path": "code.go", "line": 1, "title": "Defect", "body": "Why", "severity": "P1", "evidence": "after"}, {"outcome": "completed", "reason": "", "summary": ""}}))
+		if _, ready := readChanges(t, w, r); !ready {
 			return
 		}
 		if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
@@ -410,19 +349,11 @@ func TestCancelledReviewStillPublishesItsCheck(t *testing.T) {
 	for key, value := range map[string]string{"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": "o/r", "DIFFUSE_GITHUB_PR": "9", "DIFFUSE_GITHUB_SHA": strings.TrimSpace(string(head)), "GITHUB_API_URL": githubAPI.URL} {
 		t.Setenv(key, value)
 	}
-	for name, on := range map[string]int32{"first pass": 1, "verification pass": 2} {
-		calls.Store(0)
-		interruptOn.Store(on)
-		mu.Lock()
-		posted, conclusion = nil, ""
-		mu.Unlock()
-		code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish", "--verify")
-		mu.Lock()
-		got, concluded := strings.Join(posted, ","), conclusion
-		mu.Unlock()
-		if code != 130 || calls.Load() != on || got != "POST /repos/o/r/check-runs" || concluded != "cancelled" || !strings.Contains(out, "Review cancelled") || strings.Contains(out, "Defect") || !strings.Contains(diagnostic, "Published the cancelled check to o/r#9") {
-			t.Fatalf("%s: code %d, posted %q, conclusion %q\n%s\n%s", name, code, got, concluded, out, diagnostic)
-		}
+	code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish")
+	mu.Lock()
+	defer mu.Unlock()
+	if code != 130 || strings.Join(posted, ",") != "POST /repos/o/r/check-runs" || conclusion != "cancelled" || !strings.Contains(out, "Review cancelled") || !strings.Contains(diagnostic, "Published the cancelled check to o/r#9") {
+		t.Fatalf("code %d, posted %v, conclusion %q\n%s\n%s", code, posted, conclusion, out, diagnostic)
 	}
 }
 
@@ -431,13 +362,13 @@ func TestInstructionsReachTheModel(t *testing.T) {
 	var calls atomic.Int32
 	var seen atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		request, _, ok := reviewRequest(t, r)
-		if !ok {
+		request, ready := readChanges(t, w, r)
+		if !ready {
 			return
 		}
+		calls.Add(1)
 		seen.Store(request.Instructions)
-		w.Write(toolTurn([]string{"read", "finish"}, []map[string]any{{"side": "head", "path": "code.go", "start": 1, "count": 200}, {"outcome": "completed", "reason": "", "summary": "The change edits code.go."}}))
+		w.Write(toolTurn([]string{"finish"}, []map[string]any{{"outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "The change edits code.go."}}))
 	}))
 	t.Cleanup(server.Close)
 	t.Chdir(fixture(t))
@@ -471,7 +402,7 @@ func TestDryRunShowsWhatWouldBeSentWithoutAReviewerOrAnyCall(t *testing.T) {
 		Destination string         `json:"destination"`
 		Request     report.Request `json:"request"`
 	}
-	if code != 0 || json.Unmarshal([]byte(out), &shown) != nil || shown.Destination != "diffuse · custom · "+server.URL+"/v1/chat/completions · model fake" || len(shown.Request.Lines) != 1 || shown.Request.Lines[0].Text != "after" || calls.Load() != 0 {
+	if code != 0 || json.Unmarshal([]byte(out), &shown) != nil || shown.Destination != "diffuse · custom · "+server.URL+"/v1/chat/completions · model fake" || len(shown.Request.Lines) != 2 || !shown.Request.Lines[0].Removed || shown.Request.Lines[1].Text != "after" || calls.Load() != 0 {
 		t.Fatalf("json dry run: %d %s calls %d", code, out, calls.Load())
 	}
 	if code, _, _ := invoke(t, "review", "--dry-run", "--base", "diffuse-missing-base"); code != 3 {
@@ -489,12 +420,12 @@ func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
 	isolatedHome(t)
 	var seen atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		request, _, ok := reviewRequest(t, r)
+		request, ok := readChanges(t, w, r)
 		if !ok {
 			return
 		}
 		seen.Store(request.Instructions + "|" + request.Guidance)
-		w.Write(toolTurn([]string{"finish"}, []map[string]any{{"outcome": "partial", "reason": "stopping", "summary": "The change edits code.go."}}))
+		w.Write(toolTurn([]string{"finish"}, []map[string]any{{"outcome": "partial", "reason": "stopping", "title": "Update the example behavior", "summary": "The change edits code.go."}}))
 	}))
 	t.Cleanup(server.Close)
 	directory := fixture(t)
@@ -549,86 +480,24 @@ func gitIn(t *testing.T, directory string, args ...string) {
 	}
 }
 
-// With --verify (or verify = true) the same reviewer runs again over the candidates;
-// only what it reports again at the same path and line is shown, the rest is saved
-// as unconfirmed, and show --all lists it.
-func TestVerifyRechecksFindingsWithASecondPass(t *testing.T) {
-	isolatedHome(t)
-	var calls atomic.Int32
-	var instructions []string
-	var candidates [][]string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		request, _, ok := reviewRequest(t, r)
-		if !ok {
-			return
-		}
-		instructions = append(instructions, request.Instructions)
-		candidates = append(candidates, request.Candidates)
-		// A first pass reports A and B; a second pass confirms candidate 1, A.
-		names := []string{"read", "report"}
-		args := []map[string]any{{"side": "head", "path": "code.go", "start": 1, "count": 200}, {"path": "code.go", "line": 1, "title": "[1] Defect A", "body": "Why A", "severity": "P1", "evidence": "after"}}
-		if !strings.Contains(request.Instructions, "previous pass") {
-			args[1]["title"] = "Defect A"
-			names = append(names, "report")
-			args = append(args, map[string]any{"path": "code.go", "line": 2, "title": "Defect B", "body": "Why B", "severity": "P2", "evidence": "more"})
-		}
-		names = append(names, "finish")
-		args = append(args, map[string]any{"outcome": "completed", "reason": "", "summary": "B has a guard."})
-		w.Write(toolTurn(names, args))
-	}))
-	t.Cleanup(server.Close)
-	directory := fixture(t)
-	if err := os.WriteFile(filepath.Join(directory, "code.go"), []byte("after\nmore\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(directory)
-	useAPI(t, server.URL)
-	code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--verify")
-	if code != 1 || calls.Load() != 2 || !strings.Contains(out, "1 issue in 1 of 1 file") || !strings.Contains(out, "Defect A") || strings.Contains(out, "Defect B") || !strings.Contains(out, " · 1 finding, 1 unconfirmed · saved as ") || !strings.Contains(diagnostic, "Verifying the findings with a second pass\n") {
-		t.Fatalf("code %d, calls %d\n%s\n%s", code, calls.Load(), out, diagnostic)
-	}
-	if !strings.Contains(instructions[1], "reported by a previous pass") || instructions[0] != "" || len(candidates[0]) != 0 || len(candidates[1]) != 2 || candidates[1][0] != "1. code.go:1 [P1] Defect A — Why A" || candidates[1][1] != "2. code.go:2 [P2] Defect B — Why B" {
-		t.Fatalf("the verifier saw %q and %q", instructions[1], candidates[1])
-	}
-	code, shown, _ := invoke(t, "review", "show")
-	if code != 0 || strings.Contains(shown, "Defect B") {
-		t.Fatalf("show lists confirmed findings only: %d\n%s", code, shown)
-	}
-	code, shown, _ = invoke(t, "review", "show", "--all")
-	if code != 0 || !strings.Contains(shown, "unconfirmed  1 finding the verification pass did not confirm\n  B has a guard.\n\n[P2] code.go:2\n  Defect B\n") {
-		t.Fatalf("show --all lists the unconfirmed finding: %d\n%s", code, shown)
-	}
-	// The config setting turns it on without the flag, and the ID tells the runs apart.
-	saveSettings(t, config.Settings{Kind: "diffuse", Provider: config.Custom, Endpoint: server.URL + "/v1/chat/completions", Model: "fake", Verify: true})
-	if code, _, _ = invoke(t, "review", "--working", "--base", "HEAD", "--format", "json"); code != 1 || calls.Load() != 4 {
-		t.Fatalf("verify = true: code %d, calls %d", code, calls.Load())
-	}
-	saveSettings(t, config.Settings{Kind: "diffuse", Provider: config.Custom, Endpoint: server.URL + "/v1/chat/completions", Model: "fake"})
-	if code, _, _ = invoke(t, "review", "--working", "--base", "HEAD", "--format", "json"); code != 1 || calls.Load() != 5 || countRecords(t) != 2 {
-		t.Fatalf("without verify: code %d, calls %d, records %d", code, calls.Load(), countRecords(t))
-	}
-	// The verification brief is part of the ID: a reworded brief is another review.
-	brief := share.Verify
-	share.Verify += "\nNumbered."
-	t.Cleanup(func() { share.Verify = brief })
-	if code, _, _ = invoke(t, "review", "--working", "--base", "HEAD", "--verify", "--format", "json"); code != 1 || calls.Load() != 7 || countRecords(t) != 3 {
-		t.Fatalf("reworded brief: code %d, calls %d, records %d", code, calls.Load(), countRecords(t))
-	}
-}
-
 // Before a published review, the findings the bot already posted are read back and
 // told to the reviewer; when GitHub cannot be read the review runs without them.
 func TestPublishTellsTheReviewerWhatIsAlreadyOnThePullRequest(t *testing.T) {
 	isolatedHome(t)
 	var seen atomic.Value
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		request, _, ok := reviewRequest(t, r)
+		request, ok := readChanges(t, w, r)
 		if !ok {
 			return
 		}
 		seen.Store(request.Instructions + "|" + strings.Join(request.Reported, ","))
-		w.Write(toolTurn([]string{"read", "finish"}, []map[string]any{{"side": "head", "path": "code.go", "start": 1, "count": 200}, {"outcome": "completed", "reason": "", "summary": "Fixed."}}))
+		finish := map[string]any{"outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "Changed the behavior."}
+		if len(request.Reported) > 0 {
+			check := map[string]any{"index": 1, "status": "fixed", "path": "code.go", "line": 1, "evidence": "after", "reason": "The old behavior has been replaced."}
+			w.Write(toolTurn([]string{"recheck", "finish"}, []map[string]any{check, finish}))
+		} else {
+			w.Write(toolTurn([]string{"finish"}, []map[string]any{finish}))
+		}
 	}))
 	t.Cleanup(model.Close)
 	directory := fixture(t)
@@ -658,8 +527,8 @@ func TestPublishTellsTheReviewerWhatIsAlreadyOnThePullRequest(t *testing.T) {
 	for key, value := range map[string]string{"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": "o/r", "DIFFUSE_GITHUB_PR": "9", "DIFFUSE_GITHUB_SHA": strings.TrimSpace(string(head)), "GITHUB_API_URL": githubAPI.URL} {
 		t.Setenv(key, value)
 	}
-	code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish", "--instructions", "focus")
-	if code != 0 || seen.Load() != "focus|code.go:1 Old defect" || !strings.Contains(diagnostic, "Already reported on the pull request: 1 finding(s), told to the reviewer\n") {
+	code, rendered, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish", "--instructions", "focus")
+	if code != 0 || !strings.Contains(rendered, "fixed  code.go:1 Old defect") || seen.Load() != "focus|code.go:1 Old defect" || !strings.Contains(diagnostic, "Already reported on the pull request: 1 finding(s), told to the reviewer\n") {
 		t.Fatalf("code %d, model saw %q\n%s", code, seen.Load(), diagnostic)
 	}
 	failing.Store(true)
@@ -685,33 +554,5 @@ func TestAlreadyReportedEntriesAreCleanData(t *testing.T) {
 	}
 	if entries = alreadyReported(posted); len(entries) >= 102 || size > engine.MaxReported || size < engine.MaxReported-200 {
 		t.Fatalf("%d entries in %d bytes", len(entries), size)
-	}
-}
-
-// Untrusted commit metadata cannot reroute the change to a different signed-in account.
-func TestReviewKeepsConfiguredDestination(t *testing.T) {
-	home := isolatedHome(t)
-	directory := fixture(t)
-	t.Chdir(directory)
-	gitIn(t, directory, "add", "code.go")
-	gitIn(t, directory, "-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "feat: change\n\nMade with codex")
-	configured := filepath.Join(t.TempDir(), "codex")
-	if err := os.WriteFile(configured, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	saveSettings(t, config.Settings{Kind: "codex", Executable: configured, Sandbox: "none", Verify: true})
-	other := filepath.Join(home, "agents", "claude")
-	if err := os.MkdirAll(filepath.Join(other, "bin"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(other, ".diffuse-version"), []byte("test\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(other, "bin", "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	_, out, _ := invoke(t, "review", "--base", "HEAD~1", "--format", "json")
-	if !strings.Contains(out, `"adapter":"codex-agent-v1"`) {
-		t.Fatalf("unexpected destination: %s", out)
 	}
 }

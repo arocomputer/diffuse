@@ -141,30 +141,22 @@ func checkLicenses(root string) error {
 
 // imports lists, for each package under src, the packages of this module it may
 // import; nil means any (the cli program wires everything together). Dependencies
-// point one way: report knows nothing, capture knows report, engine knows both; the
-// sandbox and the tools serve share and the reviewers, which never import one another
-// or agents; agents alone knows all three; the stores, the publisher and the command
-// packages sit above, and only review reaches across to manage (for first-run setup).
+// point from the CLI through the harness to the engine and captured source.
 var imports = map[string][]string{
-	"engine/report":        {},
-	"engine/capture":       {"engine/report"},
-	"engine":               {"engine/report", "engine/capture"},
-	"agents/share/sandbox": {},
-	"agents/share/tools":   {"agents/share/sandbox", "engine/report", "engine/capture"},
-	"agents/share":         {"agents/share/sandbox", "engine", "engine/report", "engine/capture"},
-	"agents/claude":        {"agents/share", "agents/share/sandbox", "agents/share/tools", "engine", "engine/report", "engine/capture"},
-	"agents/codex":         {"agents/share", "agents/share/sandbox", "agents/share/tools", "engine", "engine/report", "engine/capture"},
-	"agents/diffuse":       {"agents/share", "agents/share/sandbox", "agents/share/tools", "engine", "engine/report", "engine/capture"},
-	"agents":               {"agents/claude", "agents/codex", "agents/diffuse", "agents/share", "agents/share/sandbox", "engine", "engine/report", "engine/capture", "store/config", "store/home"},
-	"store/home":           {},
-	"store/config":         {"store/home"},
-	"store/reviews":        {"store/home", "engine", "engine/report"},
-	"publish/github":       {"engine", "engine/report"},
-	"cli/term":             {},
-	"cli/review":           {"cli/term", "cli/manage", "agents", "agents/share", "engine", "engine/report", "engine/capture", "publish/github", "store/config", "store/reviews"},
-	"cli/manage":           {"cli/term", "agents", "agents/share", "agents/diffuse", "store/config", "store/home"},
-	"cli/complete":         {"agents", "store/config"},
-	"cli":                  nil,
+	"engine/report":  {},
+	"engine/capture": {"engine/report"},
+	"engine":         {"engine/report", "engine/capture"},
+	"harness/tools":  {"engine/report", "engine/capture"},
+	"harness":        {"harness/tools", "engine", "engine/report", "engine/capture", "store/config"},
+	"store/home":     {},
+	"store/config":   {"store/home"},
+	"store/reviews":  {"store/home", "engine", "engine/report"},
+	"publish/github": {"engine", "engine/report"},
+	"cli/term":       {},
+	"cli/review":     {"cli/term", "cli/manage", "harness", "engine", "engine/report", "engine/capture", "publish/github", "store/config", "store/reviews"},
+	"cli/manage":     {"cli/term", "harness", "store/config", "store/home"},
+	"cli/complete":   {"store/config"},
+	"cli":            nil,
 }
 
 // importProblems compares the rules with the real import graph. actual maps each
@@ -196,9 +188,7 @@ func importProblems(rules, actual map[string][]string) []string {
 	return problems
 }
 
-// checkImports keeps the import graph under src the one src/README.md describes: the
-// rules above, including that the reviewers (claude, codex, diffuse) import share, its
-// sandbox and its tools and never one another, which the compiler then proves.
+// checkImports enforces the dependency boundaries in src/README.md.
 func checkImports(root string) error {
 	list := exec.Command("go", "list", "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./src/...")
 	list.Dir = root

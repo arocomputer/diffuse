@@ -2,7 +2,7 @@
 
 `diffuse review --publish` runs the review where your code already is, a CI job, and
 posts the result to the pull request. It needs no server, webhook, database or public
-endpoint: the job uses its own `GITHUB_TOKEN`, and your model key or agent login stays
+endpoint: the job uses its own `GITHUB_TOKEN`, and your model key stays
 in your CI secrets. The hosted GitHub App's endpoints are live at
 `api.aro.computer/diffuse`, but the App is not registered yet, so it posts nothing; this
 workflow is the way to publish today.
@@ -11,16 +11,19 @@ workflow is the way to publish today.
 
 - One **summary comment** per pull request, created on the first run and edited in
   place on every later one, found by a hidden `<!-- diffuse:summary -->` marker on a
-  comment by the publisher's own bot login. It holds a verdict line with counts by severity (`🔴 1 P0`,
-  `🟠 2 P1`, `🟡 1 P2`, as text, never images) that follows the review's outcome (a
-  partial review starts "Partial review ·" and gives its reason), "What this PR does"
-  when the reviewer wrote a summary, a table of findings (severity, `path:line`, title),
-  a collapsed coverage section naming the withheld files and their reasons, and a footer
-  `Reviews N · last reviewed <short sha>`. Nothing it writes names the product: the bot
-  is already called diffuse.
+  comment by the publisher's own bot login. The reviewer supplies a title and
+  short description of the submitted change. The author's PR title and description
+  stay untouched. A partial review shows a warning with its reason.
+  The findings table lists
+  priority, failure and a link to the exact source line on the reviewed commit
+  (base for removals, head for additions). Previous findings get their own section.
+  Expand **Coverage** for reviewed, partial and withheld paths. The footer
+  identifies the review number and short head SHA.
 - One pull request **review** (event `COMMENT`, never an approval or a change request)
-  with an inline comment per *new* finding on the added line it concerns. A comment
-  starts `🔴 **P0** · <title>` (no badge when unrated), then the explanation, then a
+  with one inline comment per *new* finding. Additions use the head line (`RIGHT`)
+  and removals use the base line (`LEFT`). Summaries and fallback comments mark
+  removals with `(base)`. A comment
+  starts `🔴 **P0** · **<title>**` (no badge when unrated), then the explanation, then a
   hidden `<!-- diffuse:finding:<fingerprint> -->` marker. If GitHub rejects the inline
   lines (for example a line outside the pull request diff), the findings are moved into
   the review body so none are lost; when that body would pass GitHub's size limit, each
@@ -28,9 +31,10 @@ workflow is the way to publish today.
   as posted next time. No review is posted when nothing is new.
 - One **check run** named `diffuse` with a one-line title such as
   `3 issues (1 P0) · 35 of 37 files reviewed`, prefixed "Partial review ·" when the
-  review is partial, with the reason in the check's summary: `success` only for a
-  completed review with no findings, `neutral` for findings or a partial review,
-  `failure` when the review could not complete, `cancelled` when cancelled. Findings
+  review is partial. The check summary includes the standalone review. The conclusion
+  is `success` only for a completed review with no findings, `neutral` for findings
+  or a partial review, `failure` when the review could not complete, and
+  `cancelled` when cancelled. Findings
   never fail the check by themselves. A cancelled run (Ctrl-C or a job stop while the
   model works) posts only the check, on a fresh 15-second budget.
 
@@ -38,11 +42,16 @@ Before the review, `--publish` reads the findings its own bot already posted on 
 pull request (inline comments and folded review bodies merged newest first by posting
 time, at most 4 KiB) and gives the reviewer the list as data in its request
 (`already_reported`, one `path:line title` entry each, control characters stripped and
-titles cut at 160 bytes), never as instructions: the shared brief says to use it only
-to avoid reporting the same finding again and to say in the summary when the code now
-fixes one, so a comment's text cannot steer the review. The list is part of the review
-ID. If GitHub cannot be read at that point, the review runs without the list and one
-line on stderr says so.
+titles cut at 160 bytes). The reviewer uses `recheck` to assess each entry
+against an inspected line on the current head. The PR summary lists the earlier
+finding, its status and the new location and explanation. Persistent issues
+count toward the CLI exit code and keep the check neutral without generating a
+duplicate inline comment. Unverified entries require a partial review. These are
+model assessments. Diffuse leaves the original discussions open.
+
+The list is part of the review ID. If GitHub cannot be read at that point, the
+review runs without the list and one line on stderr says so. The recheck covers
+only entries included in the bounded list.
 
 Before posting, Diffuse lists every page of the pull request's existing review comments
 and reviews and skips every finding whose fingerprint marker is already there, so a
@@ -59,10 +68,13 @@ open finding. A pull request with more than 10,000 comments or reviews of one ki
 refused rather than deduplicated against part of its history. There is no
 `@diffuse review` command and no thread replies yet.
 
-It refuses to publish unless the reviewed commit is the pull request's current head,
-both as the job's event or `DIFFUSE_GITHUB_SHA` names it and as GitHub reports it at
-publish time, so a push during the review posts nothing; check out the head commit, not
-the merge commit. Model-written text has `@` mentions, Markdown images, raw `img`,
+Check out the pull request head. Diffuse compares the reviewed commit with the
+job event or `DIFFUSE_GITHUB_SHA`, then asks GitHub for the current head immediately
+before each write, including retries. If the head changes, publication stops.
+Earlier writes remain visible. GitHub handles the head check and the write as
+separate requests, so a push can still race a write.
+
+Model-written text has `@` mentions, Markdown images, raw `img`,
 `picture`, `source`, `iframe`, `video` and `audio` tags and HTML comments neutralized
 before it is posted, so no remote content is fetched from a comment, and every body is
 bounded below GitHub's size limit.
@@ -102,7 +114,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Configure
-        run: diffuse setup --reviewer diffuse --provider openai
+        run: diffuse setup --provider openai
       - name: Review
         run: diffuse review --base "origin/$BASE_REF" --publish
         env:
@@ -123,10 +135,9 @@ tagged release yet, so the install line builds from source: replace `COMMIT` wit
 commit SHA you have reviewed. The workflow is an untested template (this repository's tests use a fake GitHub API, not a real runner), and a private repository needs
 `GOPRIVATE` and credentials for `go install`.
 
-Use the `diffuse` reviewer in CI (`diffuse setup --reviewer diffuse --provider
-anthropic|openai|custom ...` with the key in a secret). Claude Code and Codex sign in interactively, so they are for developer
-machines; a CI job cannot complete that step. Use a runner you trust with the repository,
-because the reviewed code is untrusted input to the model.
+Configure the provider with `diffuse setup --provider <id>` and pass its key to
+the review step as a CI secret. Use a trusted runner and treat repository
+content as untrusted.
 
 ## Other CI systems
 
@@ -139,10 +150,15 @@ request reviews and, optionally, checks. Without checks permission the review st
 ## Limits
 
 Fork pull requests get a read-only `GITHUB_TOKEN` and no secrets, so publication fails
-or the model key is missing there; this is GitHub's design. With `synchronize` in the
-workflow, each push gets a fresh
-review; a finding that persists is told to the reviewer as already reported and, if it
-reports it anyway, is not posted again because its fingerprint is already on the pull
-request; one that was fixed is not resolved or deleted, though the reviewer is asked to
-say so in its summary. The summary
-comment always describes the latest run.
+or the model key is missing there. With `synchronize` enabled, each push gets a
+fresh review of the full change. Only the latest run appears in the summary.
+
+## Local workflow exercise
+
+A live reviewer and a loopback GitHub stand-in exercised three revisions of
+the synthetic empty-search change. The first review posted one finding.
+Moving the declaration preserved the issue at its new line and produced no
+duplicate comment. A guard in the caller then earned a `fixed` assessment
+with the new caller location. The same summary was updated throughout.
+The checks were neutral, neutral and successful. This exercise does not
+test GitHub permissions, webhook delivery or real inline comment placement.
