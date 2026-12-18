@@ -46,7 +46,6 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 | `./x smoke` | Build the program and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
 | `./x browser` | Exercise recorded UI review against a disposable cart site with real Chromium and a scripted model. Requires [browser setup](browser.md). |
-| `./x evals [flags] [DIR]` | Score the configured reviewer against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
 | `./x shell` | Check `x` and standalone shell scripts with ShellCheck |
 | `./x workflows` | Run actionlint with ShellCheck and `./x shell` |
 | `VERSION=v0.1.0 ./x manifest` | Generate the release SBOM and checksums from four local archives |
@@ -57,8 +56,6 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 The TypeScript check rejects unused locals and parameters, missing returns,
 switch fallthrough and unchecked indexed access. `./x unused` runs pinned
 Staticcheck and deadcode versions with `go run`, downloading them on first use.
-The checks skip `evals/` because these snapshots include deliberate defects.
-The Go code that runs and scores those cases remains in scope.
 
 Other extra arguments are rejected. Checks write normal Go caches and build artifacts but
 never rewrite source, and they do not load an operator `.env`.
@@ -70,8 +67,7 @@ never rewrite source, and they do not load an operator `.env`.
 `~/.diffuse` for provider settings and review history. To isolate a test run, point
 `DIFFUSE_HOME` at another directory. When a review saves tool events, the `log` line points to the
 private file beside the saved review. `diffuse review
-show ID` prints it again. The first live check of a change is one labelled case against
-the configured reviewer, `./x evals evals/defects/path-traversal`.
+show ID` prints it again.
 
 ## What the tests prove
 
@@ -83,16 +79,19 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   bytes, dirty edits, committed-context isolation, base discovery, hostile paths, limits,
   cancellation; the unified diff per changed file and its removal for withheld files;
   root and directory guidance filtered and bounded on the base revision; both-revision
-  exclusions and overrides.
+  exclusions and overrides, cross-file Go hints and physical citation lines.
 - `harness/tools` checks anchors and caller citations against returned head
   lines. Tests cover incorrect quotes and retries, invalid anchors, duplicates,
   unread files, empty files, oversized lines, withheld files and unfinished
   sessions. They also check that the event log survives an interruption.
 - `harness` exercises all three protocols with simulated replies, including
   the Bun worker and interrupted streams. Tests check measured coverage, the
-  initial diff and commentable lines, whole-file truncation, tool results across
-  turns, source history compaction, PR rechecks, refused reports withdrawing a finish and the reminder for prose replies.
-  They also cover credentials, OpenCode Go session routing, redirects, budgets and cancellation.
+  numbered initial diff and row limits, first-turn findings, parallel inspection
+  order, stable prompt prefixes, one-time hints, citation refusals,
+  compaction before eviction and inspection loops. Tests also cover PR
+  rechecks, refused reports withdrawing a finish, reminders for prose
+  replies, credentials, OpenCode Go session routing, redirects, budgets
+  and cancellation.
 - CLI tests run setup, doctor, preview and saved reviews against loopback
   providers. They check base-revision guidance and previously posted findings
   reaching the model. Publication uses a fake GitHub API. Other checks include
@@ -105,9 +104,6 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   posted twice (only a marker by the publisher's own bot login counts), the bot's own
   findings read back newest first for the next run, pushes during publication, text
   neutralization, golden files for each body.
-- `scripts/evals` covers scoring, provider rejection, label locations and a scripted
-  Responses replay of the empty-search and empty-batch pairs through the Bun worker. The replay
-  exercises tool results and citations. Live model judgment is measured separately.
 
 Golden files live in a `testdata` directory beside the renderer. After an intended
 output change run `go test ./src/cli/review ./src/publish/github -update` and review the diff.
@@ -148,11 +144,31 @@ force pushes and no branch deletion, with the approval count currently zero. Set
 live on the server and can drift; verify them before relying on them. No merge queue is
 configured.
 
+## Terminal design
+
+Keep terminal components in `src/cli/term`. Use the shared Lip Gloss styles for
+emphasis, muted details, actions and status. Aro blue marks actions, selections
+and activity. Truecolor terminals use the footer wordmark's hover colors from
+aro.computer, `#3466D8` by default and `#1B4BC2` on light backgrounds reported
+through `COLORFGBG`. Other terminals use the nearest palette blue. Escape
+untrusted values with `term.Text` before styling.
+Measure and truncate by display cells with `x/ansi`.
+
+Use `Select` or `Search` for an inline Bubble Tea menu. Only confirmed selections
+change the caller's data. For background work, call `Working` and stop it before
+writing the result or prompting. Activity owns one output line and leaves stdin
+alone. Group related steps with `Begin` and `End`. Use `WorkingStep`
+inside the group to align the spinner with the results. The live review uses
+`Progress` to redraw the header independently of the latest public paragraph
+and recent inspections. Keep the view within the terminal dimensions and
+escape model text and paths. Update and review hide the cursor once after
+prompts and restore it on return. Keep machine-readable output free of
+terminal formatting.
+
 ## Dependencies and toolchain
 
-The third-party modules are `github.com/BurntSushi/toml` (the config file),
-`golang.org/x/term` (terminal size) and `golang.org/x/sys` (its dependency). `./x check`
-fails if a module that provides a built package is not under MIT, BSD, ISC or Apache-2.0.
+The Go module list lives in `go.mod`. `./x check` fails if a module that provides
+a built package is not under MIT, BSD, ISC or Apache-2.0.
 Use the standard module workflow, review `go.sum` changes and run `go mod tidy`. For a Go
 update change `go.mod` and `.go-version` together; `./x check` verifies they agree.
 
@@ -260,6 +276,5 @@ Undecided: a support policy and a documentation site.
 | Go version or stdlib API error | Install the version in `go.mod`; toolchain switching is disabled |
 | Race compiler error | Install a C compiler and enable CGO |
 | `git … failed` during capture | Confirm a committed `HEAD`, supported files and a locally available base; diagnostics omit raw Git stderr because it can quote source |
-| Symlink, submodule or size error | These fail by design; see [how it works](how-it-works.md#capture) |
-
+| Symlinked parent, submodule or size error | These fail by design; see [how it works](how-it-works.md#capture) |
 | Docs check fails | Fix or remove the missing local link destination |

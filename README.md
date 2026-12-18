@@ -6,7 +6,7 @@ source and reports concrete regressions on the changed lines. You choose the
 model endpoint. The CLI needs no Diffuse service and sends no telemetry.
 
 **Pre-release.** Offline tests exercise streamed reviews and GitHub publication.
-The [live evaluation](docs/evals.md) uses synthetic changes. Delivery to a real PR still needs verification.
+Delivery to a real PR still needs verification.
 
 ## Quick start
 
@@ -50,8 +50,7 @@ checks and [release verification](docs/development.md#releasing).
 | [src/harness](src/harness/) | Review loop, provider worker, prompt and inspection tools |
 | [src/publish](src/publish/) | Markdown, inline GitHub comments and check runs |
 | [src/store](src/store/) | Local settings and review history |
-| [evals](evals/) | Synthetic changes and expected findings |
-| [scripts](scripts/) | Checks, evaluation runner, provider catalogue and release tools |
+| [scripts](scripts/) | Checks, provider catalogue and release tools |
 
 Follow a review through the [source map](src/README.md).
 
@@ -62,9 +61,9 @@ Follow a review through the [source map](src/README.md).
 - **Anchored findings only.** A finding must quote an addition or removal
   verbatim, or the whole report is rejected. An incomplete review is never reported
   as clean.
-- **You choose where source goes.** Sensitive files (keys, `.env`, agent
-  configuration) are withheld by default, `--dry-run` shows the result, and nothing is
-  sent until you run `review`.
+- **You choose where source goes.** Symlinks are withheld. Sensitive files
+  (keys, `.env`, agent configuration) are withheld by default. Use `--dry-run`
+  to check the scope and destination before sending source.
 - **Read-only tools.** The model can read, search and diff admitted source,
   report findings and recheck earlier issues. Use `--verify` to challenge new findings.
 - **Optional [browser reproduction](docs/browser.md).** Enable a disposable local site
@@ -83,13 +82,12 @@ Follow a review through the [source map](src/README.md).
 | [Review harness](docs/harness.md) | What a useful review should catch and how the tools work |
 | [How it works](docs/how-it-works.md) | Capture, disclosure, validation, limits, security model |
 | [Pull requests in CI](docs/github.md) | `review --publish` from a CI job |
-| [Evaluating quality](docs/evals.md) | `./x evals` and the shared corpus |
 | [Development](docs/development.md) | Build, test, CI, release process |
 | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Workflow and reporting |
 
 ## What is next
 
-The plan, in order and with what is built and what is not, is in [ROADMAP](ROADMAP.md).
+See the [roadmap](ROADMAP.md) for the remaining release work.
 
 ## License
 

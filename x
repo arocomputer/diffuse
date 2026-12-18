@@ -27,7 +27,6 @@ Usage: ./x <command>
   security         scan Go advisories, source and Git history
   audit            run workflows and security using installed tools
   providers        refresh the provider table from models.dev (network)
-  evals [flags]    send labelled cases' admitted source to the configured provider
   help             show this list
 
 Run ./x setup once per checkout. With no command, ./x runs check.
@@ -55,7 +54,7 @@ command=${1:-check}
 if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
     help|-h|--help) usage; exit 0 ;;
-    test|evals) ;;
+    test) ;;
     fmt|worker)
         if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --check ]; }; then usage >&2; exit 2; fi
         ;;
@@ -98,10 +97,8 @@ case "$command" in
         fi
         ;;
     unused)
-        # evals/ contains source snapshots with deliberately unused and defective code.
-        set -- . ./src/... ./scripts/...
-        go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks U1000,SA4006 "$@"
-        dead=$(go run golang.org/x/tools/cmd/deadcode@v0.54.0 "$@")
+        go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks U1000,SA4006 ./...
+        dead=$(go run golang.org/x/tools/cmd/deadcode@v0.54.0 ./...)
         if [ -n "$dead" ]; then
             printf '%s\n' "$dead" >&2
             exit 1
@@ -120,7 +117,7 @@ case "$command" in
         go test -race -count=1 "$@"
         ;;
     fmt)
-        set -- "$@" main.go src scripts evals
+        set -- "$@" main.go src scripts
         if [ "$1" = --check ]; then
             shift
             files=$(gofmt -l "$@")
@@ -146,7 +143,6 @@ case "$command" in
             GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
             /bin/sh scripts/smoke/smoke.sh "$binary/diffuse"
         ;;
-    evals) go run ./scripts/evals "$@" ;;
     providers) go run ./scripts/providers ;;
     security)
         govulncheck ./...

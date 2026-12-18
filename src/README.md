@@ -37,7 +37,9 @@ stays out of the worker.
 ## Editing the harness
 
 - Change judgment in [brief.md](harness/brief.md) and first-turn data in
-  [brief.go](harness/brief.go).
+  [brief.go](harness/brief.go). Go navigation hints come from
+  [leads.go](engine/capture/leads.go). The review loop in
+  [review.go](harness/review.go) tracks inspection progress.
 - Change provider configuration in [client.go](harness/client.go), presets
   in [the generator](../scripts/providers/main.go) and stream handling in
   [worker.ts](harness/worker.ts). [ChatGPT exchanges](harness/chatgpt.ts) run separately
@@ -47,7 +49,8 @@ stays out of the worker.
   Follow function references in [references.go](engine/capture/references.go).
   Reassess earlier PR findings in [recheck.go](harness/tools/recheck.go).
   Track returned ranges in [coverage.go](harness/tools/coverage.go) and citation
-  checks in [finding.go](harness/tools/finding.go). Keep final report
+  checks in [finding.go](harness/tools/finding.go) and
+  [caller.go](engine/capture/caller.go). Keep final report
   validation independent of the model protocol.
 - Keep code in its owning package with focused matching `_test.go` files.
   See [development](../docs/development.md) for checks.

@@ -84,6 +84,6 @@ explicit paths and must not commit on someone's behalf without authorization.
 
 Include the revision, OS/architecture, command, minimal synthetic reproduction,
 and sanitized output. **Do not attach `.env`, credentials, complete capture
-manifests, private code, or evaluation answers without reviewing them.** Capture
+manifests or private code without reviewing them.** Capture
 manifests contain source excerpts. Use [the security policy](SECURITY.md) for
 vulnerabilities, not a public issue.
