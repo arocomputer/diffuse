@@ -67,7 +67,8 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 `go.mod` is authoritative and `.go-version` must match it (there is no container
 image). Git, a C compiler, and Linux/POSIX filesystem support are required
 for the current capture/race tests. Install the Bun version in `.bun-version` and run
-`./x setup` before checking. It runs `bun install --frozen-lockfile --ignore-scripts`. Edit
+`./x setup` before checking. It runs `bun install --frozen-lockfile --ignore-scripts` and
+installs the pre-commit hook with Husky. Edit
 `src/harness/worker.ts` and regenerate its embedded JS with `./x worker`.
 `./x help` lists commands.
 
