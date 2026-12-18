@@ -12,12 +12,22 @@ import (
 	"github.com/arocomputer/diffuse/src/harness"
 )
 
-// Replay the same investigation against both callers. This tests the evidence
-// available across worker turns, not a model's ability to discover the bug.
 func TestResponsesFollowsTheUnchangedCaller(t *testing.T) {
 	for _, test := range []struct {
 		name, group, file, symbol, caller, change, guard, report, summary, citation string
 	}{
+		{
+			name:     "cart-total",
+			group:    "defects",
+			file:     "catalog.ts",
+			symbol:   "price",
+			caller:   "lookup(sku)",
+			change:   "return prices[sku]",
+			guard:    "lookup(sku) ?? 0",
+			report:   `{"side":"head","path":"catalog.ts","line":4,"title":"Missing products invalidate the cart total","body":"An unknown SKU returns undefined, causing the sum to become NaN.","severity":"P1","evidence":"return prices[sku]","support":{"path":"cart.ts","line":4}}`,
+			summary:  "Product lookup drops the missing price fallback.",
+			citation: "cart.ts:4",
+		},
 		{
 			name:     "empty-search",
 			group:    "defects",
@@ -29,6 +39,18 @@ func TestResponsesFollowsTheUnchangedCaller(t *testing.T) {
 			report:   `{"side":"head","path":"search.go","line":7,"title":"Empty searches return null","body":"When no name matches, the caller encodes a nil slice as null instead of the promised array.","severity":"P1","evidence":"var hits []string","support":{"path":"handler.go","line":8}}`,
 			summary:  "Search now starts with a nil slice.",
 			citation: "handler.go:8",
+		},
+		{
+			name:     "local-alias",
+			group:    "defects",
+			file:     "index.go",
+			symbol:   "position",
+			caller:   "lookup(allowed, value)",
+			change:   "return -1",
+			guard:    "index >= 0",
+			report:   `{"side":"head","path":"index.go","line":9,"title":"Filter accepts values outside the list","body":"A missing value now returns -1, which passes the caller's upper bound check and enters the result.","severity":"P1","evidence":"return -1","support":{"path":"filter.go","line":16}}`,
+			summary:  "The lookup now returns -1 for missing values.",
+			citation: "filter.go:16",
 		},
 		{
 			name:     "empty-batch",

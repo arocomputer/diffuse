@@ -1,5 +1,3 @@
-// Loading and scoring of labelled evaluation cases. Cases are operator-owned; the
-// shared corpus lives in ../../evals and private ones anywhere else.
 package main
 
 import (
@@ -21,16 +19,15 @@ const defaultTolerance = 3
 
 // Expected describes an anchor and optionally the caller needed to establish impact.
 type Expected struct {
-	Removed bool            `json:"removed,omitempty"`
-	Support report.Citation `json:"support,omitzero"`
-	Path    string          `json:"path"`
-	Line    int             `json:"line"`
+	Severity  report.Severity `json:"severity,omitempty"`
+	Alternate int             `json:"opposite_line,omitempty"`
+	Removed   bool            `json:"removed,omitempty"`
+	Support   report.Citation `json:"support,omitzero"`
+	Path      string          `json:"path"`
+	Line      int             `json:"line"`
 }
 
-// Case is a labelled change. Its Git repository is the "repo" directory beside
-// case.json. A case with no Expected defects is a clean change: any finding on it
-// is noise. Language names the language of the change, for people reading the
-// results; nothing is scored by it.
+// Case describes a labelled change. An empty Expected list marks a clean change.
 type Case struct {
 	Name      string     `json:"name"`
 	Language  string     `json:"language,omitempty"`
@@ -38,17 +35,13 @@ type Case struct {
 	Working   bool       `json:"working,omitempty"`
 	Tolerance int        `json:"tolerance,omitempty"`
 	Expected  []Expected `json:"expected"`
+	Verify    bool       `json:"-"`
 	Dir       string     `json:"-"`
 }
 
-// Repo is the directory holding the case's Git repository, if it ships one.
 func (c Case) Repo() string { return filepath.Join(c.Dir, "repo") }
 
-// Open returns the repository to review, the base revision and whether the change is
-// the working tree. A case with a repo directory is used as is. A case with base and
-// head trees (how the shared corpus ships, since a repository cannot be nested in a
-// repository) is built into a temporary one: the base tree committed, then the head
-// tree committed on top, reviewed as HEAD~1 against HEAD. Call cleanup when done.
+// Open uses the case repository or builds one from the base and head trees. Call cleanup when done.
 func (c Case) Open(ctx context.Context) (dir, base string, working bool, cleanup func(), err error) {
 	if info, statErr := os.Stat(c.Repo()); statErr == nil && info.IsDir() {
 		return c.Repo(), c.Base, c.Working, func() {}, nil
@@ -118,10 +111,7 @@ func copyTree(src, dst string) error {
 	})
 }
 
-// Load reads every case under root, sorted by name, or root itself when it is one
-// case. A directory holding case.json is a case; one without is a group of cases,
-// named <group>/<case>, which is how the shared corpus is laid out (by kind: defects,
-// clean, traps, ...).
+// Load accepts a single case or a directory of cases grouped by name.
 func Load(root string) ([]Case, error) {
 	if _, err := os.Stat(filepath.Join(root, "case.json")); err == nil {
 		c, err := load(root, filepath.Base(root))
@@ -173,8 +163,6 @@ func Load(root string) ([]Case, error) {
 	return cases, nil
 }
 
-// load reads one case from dir/case.json, named name unless the file names it; a
-// missing case.json is reported as os.ErrNotExist.
 func load(dir, name string) (Case, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "case.json"))
 	if err != nil {
@@ -196,6 +184,9 @@ func load(dir, name string) (Case, error) {
 		return Case{}, fmt.Errorf("%s: tolerance must be 0-20", c.Name)
 	}
 	for _, e := range c.Expected {
+		if e.Alternate < 0 || e.Severity != "" && e.Severity.Rank() > 2 {
+			return Case{}, fmt.Errorf("%s: invalid opposite line or severity", c.Name)
+		}
 		if ref := e.Support; ref != (report.Citation{}) && (ref.Line < 1 || ref.Path == "" || ref.Path == e.Path || path.Clean(ref.Path) != ref.Path || path.IsAbs(ref.Path) || strings.HasPrefix(ref.Path, "../")) {
 			return Case{}, fmt.Errorf("%s: invalid expected caller", c.Name)
 		}
@@ -213,22 +204,57 @@ func load(dir, name string) (Case, error) {
 	return c, nil
 }
 
-// Score counts how a set of findings relates to a case's labels, and names the
-// findings and labels that did not pair up, so a run says what went wrong, not only
-// how often.
+// Diagnostics separates recognition and prioritization from the original location score.
+type Diagnostics struct {
+	Detected  int `json:"detected"`
+	Exact     int `json:"exact_anchors"`
+	Opposite  int `json:"opposite_anchors"`
+	Callers   int `json:"callers_expected"`
+	Cited     int `json:"callers_correct"`
+	Rated     int `json:"severity_expected"`
+	Correct   int `json:"severity_correct"`
+	Overrated int `json:"severity_too_high"`
+}
+
+func (d *Diagnostics) record(e Expected, f report.Finding) {
+	d.Detected++
+	if e.Removed != f.Removed {
+		d.Opposite++
+	} else if e.Line == f.Line {
+		d.Exact++
+	}
+	if e.Support.Path != "" {
+		d.Callers++
+		if e.Support == f.Support {
+			d.Cited++
+		}
+	}
+	if e.Severity != "" {
+		d.Rated++
+		if e.Severity == f.Severity {
+			d.Correct++
+		} else if f.Severity.Rank() < e.Severity.Rank() {
+			d.Overrated++
+		}
+	}
+}
+
+// Score includes unpaired findings and labels for manual review.
 type Score struct {
+	Diagnostics
 	Findings  int      `json:"findings"`
-	Matched   int      `json:"matched"`           // findings at an expected defect
-	Unmatched int      `json:"unmatched"`         // findings at no expected defect: noise or unlabelled
-	Missed    int      `json:"missed"`            // expected defects nothing reported
-	Noise     []string `json:"noise,omitempty"`   // each unmatched finding, "path:line title"
-	Missing   []string `json:"missing,omitempty"` // each missed label, "path:line"
+	Matched   int      `json:"matched"`
+	Unmatched int      `json:"unmatched"`
+	Missed    int      `json:"missed"`
+	Noise     []string `json:"noise,omitempty"`
+	Missing   []string `json:"missing,omitempty"`
 }
 
 // Match gives each label the closest eligible unclaimed finding. The side
 // must match and a labelled caller must match exactly. Ties keep report order.
 func Match(c Case, findings []report.Finding) Score {
 	claimed := make([]bool, len(findings))
+	var missed []Expected
 	score := Score{Findings: len(findings)}
 	for _, e := range c.Expected {
 		best, distance := -1, c.Tolerance+1
@@ -245,10 +271,12 @@ func Match(c Case, findings []report.Finding) Score {
 			}
 		}
 		if best < 0 {
+			missed = append(missed, e)
 			score.Missing = append(score.Missing, fmt.Sprintf("%s:%d%s", e.Path, e.Line, report.Finding{Removed: e.Removed}.SideLabel()))
 			continue
 		}
 		claimed[best] = true
+		score.record(e, findings[best])
 		score.Matched++
 	}
 	for i, f := range findings {
@@ -256,12 +284,23 @@ func Match(c Case, findings []report.Finding) Score {
 			score.Noise = append(score.Noise, fmt.Sprintf("%s:%d%s %s", f.Path, f.Line, f.SideLabel(), f.Title))
 		}
 	}
+	for _, e := range missed {
+		for i, f := range findings {
+			if claimed[i] || f.Path != e.Path {
+				continue
+			}
+			if (f.Removed == e.Removed && f.Line == e.Line) || (f.Removed != e.Removed && e.Alternate > 0 && f.Line == e.Alternate) {
+				score.record(e, f)
+				claimed[i] = true
+				break
+			}
+		}
+	}
 	score.Missed = len(score.Missing)
 	score.Unmatched = len(score.Noise)
 	return score
 }
 
-// Run is one attempt at one case.
 type Run struct {
 	Case             string           `json:"case"`
 	Attempt          int              `json:"attempt"`
@@ -278,14 +317,18 @@ type Run struct {
 	CompletionTokens int64            `json:"completion_tokens"`
 	UsageKnown       bool             `json:"usage_known"`
 
-	Log string `json:"-"` // the reviewer's own output, shown for a run that did not complete
+	Log string `json:"-"`
 }
 
 // Summary aggregates runs. Precision and recall are omitted when undefined, never
 // reported as zero. Labels are assumed complete, so Unmatched counts as noise.
 type Summary struct {
+	Diagnostics
+	ToolCalls          int      `json:"tool_calls"`
+	RepeatedCases      int      `json:"repeated_cases"`
+	StableCases        int      `json:"stable_cases"`
 	Runs               int      `json:"runs"`
-	Incomplete         int      `json:"incomplete_runs"` // partial, failed or cancelled
+	Incomplete         int      `json:"incomplete_runs"`
 	Findings           int      `json:"findings"`
 	Matched            int      `json:"matched"`
 	Unmatched          int      `json:"unmatched"`
@@ -302,15 +345,34 @@ type Summary struct {
 	AllUsageKnown      bool     `json:"all_usage_known"`
 }
 
-// Summarize totals runs against their cases.
 func Summarize(cases []Case, runs []Run) Summary {
 	byName := map[string]Case{}
 	for _, c := range cases {
 		byName[c.Name] = c
 	}
 	s := Summary{Runs: len(runs), AllUsageKnown: true}
+	type attempts struct {
+		first    string
+		count    int
+		unstable bool
+	}
+	repeats := map[string]attempts{}
 	expected := 0
 	for _, r := range runs {
+		a := repeats[r.Case]
+		var signatures []string
+		for _, f := range r.Findings {
+			signatures = append(signatures, fmt.Sprintf("%s:%d:%t:%s:%s:%d", f.Path, f.Line, f.Removed, f.Severity, f.Support.Path, f.Support.Line))
+		}
+		sort.Strings(signatures)
+		signature := strings.Join(signatures, "\n")
+		if a.count == 0 {
+			a.first = signature
+		}
+		a.count++
+		a.unstable = a.unstable || r.Outcome != report.Completed || signature != a.first
+		repeats[r.Case] = a
+		s.ToolCalls += r.ToolCalls
 		c := byName[r.Case]
 		if r.Outcome != report.Completed {
 			s.Incomplete++
@@ -324,6 +386,14 @@ func Summarize(cases []Case, runs []Run) Summary {
 			continue
 		}
 		expected += len(c.Expected)
+		s.Detected += r.Score.Detected
+		s.Exact += r.Score.Exact
+		s.Opposite += r.Score.Opposite
+		s.Callers += r.Score.Callers
+		s.Cited += r.Score.Cited
+		s.Rated += r.Score.Rated
+		s.Correct += r.Score.Correct
+		s.Overrated += r.Score.Overrated
 		s.Findings += r.Score.Findings
 		s.Matched += r.Score.Matched
 		s.Unmatched += r.Score.Unmatched
@@ -334,6 +404,14 @@ func Summarize(cases []Case, runs []Run) Summary {
 				s.CleanRunsWithNoise++
 			} else if r.Outcome == report.Completed {
 				s.CleanPasses++
+			}
+		}
+	}
+	for _, a := range repeats {
+		if a.count > 1 {
+			s.RepeatedCases++
+			if !a.unstable {
+				s.StableCases++
 			}
 		}
 	}

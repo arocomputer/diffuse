@@ -1,0 +1,14 @@
+{
+  "language": "typescript",
+  "expected": [
+    {
+      "path": "catalog.ts",
+      "line": 4,
+      "severity": "P1",
+      "support": {
+        "path": "cart.ts",
+        "line": 4
+      }
+    }
+  ]
+}

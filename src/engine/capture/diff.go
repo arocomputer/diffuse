@@ -19,7 +19,6 @@ type DiffLine struct {
 	Text                 string
 }
 
-// walkDiff keeps anchor extraction and paged inspection on the same coordinates.
 func walkDiff(patch string, visit func(DiffLine) bool) error {
 	var base, head int
 	active, first := false, false
@@ -64,7 +63,6 @@ func walkDiff(patch string, visit func(DiffLine) bool) error {
 	return nil
 }
 
-// changedLines extracts both sides of the diff without treating headers as source.
 func changedLines(name string, patch []byte) ([]report.ChangedLine, error) {
 	var result []report.ChangedLine
 	err := walkDiff(string(patch), func(row DiffLine) bool {
@@ -76,8 +74,7 @@ func changedLines(name string, patch []byte) ([]report.ChangedLine, error) {
 	return result, err
 }
 
-// Patch returns complete numbered rows from one admitted diff. The next page
-// starts at start+len(rows). A line that cannot fit must never earn coverage.
+// Patch returns complete rows. Resume at start+len(rows) when more remain.
 func (s *Source) Patch(ctx context.Context, name string, start, count int) ([]DiffLine, bool, error) {
 	patch, ok := s.diffs[name]
 	if !ok || !safePath(name) {
@@ -120,9 +117,7 @@ func (s *Source) Patch(ctx context.Context, name string, start, count int) ([]Di
 	return rows, more, nil
 }
 
-// unifiedDiff turns the patch Git produced for one captured file into the diff a
-// reviewer reads: a header naming the repository path on each side (/dev/null for a
-// side the file does not exist on) followed by Git's hunks unchanged.
+// unifiedDiff replaces Git's temporary paths with repository paths while preserving the hunks.
 func unifiedDiff(name string, inBase, inHead bool, patch []byte) string {
 	before, after := "a/"+name, "b/"+name
 	if !inBase {

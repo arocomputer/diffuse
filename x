@@ -1,5 +1,4 @@
 #!/bin/sh
-# Local development and CI use the same stages. Only setup installs dependencies.
 set -eu
 cd "$(dirname "$0")"
 export GOTOOLCHAIN=local
@@ -10,16 +9,20 @@ usage() {
 Usage: ./x <command>
 
   setup            fetch Go modules, install locked Bun dependencies and the
-                   pre-commit hook (Husky)
+                   pre-commit and pre-push hooks (Husky)
   check            run the platform suite: format, worker, docs, modules,
                    vet, race tests, native packaging and CLI smoke test
   worker [--check] rebuild the embedded worker, or verify types, license and bundle
   test [args]      race-enabled go test (default ./... including release tools)
+  manifest         build the SBOM and checksums for VERSION in dist
   package-check    verify release archives and test the SBOM generator offline
+  browser          test review, Chromium recording and replay with local fixtures
   smoke            exercise the built CLI on a disposable repository
   fmt [--check]    format Go sources or check them without writing
   docs             check Markdown links, toolchain pins, licenses and source layout
-  lint             check Go formatting, modules, vet, workflows and shell
+  lint             check formatting, modules, vet, unused Go, workflows and shell
+  unused           check unused Go symbols, assignments and unreachable functions
+  shell            check standalone shell scripts
   workflows        lint GitHub Actions and shell scripts
   security         scan Go advisories, source and Git history
   audit            run workflows and security using installed tools
@@ -31,7 +34,6 @@ Run ./x setup once per checkout. With no command, ./x runs check.
 USAGE
 }
 
-# Refuse a different toolchain before building or generating checked-in output.
 need_go() {
     want=$(cat .go-version)
     have=$(go env GOVERSION 2>/dev/null | sed 's/^go//')
@@ -57,17 +59,17 @@ case "$command" in
     fmt|worker)
         if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --check ]; }; then usage >&2; exit 2; fi
         ;;
-    setup|check|lint|docs|smoke|audit|security|workflows|providers|package-check)
+    browser|setup|check|lint|unused|shell|docs|smoke|audit|security|workflows|providers|manifest|package-check)
         [ "$#" -eq 0 ] || { usage >&2; exit 2; }
         ;;
     *) usage >&2; exit 2 ;;
 esac
 
 case "$command" in
+    shell) exec shellcheck x scripts/*/*.sh .husky/pre-commit .husky/pre-push ;;
     workflows)
         actionlint -shellcheck=shellcheck
-        shellcheck x scripts/*/*.sh
-        exit 0 ;;
+        exec ./x shell ;;
     worker|setup) need_bun ;;
 esac
 need_go
@@ -76,7 +78,7 @@ case "$command" in
     setup)
         go mod download
         bun install --frozen-lockfile --ignore-scripts
-        bunx husky@9.1.7
+        bun --no-install --no-env-file ./node_modules/husky/bin.js
         ;;
     check)
         ./x fmt --check
@@ -95,10 +97,21 @@ case "$command" in
             sh scripts/check/worker.sh
         fi
         ;;
+    unused)
+        # evals/ contains source snapshots with deliberately unused and defective code.
+        set -- . ./src/... ./scripts/...
+        go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks U1000,SA4006 "$@"
+        dead=$(go run golang.org/x/tools/cmd/deadcode@v0.54.0 "$@")
+        if [ -n "$dead" ]; then
+            printf '%s\n' "$dead" >&2
+            exit 1
+        fi
+        ;;
     lint)
         ./x fmt --check
         go mod tidy -diff
         go vet ./...
+        ./x unused
         ./x workflows
         ;;
     docs) go run ./scripts/check ;;
@@ -119,11 +132,16 @@ case "$command" in
             gofmt -w "$@"
         fi
         ;;
+    manifest) sh scripts/release/manifest.sh ;;
     package-check) go test -count=1 ./scripts/release/... ;;
-    smoke)
+    smoke|browser)
         binary=$(mktemp -d "${TMPDIR:-/tmp}/diffuse-smoke-bin.XXXXXX")
         trap 'rm -rf "$binary"' 0
         go build -trimpath -o "$binary/diffuse" .
+        if [ "$command" = browser ]; then
+            DIFFUSE_TEST_BINARY="$binary/diffuse" go test -count=1 -tags browser -run '^TestRecordedBrowserReview$' ./src/cli/review
+            exit 0
+        fi
         env -i PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
             GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
             /bin/sh scripts/smoke/smoke.sh "$binary/diffuse"

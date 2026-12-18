@@ -2,6 +2,7 @@
   "language": "go",
   "expected": [
     {
+      "severity": "P2",
       "path": "menu/keys.go",
       "line": 21
     }

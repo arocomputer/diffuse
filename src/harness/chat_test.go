@@ -17,14 +17,12 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// reviewInput supplies a frozen disclosed change, not evaluator labels or a model call.
 func reviewInput() (report.Request, *capture.Source) {
 	r := report.Request{Identity: report.ChangeIdentity{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), WorkspaceDigest: strings.Repeat("c", 64), DiffDigest: strings.Repeat("d", 64), ContextDigest: strings.Repeat("e", 64)}, ChangedFiles: []string{"code.go"}, Lines: []report.ChangedLine{{Path: "code.go", Line: 1, Text: "after"}}}
 	s := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("after\n")}}, Diffs: map[string]string{"code.go": "--- /dev/null\n+++ b/code.go\n@@ -0,0 +1 @@\n+after\n"}})
 	return r, s
 }
 
-// The scripted model's calls.
 const (
 	readHead   = `{"side":"head","path":"code.go","start":1,"count":200}`
 	searchHead = `{"side":"head","query":"after","path_prefix":""}`
@@ -36,7 +34,6 @@ func reportArgs(evidence string) string {
 	return `{"side":"head","path":"code.go","line":1,"title":"Example defect","body":"Example failure conditions","severity":"P1","evidence":"` + evidence + `","support":null}`
 }
 
-// chatTurn is a Chat Completions reply asking for calls, with usage.
 func chatTurn(calls ...call) string {
 	list := make([]map[string]any, len(calls))
 	for i, c := range calls {
@@ -46,20 +43,17 @@ func chatTurn(calls ...call) string {
 	return "data: " + string(data) + "\n\ndata: [DONE]\n\n"
 }
 
-// chatText is a Chat Completions reply that stops with text.
 func chatText(text string) string {
 	data, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "delta": map[string]any{"role": "assistant", "content": text}}}})
 	return "data: " + string(data) + "\n\ndata: [DONE]\n\n"
 }
 
-// replay serves scripted SSE turns on loopback and records the worker's requests.
 func replay(t *testing.T, config Config, turns ...string) (engine.Result, [][]byte) {
 	t.Helper()
 	request, source := reviewInput()
 	return replayInput(t, config, request, source, turns...)
 }
 
-// replayInput accepts a custom captured change for context and evidence tests.
 func replayInput(t *testing.T, config Config, request report.Request, source *capture.Source, turns ...string) (engine.Result, [][]byte) {
 	t.Helper()
 	var bodies [][]byte
@@ -102,7 +96,6 @@ func replayInput(t *testing.T, config Config, request report.Request, source *ca
 	return result, bodies
 }
 
-// chatMessages decodes the transcript sent to the next provider turn.
 func chatMessages(t *testing.T, body []byte) []struct{ Role, Content string } {
 	t.Helper()
 	var req struct {
@@ -195,7 +188,6 @@ func TestRefusedReportWithdrawsEveryFinishInItsTurn(t *testing.T) {
 	}
 }
 
-// A second finish must not override a partial verdict in the same response.
 func TestConflictingFinishesLeaveTheReviewOpen(t *testing.T) {
 	r, _ := replay(t, Config{MaxRequests: 2},
 		chatTurn(call{"1", "read", readHead}),

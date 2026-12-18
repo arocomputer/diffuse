@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// fixture builds a minimal catalogue containing every curated provider and model.
 func fixture(mutate func(map[string]string)) []byte {
 	models := map[string]string{}
 	for _, e := range curated {

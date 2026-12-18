@@ -1,5 +1,4 @@
-// Package harness reviews a captured change through a bounded tool session.
-// Only findings accepted by the session enter the report.
+// Package harness runs a model review over a frozen change through bounded tools.
 package harness
 
 import (
@@ -31,6 +30,7 @@ const maxReceivedBytes = 8 << 20
 
 // Config is operator-owned execution configuration, never repository-discovered.
 type Config struct {
+	subscription        bool
 	Protocol            string // Defaults to Chat.
 	Endpoint            string
 	Model               string
@@ -41,14 +41,14 @@ type Config struct {
 	Timeout             time.Duration
 }
 
-// Client is a single explicitly selected endpoint; there are no retries/fallbacks.
+// Client uses one configured endpoint without provider fallback.
 type Client struct {
 	config  Config
 	profile engine.Profile
 	bun     string
 }
 
-// Open checks credentials before capture. CLI reviews and evaluations share this path.
+// Open checks the configured provider and credentials before capture.
 func Open() (*Client, error) {
 	settings, err := config.Current()
 	if err != nil {
@@ -66,7 +66,13 @@ func Open() (*Client, error) {
 
 // FromSettings validates resolved provider settings without contacting the endpoint.
 func FromSettings(settings config.Settings, key string) (*Client, error) {
-	cfg := Config{Protocol: settings.Protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key}
+	cfg := Config{subscription: settings.Provider == config.ChatGPT, Protocol: settings.Protocol, Endpoint: settings.Endpoint, Model: settings.Model, APIKey: key}
+	if cfg.subscription {
+		plan, _ := config.Find(config.ChatGPT)
+		if settings.Endpoint != plan.Endpoint || settings.Protocol != Responses || settings.APIKeyEnv != "" {
+			return nil, errors.New("invalid ChatGPT configuration")
+		}
+	}
 	if settings.Timeout != "" {
 		timeout, err := time.ParseDuration(settings.Timeout)
 		if err != nil || timeout <= 0 {
@@ -77,9 +83,7 @@ func FromSettings(settings config.Settings, key string) (*Client, error) {
 	return New(cfg)
 }
 
-// New validates configuration before source capture or provider disclosure.
-// HTTPS is required except for literal loopback HTTP; redirects and proxies are disabled.
-// The provider worker requires an absolute Bun executable on the operator PATH.
+// New validates the endpoint, execution limits and Bun executable before capture.
 func New(cfg Config) (*Client, error) {
 	if err := config.ValidateEndpoint(cfg.Endpoint); err != nil {
 		return nil, err
@@ -107,8 +111,7 @@ func New(cfg Config) (*Client, error) {
 	if cfg.MaxToolCalls == 0 {
 		cfg.MaxToolCalls = 256
 	}
-	// Flash shares its output limit between reasoning and tool calls. Live
-	// reviews exhausted 4096 tokens even at low effort.
+	// Flash shares its output budget between reasoning and tool calls.
 	preset, _ := config.Find("opencode-go")
 	effort := ""
 	if cfg.Protocol == Chat && cfg.Endpoint == preset.Endpoint && cfg.Model == "deepseek-v4.1-flash" {
@@ -126,11 +129,11 @@ func New(cfg Config) (*Client, error) {
 	if cfg.MaxRequests < 1 || cfg.MaxRequests > 64 || cfg.MaxToolCalls < 1 || cfg.MaxToolCalls > 512 || cfg.MaxCompletionTokens < 1 || cfg.MaxCompletionTokens > 16384 || cfg.Timeout < time.Second || cfg.Timeout > time.Hour || cfg.Timeout%time.Second != 0 {
 		return nil, fmt.Errorf("execution limits are outside supported bounds")
 	}
-	bun, err := exec.LookPath("bun")
-	if err != nil || !filepath.IsAbs(bun) {
-		return nil, errors.New("provider reviews require Bun on PATH (use an absolute PATH entry)")
+	bun, err := bunPath()
+	if err != nil {
+		return nil, err
 	}
-	definitions := tools.Definitions(true)
+	definitions := tools.Definitions(true, false)
 	names := make([]string, 0, len(definitions))
 	for _, tool := range definitions {
 		names = append(names, tool.Name)
@@ -146,16 +149,29 @@ func New(cfg Config) (*Client, error) {
 		MaxCompletionTokens: cfg.MaxCompletionTokens,
 		TimeoutSeconds:      int(cfg.Timeout / time.Second),
 	}
+	if cfg.subscription {
+		profile.Adapter = "chatgpt-v1"
+		profile.MaxCompletionTokens = 0
+	}
 	data, _ := json.Marshal(struct {
 		Profile                                               engine.Profile
 		System, Closing, Reminder                             string
-		Tools                                                 []tools.Definition
+		Tools, BrowserTools                                   []tools.Definition
+		Verification, VerificationClosing                     string
 		RequestBytes, ResponseBytes, ReceivedBytes, DiffBytes int
-	}{profile, system(), closing, reminder, definitions, maxRequestBytes, maxResponseBytes, maxReceivedBytes, maxDiffBytes})
+	}{profile, system(), closing, reminder, definitions, tools.Definitions(true, true), verificationPrompt, verificationClosing, maxRequestBytes, maxResponseBytes, maxReceivedBytes, maxDiffBytes})
 	hash := sha256.Sum256(append(data, workerSource...))
 	profile.Digest = hex.EncodeToString(hash[:])
 	return &Client{config: cfg, profile: profile, bun: bun}, nil
 }
 
-// Profile returns credential-free effective execution identity for durable jobs.
+// Profile identifies the effective review settings without credentials.
 func (c *Client) Profile() engine.Profile { return c.profile }
+
+func bunPath() (string, error) {
+	bun, err := exec.LookPath("bun")
+	if err != nil || !filepath.IsAbs(bun) {
+		return "", errors.New("provider reviews require Bun on PATH (use an absolute PATH entry)")
+	}
+	return bun, nil
+}

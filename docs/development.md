@@ -10,10 +10,18 @@ provider credentials, `.env`, database or model calls are needed.
 
 Install Bun **1.4.5** (`.bun-version`) and run
 `./x setup` in a trusted development checkout. It downloads Go modules and runs
-`bun install --frozen-lockfile --ignore-scripts`.
+`bun install --frozen-lockfile --ignore-scripts`. Setup runs the locked copy of
+Husky to set this checkout's `core.hooksPath` to `.husky/_`. The pre-commit hook
+checks staged files for conflict markers and Go formatting. It scans staged
+changes for secrets if Gitleaks is installed and warns if it is missing.
+The pre-push hook runs `go vet ./...`.
+
 The sole bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
-The lockfile currently pins the compiled 0.1.0 package by Git commit pending
-npm publication. Upgrade the dependency, NOTICE and SBOM together. Run
+The lockfile pins a Git commit. The worker check and SBOM share the
+[reviewed library version](../scripts/release/sbom/ai.version). To update the library,
+pin the new commit in `package.json`, run `bun install --ignore-scripts` and review
+the lockfile, license, runtime dependencies and NOTICE. Update the version pin and
+notices together. Run
 `./x worker` after editing `src/harness/worker.ts` or changing the library.
 Commit the generated JS so `go install` can embed it without fetching npm packages.
 Worker tests start Bun with disposable credentials and use either a stubbed
@@ -26,20 +34,31 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 
 | Command | Behavior |
 | --- | --- |
-| `./x setup` | Download Go modules and install locked Bun dependencies with install scripts disabled |
+| `./x setup` | Download Go modules, install locked Bun dependencies and enable the Git hooks |
 | `./x worker` / `./x worker --check` | Rebuild the embedded worker or verify types, license, notices and bundled bytes without writing |
 | `./x` / `./x check` | TypeScript, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) and a built CLI smoke test |
 | `./x test [args]` | Race-enabled tests; args go to `go test` and default to all packages, including `scripts/release/...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
-| `./x lint` / `./x fmt [--check]` | Formatting, tidy diff, vet, actionlint and shellcheck / rewrite or check formatting |
+| `./x lint` | Check formatting, tidy diff, vet, unused Go code, workflows and shell scripts |
+| `./x unused` | Check unused Go declarations, discarded assignments and unreachable functions in the CLI, application and scripts |
+| `./x fmt [--check]` | Write Go formatting or check it without writing |
 | `./x package-check` | Build and verify a native release archive and test the SBOM generator offline |
 | `./x smoke` | Build the program and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
+| `./x browser` | Exercise recorded UI review against a disposable cart site with real Chromium and a scripted model. Requires [browser setup](browser.md). |
 | `./x evals [flags] [DIR]` | Score the configured reviewer against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
-| `./x workflows` | Lint workflows and shell scripts with actionlint and ShellCheck |
+| `./x shell` | Check `x` and standalone shell scripts with ShellCheck |
+| `./x workflows` | Run actionlint with ShellCheck and `./x shell` |
+| `VERSION=v0.1.0 ./x manifest` | Generate the release SBOM and checksums from four local archives |
 | `./x security` | Check Go advisories and scan the working tree and reachable history with Gitleaks |
 | `./x audit` | Run `workflows` and `security` using tools on `PATH` |
 | `./x help` | The command list |
+
+The TypeScript check rejects unused locals and parameters, missing returns,
+switch fallthrough and unchecked indexed access. `./x unused` runs pinned
+Staticcheck and deadcode versions with `go run`, downloading them on first use.
+The checks skip `evals/` because these snapshots include deliberate defects.
+The Go code that runs and scores those cases remains in scope.
 
 Other extra arguments are rejected. Checks write normal Go caches and build artifacts but
 never rewrite source, and they do not load an operator `.env`.
@@ -49,8 +68,8 @@ never rewrite source, and they do not load an operator `.env`.
 `go run . review --base main` runs the working tree's code; `go install .` puts a
 `diffuse` on `PATH` (in `go env GOBIN`, else `go env GOPATH`/bin). Both use
 `~/.diffuse` for provider settings and review history. To isolate a test run, point
-`DIFFUSE_HOME` at another directory. Every review prints a `log` line with the path of
-the reviewer's own output for the run, kept beside the saved review; `diffuse review
+`DIFFUSE_HOME` at another directory. When a review saves tool events, the `log` line points to the
+private file beside the saved review. `diffuse review
 show ID` prints it again. The first live check of a change is one labelled case against
 the configured reviewer, `./x evals evals/defects/path-traversal`.
 
@@ -100,15 +119,20 @@ new-file inclusion, byte-for-byte index preservation and a missing-base failure.
 
 The required `v2-ci` check collects the results of three jobs. The `test` matrix
 runs `./x setup` and `./x check` on Linux amd64, Linux arm64 and macOS arm64,
-then checks that the checkout stayed clean. The `lint` and `security` jobs run
-`./x workflows` and `./x security`. Any failure, cancellation or skipped job
+then checks that the checkout stayed clean. The `lint` job runs Aro’s pinned actionlint and zizmor checks,
+`./x shell` and `./x unused`. The `security` job runs Aro’s secret scanner over
+all refs using the default rules and reviewed fingerprints in `.github/secrets.allow`.
+It reuses the pinned scanner for `./x security`, which checks the working tree and
+HEAD history with Diffuse’s additional rule and runs govulncheck.
+
+Any failure, cancellation or skipped job
 fails the gate. The aggregate keeps its name because the
 branch protection rule requires that exact string. Do not add path filters or a merge
 queue that would leave it pending. External actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
 provider secret. Go and Bun setup caches are disabled for CI and release builds.
-The separate Guard workflow also checks permissions and unsafe workflow patterns.
-To reproduce its security lint locally, use
+Run `./x workflows` for local workflow and shell lint. For the additional
+permissions and unsafe workflow checks, run
 `zizmor --offline --no-progress --min-severity medium .github/workflows`.
 There is no container image.
 
@@ -129,10 +153,9 @@ fails if a module that provides a built package is not under MIT, BSD, ISC or Ap
 Use the standard module workflow, review `go.sum` changes and run `go mod tidy`. For a Go
 update change `go.mod` and `.go-version` together; `./x check` verifies they agree.
 
-Dependabot opens one weekly pull request for dependency and GitHub Actions updates. Review changes and required checks before merging.
+Dependabot groups Go, Bun and GitHub Actions updates into one weekly pull request. Review changes and required checks before merging.
 
-CI installs pinned `govulncheck`, `actionlint` and Gitleaks; `./x audit` uses what is on
-your `PATH` and installs nothing. Advisory scanning needs network access; secret scanning
+`./x audit` uses actionlint, ShellCheck, govulncheck and Gitleaks from your `PATH`. Advisory scanning needs network access; secret scanning
 does not, and its redacted output is not permission to commit credentials.
 
 ## Releasing
@@ -152,8 +175,12 @@ without publishing. `./x package-check` builds in a temporary directory by defau
 To verify an existing archive, set `VERSION`, `DIFFUSE_PACKAGE_DIR` and
 `DIFFUSE_PACKAGE_PLATFORM` (for example `linux_amd64`) when running that check.
 The release workflow verifies the exact archive before uploading it; local checks
-also execute the packaged native binary to verify its version. Cross-platform
-archives get content and mode checks, without execution.
+also execute the packaged native binary to verify its version. All targets get content, file mode, GOOS, GOARCH and CGO checks using the
+packaged binary’s build metadata.
+
+After building all four archives, run `VERSION=v0.1.0 ./x manifest` with the same
+version. Set `DIFFUSE_PACKAGE_DIR` to use a directory other than `dist`. This step
+uses `shasum` to write the checksums and does not sign or publish anything.
 
 Release assets are:
 

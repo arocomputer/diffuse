@@ -14,12 +14,8 @@ import (
 	"golang.org/x/term"
 )
 
-// Interactive reports whether a person can answer prompts: stdin is a terminal, not a
-// pipe, a file or /dev/null (a character device too, but nobody is behind it). Tests
-// replace it.
 var Interactive = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 
-// Input is where prompts read answers; tests replace it.
 var Input io.Reader = os.Stdin
 
 const (
@@ -34,33 +30,22 @@ const (
 	cyan   = "\x1b[36m"
 )
 
-// Term writes styled output to one stream.
 type Term struct {
 	out        io.Writer
 	tty, color bool
 }
 
-// New detects the capabilities of out.
 func New(out io.Writer) *Term {
 	file, ok := out.(*os.File)
-	tty := false
-	if ok {
-		if info, err := file.Stat(); err == nil {
-			tty = info.Mode()&os.ModeCharDevice != 0
-		}
-	}
-	plain := os.Getenv("TERM") == "dumb"
-	return &Term{out: out, tty: tty && !plain, color: tty && !plain && os.Getenv("NO_COLOR") == ""}
+	tty := ok && term.IsTerminal(int(file.Fd())) && os.Getenv("TERM") != "dumb"
+	return With(out, tty, tty && os.Getenv("NO_COLOR") == "")
 }
 
-// With builds a Term with fixed capabilities, for tests.
 func With(out io.Writer, tty, color bool) *Term { return &Term{out: out, tty: tty, color: color} }
 
-// Colored reports whether styles are drawn: a terminal with NO_COLOR unset.
 func (t *Term) Colored() bool { return t.color }
 
-// Width returns the column count to lay text out for: COLUMNS when it is set to a
-// positive number, else the terminal's size, else 0 when neither is known.
+// Width prefers a positive COLUMNS value and returns zero if the terminal size is unknown.
 func (t *Term) Width() int {
 	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
 		return n
@@ -80,8 +65,6 @@ func (t *Term) style(code, text string) string {
 	return code + text + reset
 }
 
-// Bold, Dim, Code, Red, Yellow and Blue style a fragment; they return it unchanged
-// without color.
 func (t *Term) Bold(s string) string   { return t.style(bold, s) }
 func (t *Term) Dim(s string) string    { return t.style(dim, s) }
 func (t *Term) Code(s string) string   { return t.style(cyan, s) }
@@ -106,15 +89,12 @@ func (t *Term) mark(kind string) string {
 	return map[string]string{"ok": "ok", "fail": "FAIL", "warn": "warn", "ask": ">"}[kind]
 }
 
-// Heading prints a bold title with space around it.
 func (t *Term) Heading(title string) { fmt.Fprintf(t.out, "\n%s%s\n\n", indent, t.Bold(title)) }
 
-// Say prints one indented line.
 func (t *Term) Say(format string, args ...any) {
 	fmt.Fprintf(t.out, "%s%s\n", indent, fmt.Sprintf(format, args...))
 }
 
-// Blank prints an empty line.
 func (t *Term) Blank() { fmt.Fprintln(t.out) }
 
 func (t *Term) step(kind, label, detail string) {
@@ -125,7 +105,6 @@ func (t *Term) step(kind, label, detail string) {
 	fmt.Fprintln(t.out, line)
 }
 
-// OK, Fail and Warn print a marked step with an optional quiet detail.
 func (t *Term) OK(label, detail string)   { t.step("ok", label, detail) }
 func (t *Term) Fail(label, detail string) { t.step("fail", label, detail) }
 func (t *Term) Warn(label, detail string) { t.step("warn", label, detail) }
@@ -135,10 +114,7 @@ func (t *Term) Prompt(question string) {
 	fmt.Fprintf(t.out, "%s%s %s ", indent, t.mark("ask"), question)
 }
 
-// Text makes model and source data safe to print: control, format (bidi, zero-width),
-// separator and invalid-UTF-8 content is escaped, a tab becomes four spaces, and a
-// backslash is doubled so escapes stay unambiguous. Printable non-ASCII text is kept
-// readable.
+// Text escapes control characters, invalid UTF-8 and backslashes in untrusted terminal output.
 func Text(text string) string {
 	var out strings.Builder
 	for i := 0; i < len(text); {

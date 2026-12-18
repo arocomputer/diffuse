@@ -86,7 +86,6 @@ func TestResponsesWorkerBoundsStream(t *testing.T) {
 	}
 }
 
-// The fake fetch checks Go routing without sending a key or touching the network.
 func TestOpenCodeGoKeepsASessionPerReview(t *testing.T) {
 	original := workerSource
 	t.Cleanup(func() { workerSource = original })

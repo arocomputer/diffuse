@@ -12,7 +12,6 @@ import (
 	"github.com/arocomputer/diffuse/src/store/home"
 )
 
-// place is one thing Diffuse keeps under its home directory.
 type place struct {
 	name, path, what string
 }
@@ -29,6 +28,7 @@ func places() (string, []place, error) {
 	entries := []place{
 		{"config", configPath, "your provider settings"},
 		{"key", filepath.Join(base, "auth.json"), "saved provider keys"},
+		{"videos", filepath.Join(base, "videos"), "browser reproductions"},
 		{"reviews", filepath.Join(base, "reviews"), "saved reviews (they quote your changed source)"},
 	}
 	cache := filepath.Join(base, "cache")
@@ -40,14 +40,20 @@ func places() (string, []place, error) {
 			continue
 		}
 		path := filepath.Join(base, "auth-"+p.ID+".key")
+		if p.ID == config.ChatGPT {
+			path = filepath.Join(base, "chatgpt.key")
+		}
 		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
-			entries = append(entries, place{"key", path, "saved " + p.ID + " key"})
+			description := "saved " + p.ID + " key"
+			if p.ID == config.ChatGPT {
+				description = "ChatGPT registration and session"
+			}
+			entries = append(entries, place{"key", path, description})
 		}
 	}
 	return base, entries, nil
 }
 
-// size sums the bytes under path, or reports that it does not exist.
 func size(path string) (int64, bool) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -80,7 +86,6 @@ func human(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-// paths shows where Diffuse keeps everything and how big it is.
 func paths(args []string, out, stderr io.Writer) int {
 	if len(args) != 0 {
 		fmt.Fprintln(stderr, "diffuse paths: takes no arguments")
@@ -94,6 +99,7 @@ func paths(args []string, out, stderr io.Writer) int {
 	t := term.New(out)
 	t.Heading("Where diffuse keeps things")
 	t.Say("%-9s %s", "home", base)
+	t.Say("%-9s %s", "rules", filepath.Join(base, "rules.md"))
 	for _, p := range all {
 		detail := "not created yet"
 		if n, ok := size(p.path); ok {

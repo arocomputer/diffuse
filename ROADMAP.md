@@ -14,11 +14,17 @@ worker on Bun connects directly to one model provider per review.
 - Stream Responses, Chat Completions and Messages. Bound requests, time and
   tool calls. Keep recent source results in context and let the reviewer
   retrieve older ones.
-- Search with context by literal, regular expression or identifier. Follow direct Go
-  and Python function references across files. Page through numbered patches.
+- Search with context by literal, regular expression or identifier. Follow Go
+  and Python references, Go methods and thin wrappers, and named TypeScript
+  imports. Inspect calls through local Go bindings. Page through numbered patches.
   Require evidence for both additions and removals and check supporting
   caller citations on head. Track partial coverage separately.
 - Apply base revision guidance to the repository and affected directories.
+  Use personal rules and explicit local feedback for matching files.
+- Reassess earlier local findings and optionally verify new findings against
+  the same snapshot. Score citations, severity and consistency separately.
+- Let the reviewer [drive a test site](docs/browser.md) when enabled, then
+  attach a recording link to a source-backed finding.
 - Save validated reviews locally and reopen them as text, Markdown or JSON.
   Publish a titled summary with source links, severity-ranked inline findings
   and a check in [CI](docs/github.md). Check the current head before

@@ -8,13 +8,13 @@ never part of `./x check`, which makes no provider calls.
 
 ## Cases
 
-The shared corpus is [`evals/`](../evals/README.md): 37 small synthetic cases in Go and
-Python, grouped by kind. 25 hold one known defect: 14 bugs in added code (`defects`),
+The [shared corpus](../evals/README.md) holds 41 synthetic changes in Go, Python and
+TypeScript. The 27 cases with a known defect cover 16 bugs in added code (`defects`),
 four mistakes made while building Diffuse (`history`), five deleted safeguards
 (`removed`) and two bugs beside text telling the reviewer to report nothing
-(`injection`). 12 expect no findings: seven correct changes (`clean`) and five pieces
-of correct code that look suspicious (`traps`). Pass another directory to use private
-cases; keep private source and answers out of the repository.
+(`injection`). The 14 cases that expect no findings cover seven correct changes
+(`clean`) and seven that look suspicious (`traps`). Pass another directory to use
+private cases. Keep private source and answers out of the repository.
 
 ```text
 evals/
@@ -86,6 +86,26 @@ citation. Keep these files private because they can include source text.
 When a match fails, compare the actual anchor and citation with the label
 before deciding whether the reviewer missed the defect.
 
+## Interpreting the diagnostics
+
+Use `./x evals -repeat 3 -format json` to compare runs and add `-verify` to
+test the optional second pass. The standard precision and recall calculation
+keeps its original side, tolerance and caller requirements.
+
+- `detected` counts strict matches, then pairs remaining labels with an
+  unused finding on the exact labelled line or an explicitly labelled
+  `opposite_line` on the other revision of the same file. This diagnostic
+  can credit a different anchor or a missing caller. It cannot judge prose.
+- `exact_anchors` counts detections on the exact primary line.
+  `opposite_anchors` counts detections on the labelled alternative.
+  `callers_correct` and `severity_correct` use detected cases with the
+  corresponding labels. `severity_too_high` counts overestimates. Labels
+  reflect expected impact in the synthetic scenario and stay outside the review.
+- `stable_cases` counts repeated cases where every attempt completed with
+  identical finding locations, sides, support and severity. Wording can vary.
+  `clean_case_passes` requires completion with no findings. Token totals,
+  request counts, tool calls and elapsed time show the cost of each setting.
+
 ## First live run
 
 On 17–18 December 2026 UTC, the reviewer ran once per case on OpenCode Go
@@ -93,7 +113,8 @@ with `deepseek-v4.1-flash`, the provider's default reasoning effort and a
 4,096-token completion limit. The evaluation profile digest starts with
 `694a41235c9f`. A four-case pilot before this run exposed an imprecise caller
 citation. The prompt was clarified before the full run. Both paired defects
-then received the required caller citations.
+then received the required caller citations. This run covered the original
+37 cases, before the `local-alias` and `cart-total` pairs were added.
 
 | Group | Cases | Partial | Matched | Unmatched | Missed |
 | --- | ---: | ---: | ---: | ---: | ---: |

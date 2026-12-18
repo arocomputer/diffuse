@@ -1,10 +1,8 @@
-// Command sbom prints a minimal CycloneDX 1.5 software bill of materials for the
-// Go modules and embedded worker library shipped in the Diffuse binary.
-//
-// Usage: go run ./scripts/release/sbom VERSION > diffuse.cdx.json
+// Command sbom emits a CycloneDX inventory of the linked Go modules and embedded worker library.
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,6 +11,9 @@ import (
 	"strings"
 )
 
+//go:embed ai.version
+var aiVersion string
+
 type component struct {
 	Type    string `json:"type"`
 	Name    string `json:"name"`
@@ -20,7 +21,6 @@ type component struct {
 	PURL    string `json:"purl"`
 }
 
-// dependencies lists the bundled provider and each linked non-main module, sorted.
 func dependencies(directory string) ([]component, error) {
 	cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Main}}{{end}}", "./src/cli")
 	cmd.Dir = directory
@@ -29,7 +29,8 @@ func dependencies(directory string) ([]component, error) {
 		return nil, fmt.Errorf("cannot list dependencies: %w", err)
 	}
 	seen := map[string]bool{}
-	components := []component{{Type: "library", Name: "@arocomputer/ai", Version: "0.1.0", PURL: "pkg:npm/%40arocomputer/ai@0.1.0"}}
+	ai := strings.TrimSpace(aiVersion)
+	components := []component{{Type: "library", Name: "@arocomputer/ai", Version: ai, PURL: "pkg:npm/%40arocomputer/ai@" + ai}}
 	for _, line := range strings.Split(string(out), "\n") {
 		path, rest, _ := strings.Cut(line, "|")
 		version, main, _ := strings.Cut(rest, "|")

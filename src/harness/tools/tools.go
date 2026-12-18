@@ -19,18 +19,15 @@ type Definition struct {
 	Schema      json.RawMessage
 }
 
-// Result is a tool's answer. IsError means the call was refused and Text says why and
-// what to do instead; the model is expected to correct and retry.
+// Result returns tool output or a refusal the reviewer can correct.
 type Result struct {
 	Text    string
 	IsError bool
 }
 
-// maxArgumentBytes bounds one call's arguments.
 const maxArgumentBytes = 8192
 
-// listed bounds how many files or lines a refusal names.
-const listed = 20
+const maxListed = 20
 
 type fileSide struct{ path, side string }
 
@@ -41,25 +38,25 @@ type Session struct {
 	exclusions []capture.Exclusion
 	events     io.Writer
 
-	changed  []string                    // changed, non-withheld files in request order
-	withheld map[string]bool             // changed files the reviewer must not see
-	deleted  map[string]bool             // changed files absent from head
-	lines    map[fileSide]map[int]string // anchors by path and revision
+	changed  []string
+	withheld map[string]bool
+	deleted  map[string]bool
+	lines    map[fileSide]map[int]string
 
 	reads          map[fileSide]map[int]bool
 	findings       []report.Finding
 	rechecks       []report.Recheck
-	fingerprints   map[string]int // fingerprint to finding number
-	rejected       string         // the last report attempt, if rejected and unresolved
+	recordings     map[string][]byte
+	browserCalls   int
+	fingerprints   map[string]int
+	rejected       string
 	finished       bool
 	outcome        report.Outcome
 	reason         string
 	title, summary string
 }
 
-// NewSession starts a review over source for request. exclusions name what was
-// withheld and why; events, when non-nil, receives one JSON line per accepted read,
-// finding and finish.
+// NewSession tracks admitted evidence and optionally streams accepted events as JSON lines.
 func NewSession(source *capture.Source, request report.Request, exclusions []capture.Exclusion, events io.Writer) *Session {
 	s := &Session{
 		source: source, request: request, exclusions: exclusions, events: events,
@@ -100,11 +97,13 @@ func NewSession(source *capture.Source, request report.Request, exclusions []cap
 	return s
 }
 
-// Definitions exposes recheck only when a PR already has findings.
-func Definitions(prior bool) []Definition {
+func Definitions(prior, browser bool) []Definition {
 	defs := []Definition{readDefinition, searchDefinition, diffDefinition, reportDefinition, finishDefinition}
 	if prior {
 		defs = append(defs, recheckDefinition)
+	}
+	if browser {
+		return withBrowser(defs)
 	}
 	return defs
 }
@@ -141,6 +140,8 @@ func (s *Session) Call(ctx context.Context, name string, arguments []byte) Resul
 		return refuse("tool arguments exceed %d bytes", maxArgumentBytes)
 	}
 	switch name {
+	case "browser":
+		return s.browser(ctx, arguments)
 	case "read":
 		return s.read(ctx, arguments)
 	case "diff":
@@ -150,19 +151,21 @@ func (s *Session) Call(ctx context.Context, name string, arguments []byte) Resul
 	case "recheck":
 		return s.recheck(arguments)
 	case "report":
+		if s.request.Verifying {
+			return refuse("use recheck to assess existing candidates")
+		}
 		return s.report(arguments)
 	case "finish":
 		return s.finish(arguments)
 	}
 	var names []string
-	for _, d := range Definitions(len(s.rechecks) > 0) {
+	for _, d := range s.Definitions() {
 		names = append(names, d.Name)
 	}
 	return refuse("unknown tool %q; the tools are %s", name, join(names))
 }
 
-// DeferDecision refuses a report or finish batched with an investigation.
-// A skipped report still requires a retry or explicit abandonment.
+// DeferDecision rejects decisions made before the same batch's inspection results are available.
 func (s *Session) DeferDecision(name string) Result {
 	if name == "report" {
 		s.reject("report batched with investigation")
@@ -229,7 +232,6 @@ func (s *Session) read(ctx context.Context, arguments []byte) Result {
 	return Result{Text: strings.TrimSuffix(text.String(), "\n")}
 }
 
-// finish refuses unresolved reports and prevents clean completion with missing coverage.
 func (s *Session) finish(arguments []byte) Result {
 	var args struct {
 		Outcome     string `json:"outcome"`
@@ -293,8 +295,6 @@ func (s *Session) finish(arguments []byte) Result {
 	return Result{Text: fmt.Sprintf("finished: partial (%s)", reason)}
 }
 
-// withheldReason is the partial reason for withheld changed files, stated without
-// quoting their content.
 func (s *Session) withheldReason() string {
 	names := s.request.ExcludedFiles
 	verb := "was"
@@ -304,15 +304,13 @@ func (s *Session) withheldReason() string {
 	return fmt.Sprintf("%s %s excluded and %s not reviewed.", join(names), verb, verb)
 }
 
-// list names at most twenty items, then how many more there are.
 func list(items []string) string {
-	if len(items) <= listed {
+	if len(items) <= maxListed {
 		return strings.Join(items, ", ")
 	}
-	return fmt.Sprintf("%s and %d more", strings.Join(items[:listed], ", "), len(items)-listed)
+	return fmt.Sprintf("%s and %d more", strings.Join(items[:maxListed], ", "), len(items)-maxListed)
 }
 
-// join writes names as prose: "a", "a and b", "a, b and c".
 func join(names []string) string {
 	if len(names) <= 1 {
 		return strings.Join(names, "")

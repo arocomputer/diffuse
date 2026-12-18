@@ -1,5 +1,4 @@
-// Package complete prints shell completions for the diffuse program from one
-// catalog of its commands, flags and the values some flags take.
+// Package complete generates shell completions from a shared command catalog.
 package complete
 
 import (
@@ -12,25 +11,23 @@ import (
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-// command describes one command for shell completion. values, when set, lists the
-// words a flag takes (keyed by the flag, as in flags); other flags complete no value.
 type command struct {
 	name, summary string
 	flags, subs   []string
 	values        map[string][]string
 }
 
-// reviewFlagNames are review's flags; a test checks they match the real flag set.
-var reviewFlagNames = []string{"--base", "--working", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
+var reviewFlagNames = []string{"--base", "--working", "--site", "--video-url", "--no-local", "--recheck", "--verify", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
 
 var catalog = []command{
 	{"settings", "manage reviewer settings", []string{"--refresh"}, nil, nil},
 	{"setup", "configure the model provider", []string{"--provider", "--model", "--endpoint"}, nil, map[string][]string{
 		"--provider": providerChoices(),
 	}},
-	{"review", "review your changes", reviewFlagNames, []string{"show"}, nil},
-	{"auth", "manage saved provider keys", []string{"--offline"}, []string{"login", "list", "check", "logout", "migrate"}, nil},
-	{"doctor", "check the reviewer works", []string{"--format"}, nil, nil},
+	{"review", "review your changes", reviewFlagNames, []string{"show", "feedback"}, nil},
+	{"login", "sign in and select a provider", []string{"--offline", "--list", "--migrate"}, append(config.LoginProviders(), "opencode-zen"), nil},
+	{"logout", "sign out of a provider", nil, append(config.LoginProviders(), "opencode-zen"), nil},
+	{"doctor", "check the reviewer works", []string{"--format", "--online"}, config.LoginProviders()[1:], nil},
 	{"update", "update diffuse", []string{"--check"}, nil, nil},
 	{"uninstall", "remove reviews, keys, cache and config with --all", []string{"--dry-run", "--all", "--yes"}, nil, nil},
 	{"paths", "show where diffuse keeps things", nil, nil, nil},
@@ -38,7 +35,6 @@ var catalog = []command{
 	{"version", "print the version", nil, nil, nil},
 }
 
-// providerChoices is every provider id setup accepts: the table's, then custom.
 func providerChoices() []string {
 	var ids []string
 	for _, p := range config.All() {
@@ -47,8 +43,7 @@ func providerChoices() []string {
 	return append(ids, config.Custom)
 }
 
-// Run handles `diffuse completions`: args[0] is "completions" and args[1] the shell,
-// bash, zsh or fish. It never exits the process.
+// Run writes the completion script for the shell named after the command.
 func Run(args []string, out, stderr io.Writer) int {
 	args = args[1:]
 	if len(args) != 1 {

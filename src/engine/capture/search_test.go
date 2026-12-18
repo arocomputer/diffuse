@@ -14,7 +14,6 @@ func TestSymbolSearchUsesPhysicalGoLinesAndMergesContext(t *testing.T) {
 	}
 }
 
-// Paging must honor the match limit even when a dense match spans two pages.
 func TestSearchResumesAtTheFirstOmittedMatch(t *testing.T) {
 	data := strings.Repeat("call(1)\n", 51) + "other()\n"
 	source := NewSource(Snapshot{Files: map[string]File{"use.py": {Content: []byte(data)}}})

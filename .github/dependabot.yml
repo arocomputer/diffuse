@@ -19,3 +19,8 @@ updates:
     multi-ecosystem-group: dependencies
     allow:
       - dependency-type: all
+  - package-ecosystem: bun
+    labels: [dependencies]
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies

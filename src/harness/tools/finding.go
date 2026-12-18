@@ -44,17 +44,17 @@ func (s *Session) reject(what string) {
 	s.finished = false
 }
 
-// report binds a proposed finding to the captured line before recording it.
 func (s *Session) report(arguments []byte) Result {
 	var args struct {
-		Side     string           `json:"side"`
-		Path     string           `json:"path"`
-		Line     int              `json:"line"`
-		Title    string           `json:"title"`
-		Body     string           `json:"body"`
-		Severity string           `json:"severity"`
-		Evidence string           `json:"evidence"`
-		Support  *report.Citation `json:"support"`
+		Side      string           `json:"side"`
+		Path      string           `json:"path"`
+		Line      int              `json:"line"`
+		Title     string           `json:"title"`
+		Body      string           `json:"body"`
+		Severity  string           `json:"severity"`
+		Evidence  string           `json:"evidence"`
+		Recording string           `json:"recording"`
+		Support   *report.Citation `json:"support"`
 	}
 	if err := DecodeStrict(arguments, &args); err != nil {
 		s.reject("report with invalid arguments")
@@ -119,6 +119,11 @@ func (s *Session) report(arguments []byte) Result {
 	if n, seen := s.fingerprints[fingerprint]; seen {
 		return reject("already recorded as finding %d", n)
 	}
+	if args.Recording != "" {
+		if err := s.attach(&finding, args.Recording); err != nil {
+			return reject("%v", err)
+		}
+	}
 	s.findings = append(s.findings, finding)
 	s.fingerprints[fingerprint] = len(s.findings)
 	s.rejected = ""
@@ -136,10 +141,10 @@ func (s *Session) commentable(key fileSide) string {
 	if len(numbers) == 0 {
 		return "it has no commentable lines"
 	}
-	parts := make([]string, 0, listed)
+	parts := make([]string, 0, maxListed)
 	for i, n := range numbers {
-		if i == listed {
-			parts = append(parts, fmt.Sprintf("and %d more", len(numbers)-listed))
+		if i == maxListed {
+			parts = append(parts, fmt.Sprintf("and %d more", len(numbers)-maxListed))
 			break
 		}
 		parts = append(parts, fmt.Sprint(n))

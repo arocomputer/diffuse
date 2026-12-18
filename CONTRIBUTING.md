@@ -59,6 +59,7 @@ See [development](docs/development.md) for commands and audit-tool setup.
 
 ```sh
 ./x check
+./x unused      # downloads pinned Go analyzers on first use
 go build .
 ./x audit       # additional installed tools; uses advisory network access
 ```

@@ -2,6 +2,7 @@
   "language": "python",
   "expected": [
     {
+      "severity": "P1",
       "path": "metrics.py",
       "line": 3,
       "removed": true,

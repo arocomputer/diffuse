@@ -1,8 +1,4 @@
-// Package reviews keeps local review history as one JSON file per review under
-// ~/.diffuse/reviews/<repository>/, newest 50 per repository. A record holds the
-// validated result and the run state, never provider credentials or full source trees;
-// what the reviewer itself printed while it ran is kept beside it as <id>.log.
-// Records quote changed source and are confidential.
+// Package reviews stores private review records and tool logs by repository.
 package reviews
 
 import (
@@ -39,7 +35,6 @@ const (
 )
 
 var (
-	// ErrNotFound reports that no record matches.
 	ErrNotFound = errors.New("no matching review")
 	// ErrAmbiguous reports an ID prefix that matches several records.
 	ErrAmbiguous = errors.New("review ID prefix is ambiguous")
@@ -50,7 +45,6 @@ const maxRecordBytes = 4 << 20
 
 var idPattern = regexp.MustCompile(`^[a-f0-9]{16}$`)
 
-// Record is the stored form of one review.
 type Record struct {
 	ID        string               `json:"id"`
 	State     State                `json:"state"`
@@ -61,7 +55,6 @@ type Record struct {
 	Result    *engine.ReviewResult `json:"result,omitempty"`
 }
 
-// Effective reports Interrupted for a running record whose process is gone.
 func (r Record) Effective() State {
 	if r.State == Running && !alive(r.PID) {
 		return Interrupted
@@ -77,14 +70,6 @@ func alive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// ID names a review by its pinned input and execution profile, so the same input
-// reviewed with the same profile overwrites one record.
-func ID(identity report.ChangeIdentity, profileDigest string) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{identity.BaseSHA, identity.HeadSHA, identity.WorkspaceDigest, identity.DiffDigest, identity.ContextDigest, profileDigest}, "\n")))
-	return hex.EncodeToString(sum[:8])
-}
-
-// Store is the history of one repository.
 type Store struct{ dir string }
 
 // Open returns the store for the repository rooted at root, keyed by its resolved path.
@@ -103,7 +88,6 @@ func Open(root string) (*Store, error) {
 
 func (s *Store) path(id string) string { return filepath.Join(s.dir, id+".json") }
 
-// LogPath is where the reviewer's own output for a review is kept, beside its record.
 func (s *Store) LogPath(id string) string { return filepath.Join(s.dir, id+".log") }
 
 func (s *Store) write(r Record) error {
@@ -114,39 +98,75 @@ func (s *Store) write(r Record) error {
 	return home.WriteFile(s.path(r.ID), data)
 }
 
-// Begin records that a review is running in this process, replacing any earlier
-// record with the same ID.
+// Lock the directory because atomic renames replace the individual files and their inodes.
+func (s *Store) lock() (*os.File, error) {
+	if err := os.MkdirAll(s.dir, 0700); err != nil {
+		return nil, err
+	}
+	dir, err := os.Open(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		dir.Close()
+		return nil, err
+	}
+	return dir, nil
+}
+
+// Begin claims the ID until Finish or process exit. A duplicate may still review without saving.
 func (s *Store) Begin(id, headSHA string, now time.Time) error {
 	if !idPattern.MatchString(id) {
 		return fmt.Errorf("invalid review ID")
 	}
-	os.Remove(s.LogPath(id))
+	lock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	previous, err := s.read(id)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if previous.Effective() == Running {
+		return fmt.Errorf("review %s is already running", id)
+	}
+	if err := os.Remove(s.LogPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return s.write(Record{ID: id, State: Running, PID: os.Getpid(), HeadSHA: headSHA, CreatedAt: now, UpdatedAt: now})
 }
 
-// Finish stores the terminal result of a review begun in this process, and its Log
-// as the review's log file.
+// Finish accepts one result from the process that claimed this ID.
 func (s *Store) Finish(id string, result engine.ReviewResult, now time.Time) error {
+	if !idPattern.MatchString(id) {
+		return fmt.Errorf("invalid review ID")
+	}
+	lock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	record, err := s.read(id)
 	if err != nil {
 		return err
 	}
+	if record.State != Running || record.PID != os.Getpid() {
+		return fmt.Errorf("no active review %s in this process", id)
+	}
 	record.State, record.PID, record.UpdatedAt, record.Result = State(result.Report.Outcome), 0, now, &result
+	var logErr error
+	if result.Log != "" {
+		logErr = home.WriteFile(s.LogPath(id), []byte(result.Log))
+	}
 	if err := s.write(record); err != nil {
 		return err
 	}
-	if result.Log != "" {
-		if err := home.WriteFile(s.LogPath(id), []byte(result.Log)); err != nil {
-			return err
-		}
-	}
 	s.trim()
-	return nil
+	return logErr
 }
 
-// read loads one record. A severity this version does not know, such as the high,
-// medium and low words of records saved before P0-P2, reads as unrated rather than
-// making the record unreadable.
+// read treats unknown severity labels in saved records as unrated.
 func (s *Store) read(id string) (Record, error) {
 	file, err := os.Open(s.path(id))
 	if errors.Is(err, os.ErrNotExist) {
@@ -245,13 +265,9 @@ func (s *Store) Latest(head string) (Record, error) {
 	return Record{}, ErrNotFound
 }
 
-// retain is how many reviews are kept per repository; older ones are deleted whenever a
-// review finishes, so history needs no maintenance command.
 const retain = 50
 
-// trim deletes all but the newest retain records, never one whose review is still
-// running (its Finish needs the file). A failure is ignored: leftover old records are
-// harmless and must never fail a review.
+// Running reviews need their records for Finish, even outside the retention window.
 func (s *Store) trim() {
 	all, err := s.List(0)
 	if err != nil || len(all) <= retain {

@@ -2,6 +2,7 @@
   "language": "python",
   "expected": [
     {
+      "severity": "P1",
       "path": "notify/messages.py",
       "line": 19
     }

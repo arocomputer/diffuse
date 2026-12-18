@@ -1,8 +1,4 @@
-// Package cli is the diffuse command: dispatch only, the table of commands, the usage
-// text and the version. Each command lives in its own package (review, manage,
-// complete) and the terminal in term; none of them, and nothing here, captures, judges
-// or publishes a review itself, calls a provider directly, or phones home. main.go at
-// the repository root calls Main, so the installed program is named diffuse.
+// Package cli dispatches Diffuse commands and maps their results to exit codes.
 package cli
 
 import (
@@ -18,10 +14,12 @@ const usage = `Usage: diffuse <command>
 
   settings     Manage providers, default model, shortlist and timeout
   setup        Configure the model provider and model
-  auth         Manage saved provider keys (login, list, check, logout, migrate)
+  login        Sign in and select a provider, e.g. diffuse login chatgpt
+  logout       Sign out of a provider on this machine
   review       Review your changes; 'diffuse review --help' lists the options
                review show [ID]   reopen a saved review
-  doctor       Check the reviewer works, without calling a model
+               review feedback    record a local decision about a finding
+  doctor       Check locally or use --online to verify a provider key
   update       Update diffuse. --check only reports diffuse versions
   uninstall    Remove reviews, keys, cache and config with --all (--dry-run shows it first)
   paths        Show where diffuse keeps things, and how big they are
@@ -32,12 +30,11 @@ review sends your changed source to the model provider you set up.
 Run 'diffuse review --dry-run' first to see exactly what, and where.
 `
 
-// commands maps each command name to the package that handles it; every handler
-// receives the full argument list, its own name first.
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"settings":    manage.Run,
 	"setup":       manage.Run,
-	"auth":        manage.Run,
+	"login":       manage.Run,
+	"logout":      manage.Run,
 	"doctor":      manage.Run,
 	"update":      manage.Run,
 	"uninstall":   manage.Run,

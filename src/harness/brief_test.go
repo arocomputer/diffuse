@@ -20,8 +20,6 @@ func TestCommentableLinesBecomeRangesPerPath(t *testing.T) {
 	}
 }
 
-// The diff in the first message is bounded: diffs are included whole, in path order,
-// while they fit, and the paths that did not fit are named instead.
 func TestOversizedDiffIsCutByWholeFilesAndNamed(t *testing.T) {
 	big := "--- a/b.go\n+++ b/b.go\n" + strings.Repeat("+x\n", maxDiffBytes/3)
 	source := capture.NewSource(capture.Snapshot{Diffs: map[string]string{"a.go": "--- a/a.go\n+++ b/a.go\n+a\n", "b.go": big, "c.go": "--- a/c.go\n+++ b/c.go\n+c\n"}})

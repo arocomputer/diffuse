@@ -46,7 +46,6 @@ func TestCommittedCaptureNeverReadsDirtySourceOrIndex(t *testing.T) {
 	write(t, dir, "code.txt", "staged secret\n")
 	fixtureGit(t, dir, "add", "code.txt")
 	write(t, dir, "deleted.txt", "dirty surrounding context\n")
-	// Even an unreadable/unsupported live path must not enter committed context.
 	if err := os.Remove(filepath.Join(dir, "code.txt")); err != nil {
 		t.Fatal(err)
 	}

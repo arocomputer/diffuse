@@ -14,14 +14,22 @@ paths are withheld from the model. The one repository file Diffuse reads on purp
 
 **Upgrading** — Existing `kind = "diffuse"` configurations still load. Other
 reviewer kinds require `diffuse setup --provider <id>`. Existing sign-in files
-are left untouched. Drop `--reviewer diffuse` and `--verify` from scripts and
-remove `verify` from the config. Reviews run once.
+are left untouched. Drop `--reviewer diffuse` from scripts and
+remove `verify` from the config. The optional `--verify` flag enables a
+[fresh assessment](usage.md#rechecking-and-verifying) for that run only.
+Personal rules belong in [rules.md](usage.md#personal-rules-and-feedback)
+under the Diffuse home directory. Browser support requires [separate setup](browser.md).
 
 ## Providers
 
-The `diffuse` reviewer calls a model provider with your key; `diffuse setup` fills the
-config in. Providers are **data, not code**: a name, a request URL, the variable holding
-its key, and a default model, generated from the [models.dev](https://models.dev)
+Run `diffuse login` to choose a hosted provider or name one directly.
+Login works on a fresh install. It selects the provider for subsequent reviews
+after sign-in succeeds. Signing in to the current provider keeps the selected
+model. Switching providers uses the new provider's default and preserves the
+review timeout. Use `diffuse setup` to select a model or configure an endpoint
+without signing in.
+
+The API-key and local presets come from the [models.dev](https://models.dev)
 catalogue (MIT) and committed in `src/store/config/table.go`. The table selects
 the transport, allowed endpoint and default for each provider. Diffuse reads the
 committed snapshot offline. Only a maintainer running `./x providers` can
@@ -29,6 +37,7 @@ change the built-in defaults and destinations.
 
 | Provider (`--provider`) | Key variable | Default model |
 | --- | --- | --- |
+| `chatgpt` | browser sign-in | first visible model on your ChatGPT plan |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
 | `openai` | `OPENAI_API_KEY` | `gpt-6.1-sol` |
 | `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-5.5` |
@@ -49,14 +58,14 @@ releasing.
 Run `diffuse settings` in a terminal. Each confirmed change is saved immediately.
 Choose **Done** or press Esc at the top level to exit.
 
-1. Choose **Connect a provider** to save a hosted key. You can also set
+1. Choose **Connect a provider** to save a hosted key or sign in with ChatGPT. You can also set
    the environment variable from the table. Connecting an account leaves the
    active reviewer alone.
 2. Choose **Refresh models** to fetch public metadata from models.dev.
    You can do this separately with `diffuse settings --refresh`. No provider
    key or repository content goes to models.dev. The last successful download
    stays in `~/.diffuse/cache/models.json`. A fresh installation works offline
-   with the built-in choices.
+   with the built-in choices. ChatGPT choices come from the last sign-in.
 3. Open **Default model**. Type part of a provider or model ID, use ↑ and ↓
    to move and press Enter to switch. Esc clears the search first, then goes
    back. The picker shows hosted providers with a saved key or an environment
@@ -74,39 +83,58 @@ may still be unavailable to your account or incompatible with streaming.
 The picker keeps manually configured and shortlisted IDs available offline.
 Catalog entries cannot change the endpoint, protocol or credential source.
 
+## ChatGPT subscription
+
+Run `diffuse login chatgpt` in a terminal. Open the private link in a browser on
+the same computer, select your account and approve plan use. The browser returns
+to a temporary loopback listener. The link expires when the command ends.
+Keep it private. The command waits up to five minutes.
+
+Diffuse uses [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
+and lists models available to that account. The first login selects the first
+visible model. Use `diffuse setup --provider chatgpt --model <id>` to choose another
+eligible model. Plan requests consume subscription usage. This provider ignores
+API key variables and rejects `api_key_env`. Use `diffuse login openai` for API billing.
+
+Diffuse saves the session unencrypted in `~/.diffuse/chatgpt.key` with
+the private permissions described below. Keep it on this host. Reviews renew
+expiring tokens under a lock. `diffuse doctor` checks the local session offline.
+`diffuse logout chatgpt` requests revocation and clears local tokens even if
+revocation cannot be confirmed. It retains the host ID, client ID and account
+identifier for the next sign-in. Uninstalling with `--all` removes those too.
+
 ## Save a provider key
 
-Store one API key per built-in hosted provider. You can log in before
-choosing a reviewer or add another provider without changing the current
-reviewer. With no provider argument, login, logout and check use the
-configured provider.
+Store one API key per built-in hosted provider. Login selects that provider.
+To save a credential and keep the current reviewer, use **Connect a provider**
+in `diffuse settings`. With no argument, logout uses the configured provider.
 
 ```sh
-diffuse auth login anthropic
-diffuse auth login openai
-diffuse auth list
-diffuse auth check anthropic
-diffuse auth logout openai
+diffuse login anthropic
+diffuse login openai
+diffuse login --list
+diffuse doctor --online anthropic
+diffuse logout openai
 ```
 
-Enter each key at the hidden prompt. Login checks access before saving.
+Enter each key at the hidden prompt. Login checks access before saving when the provider supports verification.
 You have up to three attempts for malformed keys and HTTP 401 responses.
 Cancellation, network errors and failed checks leave the old entry intact.
-Use `diffuse auth login <provider> --offline` to deliberately save an
-unverified key. This is required for pay-as-you-go `opencode` because
-Diffuse has no protected account check for it.
+Use `diffuse login <provider> --offline` to deliberately save an
+unverified key. OpenCode Zen always uses an unverified key prompt because
+it has no protected account check.
 The provider picker marks existing keys. Listing shows only saved provider
 IDs. Logout removes one local entry and leaves the other logins intact.
 Revoke compromised keys in the provider console too.
 
 Each hosted entry uses the form `{"openai":{"api_key":"…"}}`. Diffuse keeps
-its own file and never reads Ask’s credentials. Run `diffuse auth migrate`
+its own file and never reads Ask’s credentials. Run `diffuse login --migrate`
 once to normalize older `type` and `key` entries or import separate
 `auth-<provider>.key` files. It checks each private file and verifies
 the combined store before removing the originals. If two different keys
 exist for one provider, migration stops and leaves both copies alone.
 
-All keys are stored in **plain text** in `~/.diffuse/auth.json`, or in
+API keys are stored in **plain text** in `~/.diffuse/auth.json`, or in
 `auth.json` under `DIFFUSE_HOME`. The file uses mode `0600` and the
 directory uses `0700`. Programs running as you can read every entry.
 Keep it out of shared or synced directories. For encrypted storage, use a
@@ -116,15 +144,16 @@ nonstandard `api_key_env` names use environment variables only.
 
 If your home directory is a Git checkout, ignore the entire `/.diffuse/`
 directory. Every enclosing repository must ignore the directory and
-`auth.json`. Login checks before prompting and before saving. Tracked files
+credential files (`auth.json` and `chatgpt.key`). Login checks before prompting and before saving. Tracked files
 are refused even if an ignore rule matches them.
 
 ## Check an account
 
 `diffuse doctor` shows the current reviewer’s key source offline.
-`diffuse auth check <provider>` checks the effective credential, including
-any environment override. Add `--offline` for a local check only. Local
-servers and custom URLs always use the local check.
+`diffuse doctor --online <provider>` checks the effective credential, including
+any environment override for that preset. Use `diffuse doctor <provider>` for
+a local check only. Omit the provider name to check the current configuration.
+ChatGPT, local servers and custom URLs use local checks only.
 
 Login and online checks use fixed provider URLs. [OpenCode Go](https://opencode.ai/docs/go/)
 checks three usage windows and OpenRouter checks key usage. For the other
@@ -134,17 +163,27 @@ No check sends source or runs a model. Success cannot confirm access to
 a specific model. A 401 means a rejected credential. For a 403, check the
 key permissions and workspace. For a 429, try again later.
 
+## OpenCode
+
+Run `diffuse login opencode` and choose **Zen** (pay as you go) or **Go**
+(subscription). The picker highlights the active plan. Use `diffuse login opencode-zen`
+or `diffuse login opencode-go` to skip the picker. Zen prompts for an unverified
+key. Go checks the key unless you pass `--offline`.
+
+The two plans keep separate saved keys and endpoints. Zen keeps the `opencode`
+ID in settings and `diffuse login --list`. Go keeps `opencode-go`. Both honor
+`OPENCODE_API_KEY` when set. Unset it to use plan-specific saved keys.
+
 ```sh
-diffuse auth login opencode-go
-diffuse auth check opencode-go
+diffuse login opencode-go
+diffuse doctor --online opencode-go
 diffuse setup --provider opencode-go --model deepseek-v4.1-flash
 ```
 
-The `opencode` preset goes to the separate pay-as-you-go
-endpoint. The CLI sends model requests directly and has no dependency on an
+The CLI sends model requests directly and has no dependency on an
 OpenCode installation. For `deepseek-v4.1-flash` on OpenCode Go, Diffuse requests
 low reasoning effort and up to 8,192 completion tokens per turn. Reasoning and
-tool calls share that limit. The other models default to 4,096 tokens per turn.
+tool calls share that limit. Other API-key models default to 4,096 tokens per turn.
 The overall review deadline and byte budgets apply to every model.
 
 ## The config file
@@ -173,7 +212,7 @@ model = "my-model"
 The `diffuse` reviewer speaks three protocols, chosen by the provider. They share one
 bounded loop, the same review tools and the same report validation. Endpoints must be HTTPS (or literal loopback HTTP); URL
 credentials, queries and fragments are rejected; there are no redirects, proxies,
-retries or fallbacks. A missing key for a hosted endpoint fails before any source is
+retries or fallbacks. A missing credential for a hosted endpoint fails before any source is
 captured.
 
 Install [Bun](https://bun.sh) 1.4.5 in a trusted absolute directory on `PATH`
@@ -183,7 +222,9 @@ gateways must support these at the exact URL configured in `endpoint`. Diffuse
 rejects incomplete streams and never retries with a different protocol.
 
 - **OpenAI Responses** uses the `openai` preset and `OPENAI_API_KEY`. The worker
-  sends `store: false` and `max_output_tokens`.
+  sends `store: false` and `max_output_tokens`. The `chatgpt` preset uses the same
+  Responses endpoint with a plan token, `store: false`, the `diffuse` tool namespace
+  and a provider-managed output limit.
 - **Chat Completions** requires strict function tools, `max_completion_tokens`
   and `store: false`. The worker requests usage with `stream_options.include_usage`.
   [OpenCode Go](https://opencode.ai/docs/go/) also requires a stable session ID.

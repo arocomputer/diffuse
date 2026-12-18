@@ -10,15 +10,13 @@ import (
 	"strings"
 )
 
-// gitReader runs bounded plumbing without inheriting credentials or Git overrides.
 type gitReader struct {
 	ctx                         context.Context
 	executable, directory, home string
 	isolated                    bool
 }
 
-// boundedOutput rejects excess output. Do not embed bytes.Buffer: its ReaderFrom
-// method would let io.Copy bypass this writer's size checks.
+// Embedding bytes.Buffer would let io.Copy bypass the limit through ReaderFrom.
 type boundedOutput struct {
 	buffer    bytes.Buffer
 	remaining int
@@ -34,7 +32,6 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return b.buffer.Write(p)
 }
 
-// execute supplies an allowlisted environment and disables executable Git extensions.
 func (g gitReader) execute(limit int, args ...string) ([]byte, error) {
 	flags := []string{"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.hooksPath=" + os.DevNull}
 	cmd := exec.CommandContext(g.ctx, g.executable, append(flags, args...)...)
@@ -102,8 +99,7 @@ func (g gitReader) tree(revision string, total *int) (map[string]File, error) {
 	return files, nil
 }
 
-// diff operates on captured temporary bytes, never on a changing live worktree. Three
-// lines of context make the patch readable as the diff a reviewer is shown.
+// diff runs in the temporary directory to keep repository-local Git settings out of the patch.
 func (g gitReader) diff() ([]byte, error) {
 	out, err := g.execute(maxFileBytes, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--unified=3", "--", "before", "after")
 	var exit *exec.ExitError
@@ -113,9 +109,7 @@ func (g gitReader) diff() ([]byte, error) {
 	return out, nil
 }
 
-// Locate returns the repository top-level directory and the full HEAD commit for
-// directory, using the same isolated Git environment as capture. It reads no
-// source and fails for an unborn HEAD or a directory outside a repository.
+// Locate returns the repository root and full HEAD commit without reading source files.
 func Locate(ctx context.Context, directory string) (root, head string, err error) {
 	git, err := exec.LookPath("git")
 	if err != nil {

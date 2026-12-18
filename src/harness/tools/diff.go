@@ -13,7 +13,6 @@ var diffDefinition = Definition{
 	Schema:      json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"start":{"type":"integer","minimum":1},"count":{"type":"integer","minimum":1,"maximum":200}},"required":["path","start","count"],"additionalProperties":false}`),
 }
 
-// diff renders both coordinates and records only the ranges in this page.
 func (s *Session) diff(ctx context.Context, arguments []byte) Result {
 	var args struct {
 		Path         string

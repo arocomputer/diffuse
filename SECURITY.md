@@ -9,7 +9,11 @@ minimal reproduction and expected impact. Sanitize capture manifests and logs.
 
 V2 is pre-release development software, not ready for production. The `diffuse`
 reviewer has the review tools over the captured source (read, search, diff, report, finish and PR rechecks)
-and has no shell or network tool. The only hosted piece is the GitHub App's endpoints at `api.aro.computer/diffuse`, which the CLI never contacts and which never receive source code, findings, or model keys. There is no published v2
+and has no shell. The optional [browser tool](docs/browser.md) drives a
+user-selected loopback site. Its pages can execute scripts and their visible
+contents may reach the provider. Use synthetic data and isolate the site,
+browser and network. Recordings are local unless you host them separately.
+ The only hosted piece is the GitHub App's endpoints at `api.aro.computer/diffuse`, which the CLI never contacts and which never receive source code, findings, or model keys. There is no published v2
 release/support matrix or bug bounty.
 Do not infer a response-time SLA from these reporting instructions.
 

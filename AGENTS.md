@@ -1,7 +1,7 @@
 # Working on Diffuse v2
 
 Diffuse v2 uses Go and TypeScript on Bun for a self-hosted, operator-controlled reviewer.
-Implemented: capture and disclosure filtering, one review harness with five core tools and PR rechecks,
+Implemented: capture and disclosure filtering, one review harness with five core tools, rechecks, optional browser reproduction and verification,
 three streaming model protocols, report validation, provider configuration,
 local review history and CI publishing. Review quality is measured with `./x evals`
 against a labelled corpus; there is no server, UI or MCP yet.
@@ -25,6 +25,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 | Change the review loop | `src/harness/review.go` |
 | Change the provider worker | `src/harness/worker.ts` and `worker.go` |
 | Change review tools | `src/harness/tools/` |
+| Drive a disposable test site | [browser guide](docs/browser.md) and `src/harness/tools/browser.go` |
 | Publish findings on a PR | `src/publish/github/` |
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
@@ -68,7 +69,7 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 image). Git, a C compiler, and Linux/POSIX filesystem support are required
 for the current capture/race tests. Install the Bun version in `.bun-version` and run
 `./x setup` before checking. It runs `bun install --frozen-lockfile --ignore-scripts` and
-installs the pre-commit hook with Husky. Edit
+installs the pre-commit and pre-push hooks with Husky. Edit
 `src/harness/worker.ts` and regenerate its embedded JS with `./x worker`.
 `./x help` lists commands.
 

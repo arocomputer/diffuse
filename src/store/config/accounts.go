@@ -24,7 +24,7 @@ type account struct {
 type accounts map[string]account
 
 var invalidAuth = errors.New("invalid auth.json. Check the file format and permissions before changing saved keys")
-var migrateFirst = errors.New("found an older key file. Run 'diffuse auth migrate' first")
+var migrateFirst = errors.New("found an older key file. Run 'diffuse login --migrate' first")
 
 func readPrivate(path string, limit int64) ([]byte, error) {
 	if err := privateHome(path); err != nil {
@@ -74,7 +74,7 @@ func readAccounts(path string) (accounts, error) {
 		} else if len(entry) != 1 {
 			return nil, invalidAuth
 		}
-		if p, ok := Find(id); !ok || p.Local || !ValidKey(a.Key) {
+		if p, ok := Find(id); !ok || p.Local || p.ID == ChatGPT || !ValidKey(a.Key) {
 			return nil, invalidAuth
 		}
 		saved[id] = a
@@ -91,6 +91,13 @@ func SavedProviders() ([]string, error) {
 	saved, err := readAccounts(filepath.Join(dir, "auth.json"))
 	if err != nil {
 		return nil, err
+	}
+	p, err := readPlan(filepath.Join(dir, "chatgpt.key"))
+	if err != nil {
+		return nil, err
+	}
+	if p.Access != "" {
+		saved[ChatGPT] = account{}
 	}
 	return slices.Sorted(maps.Keys(saved)), nil
 }
@@ -160,7 +167,7 @@ func MigrateKeys() error {
 	originals := map[string]string{}
 	err = updateAccounts(path, func(saved accounts) error {
 		for _, p := range All() {
-			if p.Local {
+			if p.Local || p.ID == ChatGPT {
 				continue
 			}
 			old := legacyPath(path, p.ID)

@@ -87,7 +87,6 @@ func TestDisclosureWithholdsAgentConfigurationAndHonorsOperatorDeny(t *testing.T
 	}
 }
 
-// Either binary side prevents a changed file from being reviewed as a text diff.
 func TestDisclosureWithholdsBinaryChangedFiles(t *testing.T) {
 	input := Snapshot{
 		Files:     map[string]File{"logo.png": {Mode: "100644", Content: []byte("\x89PNG\x00")}, "lib.bin": {Mode: "100644", Content: []byte("\x00same")}, "was.bin": {Mode: "100644", Content: []byte("text now")}},
@@ -133,5 +132,16 @@ func TestDirectoryGuidanceUsesOnlyAdmittedBaseRulesAboveVisibleChanges(t *testin
 	out, _, err = Disclose(input, Policy{Deny: []string{"api/v1/" + GuidancePath}})
 	if err != nil || len(out.Request.ScopedGuidance) != 0 || len(out.SkippedGuides) != 1 {
 		t.Fatalf("guidance budget: %+v %v", out.SkippedGuides, err)
+	}
+}
+
+func TestDisclosureSeparatesRepositoryRulesFromPrivateDiffuseFiles(t *testing.T) {
+	input := Snapshot{Files: map[string]File{}}
+	for _, p := range []string{".diffuse/config.toml", ".diffuse/reviews/test.json", "api/.diffuse/rules.md"} {
+		input.Files[p] = File{Mode: "100644", Content: []byte("text")}
+	}
+	out, exclusions, err := Disclose(input, Policy{})
+	if err != nil || len(exclusions) != 2 || len(out.Files) != 1 || string(out.Files["api/.diffuse/rules.md"].Content) != "text" {
+		t.Fatal(out, exclusions, err)
 	}
 }

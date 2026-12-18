@@ -34,7 +34,6 @@ func TestCompletionsCoverEveryCommandAndTheRealReviewFlags(t *testing.T) {
 	if code, _, _ := invoke(t, "completions", "powershell"); code != 2 {
 		t.Fatal("an unsupported shell must exit 2")
 	}
-	// The completion list must match review's actual flags, so it cannot drift.
 	var help bytes.Buffer
 	review.Run([]string{"review", "-h"}, &bytes.Buffer{}, &help)
 	real := map[string]bool{}

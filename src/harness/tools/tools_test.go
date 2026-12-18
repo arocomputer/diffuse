@@ -12,7 +12,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// readEvents parses the local JSON lines emitted while exercising a tool session.
 func readEvents(r io.Reader) ([]Event, error) {
 	decoder := json.NewDecoder(r)
 	var events []Event
@@ -26,19 +25,22 @@ func readEvents(r io.Reader) ([]Event, error) {
 	return events, nil
 }
 
-// toolsChange is a two-file change: code.go gained a line, gone.go was deleted.
-func toolsChange() (report.Request, *capture.Source) {
-	request := report.Request{
+// toolsRequest describes an addition to code.go and the deletion of gone.go.
+func toolsRequest() report.Request {
+	return report.Request{
 		Identity:     report.ChangeIdentity{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), WorkspaceDigest: strings.Repeat("c", 64), DiffDigest: strings.Repeat("d", 64), ContextDigest: strings.Repeat("e", 64)},
 		ChangedFiles: []string{"code.go", "gone.go"},
 		Lines:        []report.ChangedLine{{Path: "code.go", Line: 2, Text: "\treturn a - b"}},
 	}
+}
+
+func toolsChange() (report.Request, *capture.Source) {
 	source := capture.NewSource(capture.Snapshot{
 		Files:     map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("func add(a, b int) int {\n\treturn a - b\n}\n")}},
 		BaseFiles: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("func add(a, b int) int {\n}\n")}, "gone.go": {Mode: "100644", Content: []byte("package old\n")}},
 		Diffs:     map[string]string{"code.go": "--- a/code.go\n+++ b/code.go\n@@ -1,2 +1,3 @@\n func add(a, b int) int {\n+\treturn a - b\n }\n", "gone.go": "--- a/gone.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-package old\n"},
 	})
-	return request, source
+	return toolsRequest(), source
 }
 
 func toolsCall(t *testing.T, s *Session, name, arguments string) Result {
@@ -149,7 +151,7 @@ func TestReportNeedsTheAnchorReadFromHead(t *testing.T) {
 }
 
 func TestCallerCitationNeedsTheReturnedHeadLine(t *testing.T) {
-	request, _ := toolsChange()
+	request := toolsRequest()
 	files := map[string]capture.File{
 		"code.go":   {Content: []byte("func add(a, b int) int {\n\treturn a - b\n}\n")},
 		"caller.go": {Content: []byte(strings.Repeat("x", (64<<10)-6) + "\ntotal := add(2, 3)\n")},
@@ -241,7 +243,7 @@ func TestArgumentsAreBounded(t *testing.T) {
 }
 
 func TestReadAndSearchKeepTheirBoundsAndSayHowToContinue(t *testing.T) {
-	request, _ := toolsChange()
+	request := toolsRequest()
 	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte(strings.Repeat("x\n", 300))}}})
 	s := NewSession(source, request, nil, nil)
 	if text := accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`); !strings.HasSuffix(text, "200\tx\n[truncated: continue at start=201]") {
@@ -269,8 +271,6 @@ func TestOversizedReportIsAnUnresolvedRefusalLikeAnyOther(t *testing.T) {
 	accept(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
 }
 
-// A report refused after finish was accepted in the same response withdraws the finish,
-// so the model sees the refusal and finishes again instead of losing the report silently.
 func TestRefusedReportAfterFinishWithdrawsTheFinish(t *testing.T) {
 	request, source := toolsChange()
 	s := NewSession(source, request, nil, nil)
@@ -289,9 +289,9 @@ func TestRefusedReportAfterFinishWithdrawsTheFinish(t *testing.T) {
 }
 
 func TestBlankAddedLineIsRefusedAsAnAnchor(t *testing.T) {
-	request, source := toolsChange()
+	request := toolsRequest()
 	request.Lines = append(request.Lines, report.ChangedLine{Path: "code.go", Line: 3, Text: "   "})
-	source = capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("func add(a, b int) int {\n\treturn a - b\n   \n}\n")}}})
+	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("func add(a, b int) int {\n\treturn a - b\n   \n}\n")}}})
 	s := NewSession(source, request, nil, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	reject(t, s, "report", strings.Replace(strings.Replace(finding, `"line":2`, `"line":3`, 1), `"return a - b"`, `""`, 1), "line 3 is blank; anchor on the nearest non-blank changed line")
@@ -301,11 +301,8 @@ func TestBlankAddedLineIsRefusedAsAnAnchor(t *testing.T) {
 	}
 }
 
-// A nonempty file whose line cannot be returned is never reviewed: the read of that
-// line is refused and the end-of-file after it counts for nothing, so completed is
-// refused and the review ends partial with a reason.
 func TestEndOfFileAfterAnUnreturnableLineIsNotCoverage(t *testing.T) {
-	request, _ := toolsChange()
+	request := toolsRequest()
 	request.Lines = []report.ChangedLine{{Path: "code.go", Line: 1, Text: "x"}}
 	request.ChangedFiles = []string{"code.go", "long.go"}
 	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("x\n")}, "long.go": {Mode: "100644", Content: []byte(strings.Repeat("x", 65<<10) + "\n")}}})
@@ -327,7 +324,7 @@ func TestEndOfFileAfterAnUnreturnableLineIsNotCoverage(t *testing.T) {
 }
 
 func TestEmptyChangedFileCountsAsReadAtEndOfFile(t *testing.T) {
-	request, _ := toolsChange()
+	request := toolsRequest()
 	request.Lines = []report.ChangedLine{{Path: "code.go", Line: 1, Text: "x"}}
 	request.ChangedFiles = []string{"code.go", "empty.go"}
 	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("x\n")}, "empty.go": {Mode: "100644"}}})

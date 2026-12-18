@@ -163,3 +163,13 @@ duplicate comment. A guard in the caller then earned a `fixed` assessment
 with the new caller location. The same summary was updated throughout.
 The checks were neutral, neutral and successful. This exercise does not
 test GitHub permissions, webhook delivery or real inline comment placement.
+
+## Browser recordings
+
+For an isolated test deployment, [browser review](browser.md) can add a
+**Watch reproduction** link to a finding, including when GitHub rejects
+the inline position and Diffuse falls back to the review body. Configure
+`--site` and `--video-url` explicitly. The latter must point to an HTTPS
+directory served by your own artifact infrastructure. Keep source, provider
+keys and repository credentials out of the test deployment. Diffuse does
+not start the build, upload recordings or give the browser the GitHub token.

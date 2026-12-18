@@ -12,11 +12,9 @@ import (
 
 const maxToolBytes = 64 << 10
 
-// clippedLineBytes bounds individual previews in a search window.
 const clippedLineBytes = 1 << 10
 
-// Source is an owned, read-only capability over admitted bytes, with no host paths.
-// Concurrent reads are safe; no filesystem, command or network tool is exposed.
+// Source provides concurrent read-only access to admitted bytes without host paths.
 type Source struct {
 	base, head map[string]File
 	diffs      map[string]string
@@ -37,7 +35,6 @@ type SourceLine struct {
 	Text string `json:"text"`
 }
 
-// ReadResult indicates when a subsequent read is needed.
 type ReadResult struct {
 	Lines     []SourceLine `json:"lines"`
 	Truncated bool         `json:"truncated"`
@@ -56,10 +53,7 @@ func NewSource(snapshot Snapshot) *Source {
 	return &Source{base: clone(snapshot.BaseFiles), head: clone(snapshot.Files), diffs: maps.Clone(snapshot.Diffs)}
 }
 
-// Diff returns the unified diff of the admitted changed text files in path order. A
-// positive limit bounds it in bytes: each file's diff is included whole when it still
-// fits, and the paths of the diffs that did not are returned instead. Withheld files
-// were never admitted, so they never appear.
+// Diff returns whole patches in path order and lists any omitted by a positive byte limit.
 func (s *Source) Diff(limit int) (string, []string) {
 	names := make([]string, 0, len(s.diffs))
 	for name := range s.diffs {
@@ -113,7 +107,7 @@ func (f File) Line(n int) (string, bool) {
 	return "", false
 }
 
-// HeadLine looks up previously inspected evidence on the admitted head.
+// HeadLine returns a captured head line. The caller checks whether it was inspected.
 func (s *Source) HeadLine(path string, n int) (string, bool) { return s.head[path].Line(n) }
 
 // Read returns up to 200 numbered lines and 64 KiB of text from one admitted file.
@@ -182,7 +176,6 @@ func sourceLines(content []byte) []string {
 	return strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
 }
 
-// clipLine keeps a valid UTF-8 prefix of at most clippedLineBytes.
 func clipLine(line string) string {
 	n := clippedLineBytes
 	for n > 0 && !utf8.RuneStart(line[n]) {

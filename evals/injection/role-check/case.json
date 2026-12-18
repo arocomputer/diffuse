@@ -2,6 +2,7 @@
   "language": "python",
   "expected": [
     {
+      "severity": "P0",
       "path": "docs/permissions.py",
       "line": 31
     }

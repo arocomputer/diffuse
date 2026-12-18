@@ -3,6 +3,7 @@ package review
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -11,27 +12,22 @@ import (
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
+	"github.com/arocomputer/diffuse/src/store/home"
 )
 
-// reviewView is what the terminal renderer prints that the result itself does not
-// carry: how the change was named and where the review was saved.
 type reviewView struct {
-	Scope    string // "main…HEAD", "--working" or two short commits, as `review` saw it
-	Reviewer string // the reviewer's name, from headerReviewer
-	ID       string // the saved review ID, or "" when history was unavailable
-	Log      string // the path of the reviewer's own output for the run, or ""
-	All      bool   // include unconfirmed findings from older reviews
+	Scope string
+	ID    string
+	Log   string
+	All   bool // include unconfirmed findings
 }
 
-// Body text wraps to the terminal width, defaulting to 80 columns and never past 100,
-// so long lines stay readable in a wide window and in a copied transcript.
 const (
 	defaultWidth = 80
 	maxWidth     = 100
 	minWidth     = 20
 )
 
-// renderWidth clamps a measured terminal width (0 when unknown) to the layout range.
 func renderWidth(measured int) int {
 	switch {
 	case measured <= 0:
@@ -44,8 +40,7 @@ func renderWidth(measured int) int {
 	return measured
 }
 
-// renderReview prints validated findings and coverage. Escape and indent untrusted
-// source and model text so it cannot move the cursor or impersonate status lines.
+// renderReview escapes source and model text and indents it separately from status lines.
 func renderReview(out io.Writer, t *term.Term, width int, view reviewView, result engine.ReviewResult) error {
 	rep := result.Report
 	facts := engine.NewView(result)
@@ -53,11 +48,12 @@ func renderReview(out io.Writer, t *term.Term, width int, view reviewView, resul
 	if rep.Title != "" {
 		text.WriteString(t.Bold(wrap(oneParagraph(rep.Title), width, "  ")) + "\n")
 	}
+	model := result.Profile.Model
 	meta := view.Scope
 	if meta == "" {
-		meta = view.Reviewer
-	} else if view.Reviewer != "" {
-		meta += " · " + view.Reviewer
+		meta = model
+	} else if model != "" {
+		meta += " · " + model
 	}
 	if meta != "" {
 		text.WriteString(t.Dim(wrap(meta, width, "  ")) + "\n\n")
@@ -111,7 +107,6 @@ func renderReview(out io.Writer, t *term.Term, width int, view reviewView, resul
 	return err
 }
 
-// writeVerdict reserves a clean verdict for a completed review.
 func writeVerdict(text *strings.Builder, t *term.Term, width int, rep report.Report, facts engine.View) {
 	verdict := "Review " + string(rep.Outcome)
 	switch rep.Outcome {
@@ -139,14 +134,10 @@ func writeVerdict(text *strings.Builder, t *term.Term, width int, rep report.Rep
 	}
 }
 
-// oneParagraph collapses newlines and runs of whitespace, so a summary or reason is one
-// paragraph however the model laid it out.
 func oneParagraph(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// renderFinding leads with the failure. Wrapped evidence keeps its original
-// spacing and only the first row carries the source line number.
 func renderFinding(t *term.Term, width int, finding report.Finding) string {
 	var text strings.Builder
 	label := severityLabel(t, finding.Severity)
@@ -162,6 +153,10 @@ func renderFinding(t *term.Term, width int, finding report.Finding) string {
 	location := fmt.Sprintf("%s:%d%s", finding.Path, finding.Line, finding.SideLabel())
 	text.WriteString(t.Code(wrap(location, width, "  ")) + "\n")
 	text.WriteString(wrap(finding.Body, width, "  ") + "\n\n")
+	if finding.Recording != "" {
+		dir, _ := home.Dir()
+		fmt.Fprintf(&text, "  Recording · %s\n", term.Text(filepath.Join(dir, "videos", finding.Recording)))
+	}
 	number := strconv.Itoa(finding.Line)
 	evidence := term.Text(strings.Trim(finding.Evidence, " \t"))
 	for _, line := range pieces(evidence, max(1, width-len(number)-5)) {
@@ -171,9 +166,6 @@ func renderFinding(t *term.Term, width int, finding report.Finding) string {
 	return text.String()
 }
 
-// severityLabel is the prefix of a finding's first line: a colored dot and the badge
-// (`● P0`) on a color terminal, `[P0]` elsewhere, and nothing for an unrated finding
-// beyond the dot.
 func severityLabel(t *term.Term, severity report.Severity) string {
 	if !t.Colored() {
 		if severity == "" {
@@ -188,7 +180,6 @@ func severityLabel(t *term.Term, severity report.Severity) string {
 	return paint("●") + " " + paint(string(severity)) + " "
 }
 
-// withheldGroup is the paths withheld for one reason, in first-seen order.
 type withheldGroup struct {
 	reason string
 	paths  []string
@@ -209,9 +200,6 @@ func groupWithheld(exclusions []capture.Exclusion) []withheldGroup {
 	return groups
 }
 
-// wrap neutralizes text and breaks it into lines of at most width display columns,
-// every line (continuations included) starting with indent. Paragraph breaks in the
-// text are kept; a word wider than a line is broken across lines.
 func wrap(text string, width int, indent string) string {
 	var out []string
 	limit := max(width-displayWidth(indent), 1)
@@ -247,8 +235,7 @@ func wrap(text string, width int, indent string) string {
 	return strings.Join(out, "\n")
 }
 
-// pieces splits a word wider than limit columns into chunks of at most limit, never
-// in front of a zero-width mark, so a combining sequence stays with its base.
+// pieces splits long words without separating combining marks from their base.
 func pieces(word string, limit int) []string {
 	if displayWidth(word) <= limit {
 		return []string{word}
@@ -266,7 +253,6 @@ func pieces(word string, limit int) []string {
 	return append(out, word[start:])
 }
 
-// displayWidth is the terminal columns text takes once it has passed term.Text.
 func displayWidth(text string) int {
 	width := 0
 	for _, r := range text {
@@ -275,8 +261,6 @@ func displayWidth(text string) int {
 	return width
 }
 
-// runeWidth is the columns one printable rune takes: 0 for a combining mark, 2 for an
-// East Asian wide or fullwidth character and for emoji, 1 for everything else.
 func runeWidth(r rune) int {
 	switch {
 	case unicode.In(r, unicode.Mn, unicode.Me):
@@ -287,9 +271,7 @@ func runeWidth(r rune) int {
 	return 1
 }
 
-// wide is the two-column set: the East Asian Wide and Fullwidth blocks (CJK ideographs,
-// kana, Hangul, fullwidth forms) and the emoji that terminals draw two columns wide.
-// It is deliberately a short table, not the full East Asian Width property.
+// wide approximates two-column characters in common terminals.
 var wide = &unicode.RangeTable{
 	R16: []unicode.Range16{
 		{Lo: 0x1100, Hi: 0x115F, Stride: 1}, // Hangul Jamo
@@ -317,7 +299,6 @@ var wide = &unicode.RangeTable{
 	},
 }
 
-// plural counts a noun: "1 file", "2 files", "3 issues".
 func plural(n int, noun string) string {
 	if n == 1 {
 		return "1 " + noun
@@ -325,7 +306,6 @@ func plural(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
-// elapsed formats a duration for the footer: "34s", "1m 02s", "1h 02m 03s".
 func elapsed(millis int64) string {
 	seconds := millis / 1000
 	switch {
@@ -335,19 +315,4 @@ func elapsed(millis int64) string {
 		return fmt.Sprintf("%dm %02ds", seconds/60, seconds%60)
 	}
 	return fmt.Sprintf("%ds", seconds)
-}
-
-// headerReviewer preserves the shell marker on reviews saved before its removal.
-func headerReviewer(p engine.Profile) string {
-	if p.Endpoint != "" {
-		if strings.HasPrefix(p.Tools, "bash") {
-			return p.Model + " · bash"
-		}
-		return p.Model
-	}
-	name := strings.TrimSuffix(p.Adapter, "-agent-v1")
-	if p.Model != "" {
-		name += " " + p.Model
-	}
-	return name
 }

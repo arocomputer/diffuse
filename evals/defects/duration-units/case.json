@@ -2,6 +2,7 @@
   "language": "go",
   "expected": [
     {
+      "severity": "P1",
       "path": "webhook/deliver.go",
       "line": 36
     }

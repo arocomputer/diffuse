@@ -15,7 +15,7 @@ var searchDefinition = Definition{
 	Schema: json.RawMessage(`{
  "type":"object","properties":{
  "side":{"type":"string","enum":["base","head"]},
- "query":{"type":"string","description":"literal: exact text, regex: Go pattern, symbol: a single identifier like Add, references: path#function like math.go#Add or app.py#run"},"path_prefix":{"type":"string"},
+ "query":{"type":"string","description":"literal: exact text, regex: Go pattern, symbol: a single identifier like Add, references: path#function like math.go#Add, app.py#run or cart.ts#price, or file.go#Type.Method for Go method candidates"},"path_prefix":{"type":"string"},
  "mode":{"type":"string","enum":["literal","regex","symbol","references"]},
  "context":{"type":"integer","minimum":0,"maximum":8},
  "offset":{"type":"integer","minimum":0}},
@@ -33,21 +33,21 @@ func (s *Session) search(ctx context.Context, arguments []byte) Result {
 	if err != nil {
 		switch q.Mode {
 		case "references":
-			return refuse("%v. Use query file.go#Function or module.py#function. For a name alone, use mode symbol", err)
+			return refuse("%v. Use query file.go#Function, file.go#Type.Method, module.py#function or module.ts#binding. For a name alone, use mode symbol", err)
 		case "symbol":
 			return refuse("%v. Use one identifier like Add. For expressions or punctuation, use mode literal", err)
 		}
 		return refuse("%v", err)
 	}
 	if q.Mode == "references" && len(result.Lines) == 0 {
-		return Result{Text: "[no direct references found; try symbol for indirect uses]"}
+		return Result{Text: "[no references found; try symbol for indirect uses]"}
 	}
 	if len(result.Lines) == 0 {
 		return Result{Text: "[no matches]"}
 	}
 	var text strings.Builder
 	if q.Mode == "references" {
-		text.WriteString("[Direct reference candidates only. Check bindings and indirect uses.]\n")
+		text.WriteString("[Reference candidates. Check the actual call, guards, receiver types and any rebinding.]\n")
 	}
 	span := Event{Type: "search", Side: q.Side}
 	for _, line := range result.Lines {

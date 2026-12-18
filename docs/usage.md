@@ -3,9 +3,10 @@
 ```text
 diffuse setup        choose a provider and model
 diffuse settings     switch models, manage provider keys and set a review timeout
-diffuse auth         login, list, check, logout or migrate saved keys
+diffuse login        sign in and select a hosted provider
+diffuse logout       sign out of a named provider or the current one
 diffuse review       review your changes        (review show [ID] reopens a saved one)
-diffuse doctor       check the reviewer works, without calling a model
+diffuse doctor       check locally. Add --online to verify an API key
 diffuse update       update Diffuse. --check only reports Diffuse versions
 diffuse uninstall    remove reviews, keys, cache and config with --all. --dry-run shows it first
 diffuse paths        show where Diffuse keeps things, and how big they are
@@ -13,16 +14,26 @@ diffuse completions  bash | zsh | fish
 diffuse version
 ```
 
+Run `diffuse login` for a provider menu or pass the provider directly.
+Use [diffuse login chatgpt](configuration.md#chatgpt-subscription) for plan access.
+Use [diffuse login anthropic](configuration.md#save-a-provider-key) or `diffuse login openai`
+for a hidden API key prompt. [diffuse login opencode](configuration.md#opencode)
+asks you to choose Zen or Go. To skip that question, use `diffuse login opencode-zen`
+or `diffuse login opencode-go`.
+
+`diffuse logout` signs out of the active provider.
+Pass a provider name to sign out of a different one without changing the active model.
+
 On a terminal the first review offers setup. Choose a provider and supply a
 model if it lacks a default. For scripts use `diffuse setup --provider <id>`
 with optional `--model M`. A custom provider needs both `--model M` and
 `--endpoint URL`. Run `diffuse doctor` to check the setup without calling a
-model. Use [diffuse auth login](configuration.md#save-a-provider-key) to add a provider key and `diffuse auth list` to see saved accounts.
+model. Use `diffuse login --list` to see saved accounts.
 
 Use [diffuse settings](configuration.md#reviewer-settings) to change your default
 without replacing your shortlist or timeout. Use `diffuse settings --refresh`
 to fetch model metadata. For a local key check without contacting a provider,
-run `diffuse auth check --offline`.
+run `diffuse doctor`.
 
 ## Install after the first release (proposed)
 
@@ -92,10 +103,10 @@ Use the original package manager for its installations; no privilege escalation 
 
 ## Housekeeping
 
-`diffuse paths` lists the config, saved keys and review history under `~/.diffuse`
+`diffuse paths` lists the config, saved credentials and review history under `~/.diffuse`
 (or `DIFFUSE_HOME`) with their sizes. Preview deletion with
 `diffuse uninstall --dry-run`. Use `diffuse uninstall --all` to delete the
-config, saved keys and saved reviews. The command asks for confirmation unless you pass
+config, saved credentials and saved reviews. Run `diffuse logout chatgpt` first to request revocation. The command asks for confirmation unless you pass
 `--yes`. It leaves the program and any other files in the directory alone.
 
 `diffuse completions zsh` (or `bash`, `fish`) prints a completion script: for example
@@ -116,6 +127,11 @@ diffuse review --dry-run             # show what would be sent, call nothing
 | `--base REV` | Compare against this revision. Default: the repository's default branch, found from local Git metadata (a single remote HEAD); if that is ambiguous you must pass one. Nothing is fetched. |
 | `--working` | Review uncommitted work, staged, unstaged and new non-ignored files, against an exact base (default `HEAD`) instead of committed branch work. |
 | `--instructions TEXT` | Extra guidance for this run, at most 4000 bytes. Trusted (it is yours, not the repository's), echoed on stderr, and it cannot override the output format or the withheld files. |
+| `--site http://127.0.0.1:PORT` | Allow recorded UI reproduction on an isolated [local test site](browser.md). |
+| `--video-url URL` | Link cited recordings under an operator-hosted HTTPS directory. Requires `--site`. |
+| `--verify` | Reassess new findings in a second session. |
+| `--recheck ID` | Check a saved review against current code. Local only. |
+| `--no-local` | Skip personal rules and feedback. Incompatible with `--recheck`. |
 | `--format text\|markdown\|json` | Markdown includes the change title, description, findings and expandable coverage. Dry runs support text and JSON only. JSON includes the validated report, reviewer digest, statistics, changed files and exclusions, plus `review_id` when the result was saved to history. |
 | `--publish` | Post the result to the GitHub pull request this CI job runs for ([github](github.md)). |
 | `--dry-run` | Print the changed files, commentable lines, withheld files, repository guidance and destination, then stop. No model call, no history, and no working profile needed. |
@@ -151,6 +167,51 @@ the invoice total. Handlers under `api/` must never log a request body. Check
 that each goroutine stops when its request context is cancelled.
 Generated files under `gen/` are not reviewed; the generator is.
 ```
+
+### Personal rules and feedback
+
+Local reviews also read `~/.diffuse/rules.md` or `$DIFFUSE_HOME/rules.md` if it
+exists. Use up to 8 KiB of UTF-8. Invalid text, symlinks, special files and
+recognized credential markers fail preparation. Do not include secrets. The
+model receives the rules as text. Explicit instructions for this review take
+priority over personal preferences, then repository guidance. Preview them
+with `diffuse review --working --dry-run --format json`. Omit personal inputs
+with `--no-local`. Publication and labelled evaluations omit them automatically.
+
+Record the reason for accepting or dismissing a saved finding. Use its position
+in the terminal review, starting at 1 in severity order. Replace `REVIEW_ID`
+with the saved ID or a unique prefix of at least four characters.
+
+```sh
+diffuse review feedback REVIEW_ID 1 dismiss "The dispatcher rejects empty batches."
+diffuse review feedback REVIEW_ID 2 accept "Unknown product IDs must preserve the total."
+diffuse review feedback REVIEW_ID 1 clear
+```
+
+The 32 most recent decisions live under that repository's private review
+directory. Use one line of at most 500 bytes per reason. Future local reviews
+receive the path, decision and operator reason only for matching admitted
+text changes, newest first, within 4,000 bytes of paths and reasons. Previous
+code and model explanations are omitted. A dismissal provides context and
+cannot automatically hide a finding. No PR comment trains the reviewer.
+
+### Rechecking and verifying
+
+Use `diffuse review --working --recheck REVIEW_ID` to investigate earlier
+findings and assessments from the same repository. Preview the titles and
+locations in a JSON dry run. Earlier issues must be checked against current
+head evidence, even after a move. A previously fixed issue that returns is
+`regressed` and counts toward exit code 1. Unverified issues keep the review
+partial. Rechecks are limited to 4 KiB of earlier descriptions. For PR
+publication Diffuse gets prior findings from GitHub.
+
+Use `--verify` to challenge new findings after a completed review. A fresh
+session with the same provider rechecks each claim against the same frozen
+source, with no browser or new findings. This spends another review budget.
+A complete assessment can withdraw a refuted finding. If verification fails
+or cannot finish, the review stays partial with the original findings.
+Use `diffuse review show REVIEW_ID --all` for withdrawn findings or JSON for
+individual checks. No second session runs on a clean or partial first pass.
 
 ### What a review looks like
 
@@ -190,13 +251,19 @@ output are escaped and indented to keep them distinct from status lines.
 
 ## Saved reviews
 
-Every review is saved as `~/.diffuse/reviews/<repository>/<id>.json` (private, written
-atomically). The ID derives from the pinned input, the reviewer and any instructions, so
-reviewing the same input again overwrites one record; a review always runs. A `running`
-marker is written first, so a killed run later reads as `interrupted`. If history cannot
-be written, the review still runs and says so. Records quote changed source: protect
+Diffuse writes each review to a private file at `~/.diffuse/reviews/<repository>/<id>.json`.
+The ID includes the captured change, execution profile, instructions, repository rules
+and prior PR findings. Surrounding whitespace in instructions is ignored.
+Repeating a review runs the model again and replaces the previous record.
+
+If two runs with the same ID overlap, the first owns the record and log. The second
+prints a warning and still returns its result without saving. Reviews of different
+inputs can run concurrently. A saved `running` record reads as `interrupted` after
+its process exits. If history fails, the review continues and reports the error.
+
+Records quote changed source: protect
 `~/.diffuse`. They hold no credentials or full source trees. Beside each record,
-`<id>.log` keeps the last 64 KiB of tool events.
+`<id>.log` keeps up to 64 KiB of recent tool events. An initial `…` marks a truncated log.
 
 `diffuse review show [ID]` reopens one with the same output as `review`, the base and
 head commits standing in for the range: with no ID, the newest for `HEAD`; a unique
@@ -204,10 +271,10 @@ prefix of four or more characters of an ID works. Use `--format json` for script
 To preview the review locally without a model call, run
 `diffuse review show --format markdown`. The standalone version includes each
 explanation inline and omits GitHub links and tracking markers.
-For older records with a `verification` field, `--all` also shows unconfirmed
-findings. Diffuse keeps
-the newest 50 reviews per repository and deletes older ones as new reviews finish, so
-there is nothing to clean up. `diffuse uninstall --all` removes them all.
+For verified reviews, `--all` also shows unconfirmed findings. Diffuse keeps
+the newest 50 reviews per repository and deletes older ones as new reviews finish, while feedback and videos persist.
+`diffuse uninstall --all` removes saved reviews, feedback, videos and config.
+It preserves personal rules and the optional browser installation.
 
 ## Exit codes
 

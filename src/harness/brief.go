@@ -11,7 +11,6 @@ import (
 //go:embed brief.md
 var instructions string
 
-// Omitted diffs are listed by path in diff_truncated.
 const maxDiffBytes = 32 << 10
 
 type brief struct {
@@ -29,6 +28,8 @@ type briefRequest struct {
 	Instructions   string                  `json:"instructions,omitempty"`
 	Guidance       string                  `json:"guidance,omitempty"`
 	ScopedGuidance []report.DirectoryGuide `json:"scoped_guidance,omitempty"`
+	LocalRules     string                  `json:"local_rules,omitempty"`
+	Feedback       []report.Feedback       `json:"feedback,omitempty"`
 	Reported       []string                `json:"already_reported,omitempty"`
 }
 
@@ -44,6 +45,7 @@ func newBrief(request report.Request, source *capture.Source, exclusions []captu
 		Request: briefRequest{
 			ChangedFiles: request.ChangedFiles, ExcludedFiles: request.ExcludedFiles,
 			Instructions: request.Instructions, Guidance: request.Guidance,
+			LocalRules: request.LocalRules, Feedback: request.Feedback,
 			ScopedGuidance: request.ScopedGuidance, Reported: request.Reported,
 		},
 		Commentable:   ranges(request.Lines),
@@ -54,7 +56,6 @@ func newBrief(request report.Request, source *capture.Source, exclusions []captu
 	}
 }
 
-// ranges groups adjacent changed lines by side for the prompt. Report validation uses the original lines.
 func ranges(lines []report.ChangedLine) []commentable {
 	out := []commentable{}
 	var removed bool

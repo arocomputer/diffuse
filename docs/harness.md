@@ -30,7 +30,7 @@ whether context changes the reviewer's judgment.
 
 ## What Diffuse owns
 
-Keep one read-only review session per change. Diffuse chooses the context, exposes
+Run one review by default. An optional verification session challenges new findings. Diffuse chooses the context, exposes
 the tools, enforces the budget, records evidence and decides when the review is
 complete. The model chooses which leads to investigate.
 
@@ -57,8 +57,8 @@ complete. The model chooses which leads to investigate.
 Use `diff` to inspect both sides together. Use `search` with context to see
 a caller and its guard in one trip. Symbol search skips comments and strings in
 Go and uses identifier boundaries elsewhere. Reference search follows direct
-imports from a named Go or Python function. Check the surrounding code before
-assuming two uses of the same name refer to the same declaration.
+imports from a named Go or Python function and one local Go binding. Inspect
+the actual call and any guard that handles the changed result.
 
 ## Stack
 
@@ -67,8 +67,8 @@ Keep the [review loop](../src/harness/review.go), [tool session](../src/harness/
 and [publishing](github.md) in Go. Let GitHub Actions schedule the first reviews.
 
 For all three provider protocols, Go starts one embedded TypeScript worker on Bun per
-review. The worker uses [Aro AI](https://github.com/arocomputer/ai) for streamed
-provider turns and holds the transcript. It returns complete tool calls over
+review. The worker uses [Ai](https://github.com/arocomputer/ai) to stream
+model replies and keeps the transcript. It returns complete tool calls over
 private stdio. Go executes them and decides when the review ends. See the
 [stack decision](stack.md).
 
@@ -84,5 +84,7 @@ does not certify that a change is safe to merge.
 
 Configure one [model endpoint](configuration.md#provider-protocols) at a time.
 The worker handles Responses, Chat Completions or Messages over streaming HTTP.
-Each protocol gets five core tools plus `recheck` when earlier findings are present. There is no external coding
-agent, interactive account login, executable override or general shell.
+Each protocol gets five core tools plus `recheck` when earlier findings are present.
+The operator can also enable [browser reproduction](browser.md). [ChatGPT sign-in](configuration.md#chatgpt-subscription)
+runs separately from review. There is no external coding agent, executable
+override or general shell.

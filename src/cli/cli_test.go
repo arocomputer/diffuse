@@ -11,8 +11,6 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 )
 
-// isolatedHome points configuration at an empty directory and keeps every test away
-// from a prompt, so a developer's real ~/.diffuse or terminal never changes a test.
 func isolatedHome(t *testing.T) {
 	t.Helper()
 	t.Setenv("DIFFUSE_HOME", t.TempDir())
@@ -28,7 +26,6 @@ func invoke(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), diagnostic.String()
 }
 
-// An unknown command or flag exits 2 with a usage hint and prints nothing on stdout.
 func TestUnknownCommandsAndFlagsExitTwoWithAUsageHint(t *testing.T) {
 	isolatedHome(t)
 	for _, test := range []struct {
@@ -46,7 +43,6 @@ func TestUnknownCommandsAndFlagsExitTwoWithAUsageHint(t *testing.T) {
 	}
 }
 
-// fixture returns a Git repository with one committed file and a dirty edit.
 func fixture(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()

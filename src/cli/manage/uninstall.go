@@ -11,7 +11,6 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 )
 
-// uninstall removes only explicitly selected Diffuse data after confirmation.
 func uninstall(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -95,7 +94,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 			os.Remove(filepath.Dir(p.path))
 		}
 	}
-	os.Remove(base) // only succeeds if nothing else lives there
+	os.Remove(base)
 	t.Blank()
 	t.OK("Removed", human(total)+" freed")
 	t.Say("To remove the diffuse program itself, delete it")
@@ -104,7 +103,6 @@ func uninstall(args []string, out, stderr io.Writer) int {
 	return 0
 }
 
-// inside reports whether path is strictly within base.
 func inside(base, path string) bool {
 	rel, err := filepath.Rel(base, path)
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
