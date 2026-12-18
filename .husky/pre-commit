@@ -12,12 +12,4 @@ if [ -n "$markers" ]; then
 fi
 
 # Check the index so partially staged files are formatted as committed.
-git diff --cached --name-only --diff-filter=ACMR -z -- '*.go' | xargs -0 sh -ec '
-  for file do
-    changes=$(git cat-file blob ":./$file" | gofmt -l)
-    if [ -n "$changes" ]; then
-      printf "pre-commit: run gofmt and restage %s\n" "$file" >&2
-      exit 1
-    fi
-  done
-' sh
+git diff --cached --name-only --diff-filter=ACMR -z -- '*.go' | xargs -0 sh scripts/check/staged.sh
