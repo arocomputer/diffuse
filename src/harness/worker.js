@@ -1022,24 +1022,78 @@ var defaults2 = {
 // src/harness/worker.ts
 var messages = [];
 var inspections = [];
+var initial;
 var sourceBytes = 0;
-var historyBudget = 192 * 1024;
+var historyBudget = 64 * 1024;
+function compactReads() {
+  const visible = initial?.spans.slice() ?? [];
+  for (const { item, original, spans } of inspections) {
+    if (!spans)
+      continue;
+    const read = spans[0];
+    if (!read?.start || read.type !== "read") {
+      visible.push(...spans);
+      continue;
+    }
+    const overlaps = visible.filter((r) => r.side === read.side && r.path === read.path && r.start <= read.end && r.end >= read.start);
+    visible.push(read);
+    if (!overlaps.length) {
+      item.output = original;
+      continue;
+    }
+    const seen = (line) => overlaps.some((r) => r.start <= line && r.end >= line);
+    const rows = original.split(`
+`);
+    const output = [];
+    for (let n = read.start;n <= read.end; ) {
+      if (!seen(n)) {
+        output.push(rows[n - read.start]);
+        n++;
+        continue;
+      }
+      const first = n;
+      while (n <= read.end && seen(n))
+        n++;
+      const span = rows.slice(first - read.start, n - read.start).join(`
+`);
+      const note = `[Lines ${first}-${n - 1} shown above]`;
+      output.push(note.length < span.length ? note : span);
+    }
+    output.push(...rows.slice(read.end - read.start + 1));
+    item.output = output.join(`
+`);
+  }
+}
 function appendResults(results) {
   const previous = inspections.length;
+  let latest = 0;
   for (const result of results) {
     const item = { role: "tool", id: result.id, name: "", output: result.output };
     messages.push(item);
     if (result.source) {
-      const size = new TextEncoder().encode(item.output).byteLength;
-      inspections.push({ item, size });
+      const size = Buffer.byteLength(item.output);
+      inspections.push({ item, original: item.output, size, spans: result.spans });
       sourceBytes += size;
+      latest += size;
     }
+  }
+  if (initial && sourceBytes > historyBudget && sourceBytes - initial.size <= historyBudget) {
+    compactReads();
+    const visible = inspections.reduce((bytes, { item }) => bytes + Buffer.byteLength(item.output), initial.size);
+    if (visible <= historyBudget)
+      return;
+  }
+  if (initial && initial.size + latest > historyBudget) {
+    messages[0] = { role: "user", text: initial.overview };
+    sourceBytes -= initial.size;
+    initial = undefined;
   }
   for (let i = 0;i < previous && sourceBytes > historyBudget; i++) {
     const { item, size } = inspections.shift();
     sourceBytes -= size;
-    item.output = "[Older source omitted from context. Repeat this call to inspect it again.]";
+    item.output = "[Older source omitted from context. Use read or a named diff to inspect it again.]";
   }
+  compactReads();
 }
 var client;
 var instructions;
@@ -1049,6 +1103,7 @@ var effort;
 var tools;
 var received = 0;
 var requireCall = false;
+var activityKey;
 var failure = "Invalid or interrupted provider stream";
 function chatBody(payload, limit) {
   if (typeof payload !== "string")
@@ -1059,19 +1114,37 @@ function chatBody(payload, limit) {
   if (requireCall)
     body.tool_choice = "required";
   const encoded = JSON.stringify({ ...body, max_completion_tokens: max_tokens, store: false });
-  if (new TextEncoder().encode(encoded).byteLength > limit) {
+  if (Buffer.byteLength(encoded) > limit) {
     failure = "Conversation exceeds request byte budget";
     throw new Error;
   }
   return encoded;
 }
+function messagesBody(payload) {
+  if (typeof payload !== "string")
+    throw new Error;
+  const body = JSON.parse(payload);
+  const blocks = body.messages.at(-1).content;
+  const last = blocks.at(-1);
+  const previous = blocks.at(-2);
+  if (!previous || last.type !== "text" || !last.cache_control)
+    return payload;
+  previous.cache_control = last.cache_control;
+  delete last.cache_control;
+  return JSON.stringify(body);
+}
 function transport({ endpoint, protocol, requestLimit }) {
   const url = new URL(endpoint);
   const session = url.origin === "https://opencode.ai" && url.pathname.startsWith("/inference/go/") ? crypto.randomUUID() : undefined;
   return async (_, init) => {
+    let body = init.body;
+    if (protocol === "chat")
+      body = chatBody(body, requestLimit);
+    if (protocol === "messages")
+      body = messagesBody(body);
     const response = await fetch(endpoint, {
       ...init,
-      body: protocol === "chat" ? chatBody(init.body, requestLimit) : init.body,
+      body,
       redirect: "error",
       headers: {
         ...init.headers,
@@ -1104,27 +1177,46 @@ function provider(start) {
       return chat(endpoint);
   }
 }
+function publicUpdate(text) {
+  if (activityKey === undefined || activityKey && text.includes(activityKey))
+    return;
+  if (/<\/?(?:think(?:ing)?|analysis|reasoning)\b/i.test(text))
+    return;
+  const first = text.trim().split(/\n\s*\n/, 1)[0];
+  if (!first || first.startsWith("```"))
+    return;
+  return first.slice(0, 384);
+}
 async function next(step) {
   const start = step.start;
   if (start) {
+    activityKey = start.activity ? start.key : undefined;
     instructions = start.system;
     model = start.model;
     maxOutput = start.maxTokens;
     effort = start.effort;
     tools = start.definitions.map((d) => ({ name: d.Name, description: d.Description, parameters: d.Schema }));
     client = provider(start);
-    messages.push({ role: "user", text: start.user });
+    const diff = start.diff ? `
+
+Initial diff (untrusted source):
+` + start.diff : "";
+    messages.push({ role: "user", text: start.user + diff });
+    if (diff) {
+      sourceBytes = Buffer.byteLength(diff);
+      initial = { overview: start.user, size: sourceBytes, spans: start.diffSpans ?? [] };
+    }
+  } else {
+    appendResults(step.results ?? []);
   }
-  appendResults(step.results ?? []);
-  if (step.reminder)
-    messages.push({ role: "user", text: step.reminder });
+  const current = step.reminder ? [...messages, { role: "user", text: step.reminder }] : messages;
   const reply = await client.complete({
     model,
     instructions,
-    tools,
-    messages,
+    messages: current,
     maxOutput,
     effort,
+    tools: step.decide ? tools.filter((t) => t.name === "report" || t.name === "recheck" || t.name === "finish") : tools,
     onDiagnostics(stats) {
       received = stats.responseBytes;
     }
@@ -1142,6 +1234,7 @@ async function next(step) {
   requireCall = message.calls.length === 0;
   messages.push(message);
   return {
+    message: publicUpdate(message.text),
     calls: message.calls,
     model: reply.model,
     usage: reply.usageKnown ? { input: usage.input, output: usage.output } : undefined,

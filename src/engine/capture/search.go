@@ -11,6 +11,8 @@ import (
 	"strings"
 )
 
+const maxContext = 8
+
 // SearchQuery selects one admitted revision and a page of matching lines.
 type SearchQuery struct {
 	Side    string `json:"side"`
@@ -47,7 +49,7 @@ func (s *Source) Search(ctx context.Context, q SearchQuery) (SearchResult, error
 	if q.Prefix != "" && !safePath(strings.TrimSuffix(q.Prefix, "/")) {
 		return SearchResult{}, fmt.Errorf("invalid path prefix")
 	}
-	if q.Context < 0 || q.Context > 8 || q.Offset < 0 {
+	if q.Context < 0 || q.Context > maxContext || q.Offset < 0 {
 		return SearchResult{}, fmt.Errorf("context must be 0-8 and offset nonnegative")
 	}
 	var match lineMatcher
@@ -89,9 +91,11 @@ func (s *Source) Search(ctx context.Context, q SearchQuery) (SearchResult, error
 		} else if q.Mode == "symbol" && strings.HasSuffix(name, ".go") {
 			test = goIdentifier(data, q.Query)
 		}
-		lines := sourceLines(data)
 		end := 0
-		for i, line := range lines {
+		for i, rest := 0, data; len(rest) > 0; i++ {
+			offset := len(data) - len(rest)
+			var line []byte
+			line, rest, _ = bytes.Cut(rest, []byte("\n"))
 			if err := ctx.Err(); err != nil {
 				return SearchResult{}, err
 			}
@@ -102,27 +106,30 @@ func (s *Source) Search(ctx context.Context, q SearchQuery) (SearchResult, error
 				seen++
 				continue
 			}
-			start, stop := max(i-q.Context, end), min(len(lines), i+q.Context+1)
+			first := max(i-q.Context, 0)
+			var window [2*maxContext + 1][]byte
+			lines := matchWindow(window[:0], data, offset, i-first, q.Context)
+			start, stop := max(first, end), first+len(lines)
 			size := 0
-			for _, text := range lines[start:stop] {
+			for _, text := range lines[start-first:] {
 				size += len(name) + min(len(text), clippedLineBytes)
 			}
-			if size > maxToolBytes {
+			if size > MaxToolBytes {
 				return SearchResult{}, fmt.Errorf("search window exceeds byte limit; reduce context")
 			}
-			if seen-q.Offset >= 50 || len(result.Lines)+stop-start > 200 || used+size > maxToolBytes {
+			if seen-q.Offset >= 50 || len(result.Lines)+stop-start > 200 || used+size > MaxToolBytes {
 				result.Next = seen
 				result.Truncated = true
 				return result, nil
 			}
 			for j := start; j < stop; j++ {
-				text := lines[j]
+				text := lines[j-first]
 				clipped := len(text) > clippedLineBytes
 				if clipped {
 					text = clipLine(text)
 					result.Truncated = true
 				}
-				result.Lines = append(result.Lines, SearchLine{SourceLine: SourceLine{name, j + 1, text}, Clipped: clipped})
+				result.Lines = append(result.Lines, SearchLine{SourceLine: SourceLine{name, j + 1, string(text)}, Clipped: clipped})
 			}
 			result.Lines[len(result.Lines)-(stop-i)].Match = true
 			used += size
@@ -133,7 +140,20 @@ func (s *Source) Search(ctx context.Context, q SearchQuery) (SearchResult, error
 	return result, nil
 }
 
-type lineMatcher func(index int, line string) bool
+func matchWindow(rows [][]byte, data []byte, offset, before, after int) [][]byte {
+	for range before {
+		offset = bytes.LastIndexByte(data[:offset-1], '\n') + 1
+	}
+	for raw := range bytes.Lines(data[offset:]) {
+		rows = append(rows, bytes.TrimSuffix(raw, []byte("\n")))
+		if len(rows) == before+1+after {
+			break
+		}
+	}
+	return rows
+}
+
+type lineMatcher func(index int, line []byte) bool
 
 // matcher uses Go's bounded-time regular expressions. Symbol matching outside
 // Go is lexical and does not resolve bindings.
@@ -144,7 +164,7 @@ func (q SearchQuery) matcher() (lineMatcher, error) {
 	pattern := q.Query
 	switch q.Mode {
 	case "", "literal":
-		return func(_ int, line string) bool { return strings.Contains(line, q.Query) }, nil
+		return func(_ int, line []byte) bool { return bytes.Contains(line, []byte(q.Query)) }, nil
 	case "regex":
 	case "symbol":
 		if !token.IsIdentifier(q.Query) && !token.IsKeyword(q.Query) {
@@ -158,7 +178,7 @@ func (q SearchQuery) matcher() (lineMatcher, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid regular expression: %w", err)
 	}
-	return func(_ int, line string) bool { return re.MatchString(line) }, nil
+	return func(_ int, line []byte) bool { return re.Match(line) }, nil
 }
 
 // goIdentifier advances once per file. Physical positions ignore //line directives,
@@ -168,7 +188,7 @@ func goIdentifier(data []byte, name string) lineMatcher {
 	var scan scanner.Scanner
 	scan.Init(file, data, func(token.Position, string) {}, 0)
 	next := -1
-	return func(index int, _ string) bool {
+	return func(index int, _ []byte) bool {
 		for next < index {
 			pos, kind, text := scan.Scan()
 			if kind == token.EOF {

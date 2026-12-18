@@ -28,3 +28,17 @@ func TestSearchResumesAtTheFirstOmittedMatch(t *testing.T) {
 		t.Fatal(page, err)
 	}
 }
+
+func TestSearchKeepsEmptyAndCRLFContextAtFileBoundaries(t *testing.T) {
+	source := NewSource(Snapshot{Files: map[string]File{"a": {Content: []byte("\nhit\r\n\nhit\n")}}})
+	page, err := source.Search(t.Context(), SearchQuery{Side: "head", Query: "hit", Context: 8})
+	if err != nil || len(page.Lines) != 4 {
+		t.Fatal(page, err)
+	}
+	for i, want := range []string{"", "hit\r", "", "hit"} {
+		line := page.Lines[i]
+		if line.Line != i+1 || line.Text != want || line.Match != (want != "") {
+			t.Fatalf("row %d: %+v", i+1, line)
+		}
+	}
+}

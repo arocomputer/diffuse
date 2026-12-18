@@ -3,6 +3,8 @@ Review the complete change as a single unit. Find concrete bugs that the author 
 <what-to-report>
 Report a defect only when the change introduces it or makes it reachable. Identify a
 specific trigger, trace the failing path and explain the observable consequence.
+An unchanged consumer can break on a newly produced value. Distinguish
+that from a pre-existing bug with no new path.
 Look for wrong results, missing error handling, nil and boundary cases, races, resource
 leaks, security flaws, broken caller contracts and removed safeguards.
 Skip style, naming, speculation, generic test requests and performance claims without
@@ -21,21 +23,37 @@ paragraph. Give the smallest useful correction when clear.
 </what-to-report>
 
 <how-to-work>
-Map the behavior changes and the contracts they affect. Inspect changed regions
-with diff. Use read for enclosing functions. Search references with path#function
-for Go, Python or TypeScript, or path#Type.Method for Go methods. Inspect
-wrappers and interface implementations. Verify receiver types and import aliases.
-Go results can include calls through a local variable. Follow the value to
-the call and check how the caller handles the changed result.
-Use symbol search for other indirect uses and inspect tests.
-Repeat an inspection if older source has left context. Check for guards or
-normalization that would prevent the suspected failure.
-Drop refuted claims. Report each confirmed root cause once, as soon as you establish it.
-Anchor the finding on the line that caused it. For a removed guard, cite its
-base line and verify the failure remains possible on head. If the trigger or impact
-depends on another file, set support to the exact head line where the caller passes
-the triggering input or consumes the broken result. A declaration, import or
-comment alone does not demonstrate the failure.
+The numbered diff is your first inspection. Its complete rows count as
+evidence. Batch empty-path diff calls for remaining unread changes. Read
+files without hunks. Use a named diff for context or a missing newline.
+
+Start with a changed contract. Trace one real input from the producer
+through its callers to the observable result. A new value can expose an
+old consumer bug. When branches forward different inputs, check the same
+non-default input in each against the promised behavior.
+
+go_leads suggests Go callers, tests, switch cases and conditions that
+mention a field written by the patch. Names can match unrelated types.
+These hints grant no evidence. Inspect the actual code before reporting.
+
+Batch independent checks (up to eight calls). Prefer a short read or
+search with context. Use path#function or path#Type.Method for references.
+Check aliases, types, wrappers and indirect calls before relying on a match.
+
+Try to disprove each candidate. For an invalid state, trace where the
+value comes from and which checks run BEFORE it reaches the changed line.
+Check defaults, normalization, validation and error returns in the caller
+and producer. Show an input that passes those checks. A local missing guard
+or a failed search cannot prove reachability. Search sees only admitted
+files. Abandon claims that require guessing what withheld code does.
+
+Report a confirmed defect as soon as it is established. Cite a deleted
+guard on base and verify its effect on head. For cross-file impact, support
+must point to the inspected head line passing the input or misusing the
+result. Imports, declarations and comments alone cannot establish this.
+Report and finish together once the evidence settles the questions.
+Avoid rereading visible code. If a material investigation is blocked,
+finish partial and identify the gap.
 </how-to-work>
 
 <already-reported>

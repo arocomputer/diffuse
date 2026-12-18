@@ -70,7 +70,7 @@ const finding = `{"side":"head","path":"code.go","line":2,"title":"add subtracts
 func TestReadReportFinishYieldsAValidatedReportWithMeasuredCoverage(t *testing.T) {
 	request, source := toolsChange()
 	var events bytes.Buffer
-	s := NewSession(source, request, nil, &events)
+	s := NewSession(source, request, &events)
 	if text := accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`); !strings.HasPrefix(text, "1\tfunc add") || !strings.Contains(text, "2\t\treturn a - b\n") || strings.Contains(text, "truncated") {
 		t.Fatalf("read = %q", text)
 	}
@@ -101,7 +101,7 @@ func TestReadReportFinishYieldsAValidatedReportWithMeasuredCoverage(t *testing.T
 
 func TestWrongQuoteIsRefusedWithTheTrueLineAndTheRetryStoresIt(t *testing.T) {
 	request, source := toolsChange()
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	reject(t, s, "report", strings.Replace(finding, "return a - b", "return a + b", 1), `head code.go:2. Retry with this evidence value: "return a - b"`)
 	reject(t, s, "finish", `{"new_findings":1,"outcome":"partial","reason":"stopping","title":"Update the example behavior","summary":"Changes add."}`, "report on code.go:2 was refused and not retried")
@@ -117,7 +117,7 @@ func TestWrongQuoteIsRefusedWithTheTrueLineAndTheRetryStoresIt(t *testing.T) {
 
 func TestNonCommentableLineIsRefusedWithTheCommentableOnes(t *testing.T) {
 	request, source := toolsChange()
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	reject(t, s, "report", strings.Replace(finding, `"line":2`, `"line":1`, 1), "line 1 of code.go is not commentable; its commentable lines are 2 on head")
 	reject(t, s, "report", strings.Replace(finding, `"code.go"`, `"other.go"`, 1), "other.go is not a changed file; the changed files are code.go, gone.go")
@@ -130,7 +130,7 @@ func TestNonCommentableLineIsRefusedWithTheCommentableOnes(t *testing.T) {
 
 func TestDuplicateFindingIsRefusedByFingerprint(t *testing.T) {
 	request, source := toolsChange()
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	accept(t, s, "report", finding)
 	reject(t, s, "report", strings.Replace(finding, "add subtracts", "Add   Subtracts", 1), "already recorded as finding 1")
@@ -141,7 +141,7 @@ func TestDuplicateFindingIsRefusedByFingerprint(t *testing.T) {
 
 func TestReportNeedsTheAnchorReadFromHead(t *testing.T) {
 	request, source := toolsChange()
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	accept(t, s, "read", `{"side":"base","path":"code.go","start":1,"count":200}`)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":1}`)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":3,"count":1}`)
@@ -154,9 +154,9 @@ func TestCallerCitationNeedsTheReturnedHeadLine(t *testing.T) {
 	request := toolsRequest()
 	files := map[string]capture.File{
 		"code.go":   {Content: []byte("func add(a, b int) int {\n\treturn a - b\n}\n")},
-		"caller.go": {Content: []byte(strings.Repeat("x", (64<<10)-6) + "\ntotal := add(2, 3)\n")},
+		"caller.go": {Content: []byte("package p //" + strings.Repeat("x", (64<<10)-18) + "\nvar total = add(2, 3)\n  \t\n")},
 	}
-	s := NewSession(capture.NewSource(capture.Snapshot{Files: files, BaseFiles: files}), request, nil, nil)
+	s := NewSession(capture.NewSource(capture.Snapshot{Files: files, BaseFiles: files}), request, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":2,"count":1}`)
 	accept(t, s, "read", `{"side":"base","path":"caller.go","start":2,"count":1}`)
 	accept(t, s, "read", `{"side":"head","path":"caller.go","start":1,"count":2}`)
@@ -164,6 +164,8 @@ func TestCallerCitationNeedsTheReturnedHeadLine(t *testing.T) {
 	reject(t, s, "report", strings.Replace(cited, "caller.go", "code.go", 1), "support: null")
 	reject(t, s, "report", cited, "Inspect caller.go:2 on head")
 	accept(t, s, "read", `{"side":"head","path":"caller.go","start":2,"count":1}`)
+	accept(t, s, "read", `{"side":"head","path":"caller.go","start":3,"count":1}`)
+	reject(t, s, "report", strings.Replace(cited, `"caller.go","line":2`, `"caller.go","line":3`, 1), "nonblank")
 	accept(t, s, "report", cited)
 	if body := s.Report().Findings[0].Body; !strings.HasSuffix(body, "See caller.go:2.") {
 		t.Fatalf("missing citation in %q", body)
@@ -174,7 +176,7 @@ func TestCompletedBecomesPartialWhenAFileWasWithheld(t *testing.T) {
 	request, source := toolsChange()
 	request.ChangedFiles = append(request.ChangedFiles, ".env")
 	request.ExcludedFiles = []string{".env"}
-	s := NewSession(source, request, []capture.Exclusion{{Path: ".env", Reason: "sensitive path"}}, nil)
+	s := NewSession(source, request, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":200}`)
 	if text := accept(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`); text != "finished: partial (.env was excluded and was not reviewed.)" {
@@ -189,7 +191,7 @@ func TestCompletedBecomesPartialWhenAFileWasWithheld(t *testing.T) {
 
 func TestFinishRefusalsNameEverythingAndASecondFinishAbandonsTheRejectedReport(t *testing.T) {
 	request, source := toolsChange()
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	reject(t, s, "report", strings.Replace(finding, `"line":2`, `"line":9`, 1), "not commentable")
 	result := toolsCall(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
@@ -212,7 +214,7 @@ func TestFinishRefusalsNameEverythingAndASecondFinishAbandonsTheRejectedReport(t
 func TestAnUnfinishedSessionIsPartialAndKeepsAcceptedFindingsInTheEvents(t *testing.T) {
 	request, source := toolsChange()
 	var events bytes.Buffer
-	s := NewSession(source, request, nil, &events)
+	s := NewSession(source, request, &events)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	accept(t, s, "report", finding)
 	rep := s.Report()
@@ -228,7 +230,7 @@ func TestAnUnfinishedSessionIsPartialAndKeepsAcceptedFindingsInTheEvents(t *test
 
 func TestArgumentsAreBounded(t *testing.T) {
 	request, source := toolsChange()
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	for _, arguments := range []string{`{"side":"head","path":"code.go","path":"other","start":1,"count":1}`, `{"side":"head","path":"code.go","start":1,"count":1,"shell":"x"}`, `{"side":"head","path":"code.go","start":1,"count":1} {}`, `{"side":"head","path":"../code.go","start":1,"count":1}`, `{"side":"head","path":"code.go","start":1,"count":201}`, `{"side":"head","ſide":"base","path":"code.go","start":1,"count":1}`} {
 		if result := toolsCall(t, s, "read", arguments); !result.IsError {
 			t.Fatalf("accepted %s", arguments)
@@ -245,7 +247,7 @@ func TestArgumentsAreBounded(t *testing.T) {
 func TestReadAndSearchKeepTheirBoundsAndSayHowToContinue(t *testing.T) {
 	request := toolsRequest()
 	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte(strings.Repeat("x\n", 300))}}})
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	if text := accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`); !strings.HasSuffix(text, "200\tx\n[truncated: continue at start=201]") {
 		t.Fatalf("read = %q", text[len(text)-60:])
 	}
@@ -255,7 +257,7 @@ func TestReadAndSearchKeepTheirBoundsAndSayHowToContinue(t *testing.T) {
 	if text := accept(t, s, "search", `{"side":"head","query":"x","path_prefix":""}`); strings.Count(text, "\n") != 50 || !strings.HasSuffix(text, "[truncated: continue at offset=50]") {
 		t.Fatalf("search = %q", text)
 	}
-	if text := accept(t, s, "search", `{"side":"head","query":"nothing","path_prefix":""}`); text != "[no matches]" {
+	if text := accept(t, s, "search", `{"side":"head","query":"nothing","path_prefix":""}`); text != "[no matches in admitted files]" {
 		t.Fatalf("search = %q", text)
 	}
 
@@ -263,7 +265,7 @@ func TestReadAndSearchKeepTheirBoundsAndSayHowToContinue(t *testing.T) {
 
 func TestOversizedReportIsAnUnresolvedRefusalLikeAnyOther(t *testing.T) {
 	request, source := toolsChange()
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":1}`)
 	reject(t, s, "report", strings.Replace(finding, "add subtracts", strings.Repeat("x", maxArgumentBytes), 1), "exceed")
@@ -273,7 +275,7 @@ func TestOversizedReportIsAnUnresolvedRefusalLikeAnyOther(t *testing.T) {
 
 func TestRefusedReportAfterFinishWithdrawsTheFinish(t *testing.T) {
 	request, source := toolsChange()
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":1}`)
 	accept(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
@@ -292,7 +294,7 @@ func TestBlankAddedLineIsRefusedAsAnAnchor(t *testing.T) {
 	request := toolsRequest()
 	request.Lines = append(request.Lines, report.ChangedLine{Path: "code.go", Line: 3, Text: "   "})
 	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("func add(a, b int) int {\n\treturn a - b\n   \n}\n")}}})
-	s := NewSession(source, request, nil, nil)
+	s := NewSession(source, request, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	reject(t, s, "report", strings.Replace(strings.Replace(finding, `"line":2`, `"line":3`, 1), `"return a - b"`, `""`, 1), "line 3 is blank; anchor on the nearest non-blank changed line")
 	accept(t, s, "report", finding)
@@ -307,7 +309,7 @@ func TestEndOfFileAfterAnUnreturnableLineIsNotCoverage(t *testing.T) {
 	request.ChangedFiles = []string{"code.go", "long.go"}
 	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("x\n")}, "long.go": {Mode: "100644", Content: []byte(strings.Repeat("x", 65<<10) + "\n")}}})
 	var events bytes.Buffer
-	s := NewSession(source, request, nil, &events)
+	s := NewSession(source, request, &events)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	reject(t, s, "read", `{"side":"head","path":"long.go","start":1,"count":200}`, "continue at start=2")
 	if text := accept(t, s, "read", `{"side":"head","path":"long.go","start":2,"count":200}`); text != "[end of file]" {
@@ -329,7 +331,7 @@ func TestEmptyChangedFileCountsAsReadAtEndOfFile(t *testing.T) {
 	request.ChangedFiles = []string{"code.go", "empty.go"}
 	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("x\n")}, "empty.go": {Mode: "100644"}}})
 	var events bytes.Buffer
-	s := NewSession(source, request, nil, &events)
+	s := NewSession(source, request, &events)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	reject(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Adds empty.go."}`, "still unread: empty.go")
 	if text := accept(t, s, "read", `{"side":"head","path":"empty.go","start":1,"count":1}`); text != "[end of file]" {
@@ -347,7 +349,7 @@ func TestEmptyChangedFileCountsAsReadAtEndOfFile(t *testing.T) {
 func TestFinishReconcilesNewFindingCountWithAcceptedReports(t *testing.T) {
 	req, source := toolsChange()
 	req.ChangedFiles = []string{"code.go"}
-	s := NewSession(source, req, nil, nil)
+	s := NewSession(source, req, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":3}`)
 	const finish = `{"outcome":"completed","new_findings":1,"reason":"","title":"Edit arithmetic","summary":"Changes add."}`
 	reject(t, s, "finish", strings.Replace(finish, `"new_findings":1,`, "", 1), "accepted 0")
@@ -362,7 +364,7 @@ func TestFinishReconcilesNewFindingCountWithAcceptedReports(t *testing.T) {
 
 func TestSearchOffersCorrectionsForMalformedSymbolAndReference(t *testing.T) {
 	req, source := toolsChange()
-	s := NewSession(source, req, nil, nil)
+	s := NewSession(source, req, nil)
 	reject(t, s, "search", `{"side":"head","query":"add","mode":"references"}`, "file.go#Function")
 	reject(t, s, "search", `{"side":"head","query":"add()","mode":"symbol"}`, "mode literal")
 }

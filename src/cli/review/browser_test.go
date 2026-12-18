@@ -72,12 +72,18 @@ func TestRecordedBrowserReview(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
 		var body struct {
-			Messages []struct{ Content string }
+			Messages []struct{ Role, Content string }
 			Tools    []struct{ Function struct{ Name string } }
 		}
 		if err := json.Unmarshal(data, &body); err != nil || len(body.Messages) < 2 {
 			t.Error("invalid payload")
 			return
+		}
+		var observations []string
+		for _, m := range body.Messages {
+			if m.Role == "tool" {
+				observations = append(observations, m.Content)
+			}
 		}
 		if strings.Contains(body.Messages[0].Content, "independent verification pass") {
 			for _, tool := range body.Tools {
@@ -85,7 +91,7 @@ func TestRecordedBrowserReview(t *testing.T) {
 					t.Error("verification exposed discovery tools")
 				}
 			}
-			if len(body.Messages) == 2 {
+			if len(observations) == 0 {
 				w.Write(toolTurn([]string{"diff"}, []map[string]any{{"path": "cart.js", "start": 1, "count": 10}}))
 			} else {
 				w.Write(toolTurn([]string{"recheck", "finish"}, []map[string]any{
@@ -95,14 +101,14 @@ func TestRecordedBrowserReview(t *testing.T) {
 			}
 			return
 		}
-		if len(body.Messages) == 2 {
+		if len(observations) == 0 {
 			w.Write(toolTurn([]string{"diff", "browser"}, []map[string]any{
 				{"path": "cart.js", "start": 1, "count": 10},
 				{"path": "/", "steps": []map[string]string{{"action": "fill", "target": "Quantity", "value": "2"}, {"action": "click", "target": "Add item", "value": ""}}},
 			}))
 			return
 		}
-		obs := body.Messages[len(body.Messages)-1].Content
+		obs := observations[len(observations)-1]
 		name := regexp.MustCompile(`video-[0-9]+`).FindString(obs)
 		if name == "" || !strings.Contains(obs, "Total $10") || !strings.Contains(obs, "Total $0") {
 			t.Errorf("missing browser evidence: %s", obs)

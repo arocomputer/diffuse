@@ -76,6 +76,8 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 		reason := ""
 		if deny[name] {
 			reason = "operator policy"
+		} else if input.BaseFiles[name].Mode == symlinkMode || input.Files[name].Mode == symlinkMode {
+			reason = "symlink"
 		} else if !allow[name] {
 			reason = sensitive(name, input.BaseFiles[name].Content, input.Files[name].Content)
 		}

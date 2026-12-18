@@ -21,6 +21,7 @@ var workerSource string
 
 // turn is one complete reply from the worker. Missing counts differ from zero usage.
 type turn struct {
+	Message  string
 	Model    string
 	Calls    []call
 	Usage    struct{ Input, Output *int64 }
@@ -40,16 +41,20 @@ type worker struct {
 }
 
 type workerStep struct {
+	Decide   bool           `json:"decide,omitempty"`
 	Start    *workerStart   `json:"start,omitempty"`
 	Results  []workerResult `json:"results,omitempty"`
 	Reminder string         `json:"reminder,omitempty"`
 }
 
 type workerStart struct {
+	Activity      bool               `json:"activity,omitempty"`
 	Subscription  bool               `json:"subscription,omitempty"`
 	Protocol      string             `json:"protocol"`
 	System        string             `json:"system"`
 	User          string             `json:"user"`
+	DiffSpans     []tools.Event      `json:"diffSpans,omitempty"`
+	Diff          string             `json:"diff,omitempty"`
 	Model         string             `json:"model"`
 	Key           string             `json:"key"`
 	Endpoint      string             `json:"endpoint"`
@@ -61,9 +66,10 @@ type workerStart struct {
 }
 
 type workerResult struct {
-	ID     string `json:"id"`
-	Output string `json:"output"`
-	Source bool   `json:"source,omitempty"`
+	Spans  []tools.Event `json:"spans,omitempty"`
+	ID     string        `json:"id"`
+	Output string        `json:"output"`
+	Source bool          `json:"source,omitempty"`
 }
 
 // startWorker sends credentials over stdin and runs the embedded worker in an isolated directory.
@@ -81,6 +87,7 @@ func (c *Client) startWorker(ctx context.Context, system, user string, definitio
 		return nil, err
 	}
 	w.step.Start = &workerStart{
+		Activity:     c.show != nil,
 		Subscription: c.config.subscription, Protocol: c.config.Protocol, System: system, User: user, Definitions: definitions,
 		Model: c.config.Model, Key: key, Endpoint: c.config.Endpoint,
 		Effort: c.profile.ReasoningEffort, MaxTokens: c.config.MaxCompletionTokens, RequestLimit: maxRequestBytes, ResponseLimit: maxResponseBytes,

@@ -1,12 +1,15 @@
 package capture
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -32,7 +35,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return b.buffer.Write(p)
 }
 
-func (g gitReader) execute(limit int, args ...string) ([]byte, error) {
+func (g gitReader) command(args ...string) *exec.Cmd {
 	flags := []string{"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.hooksPath=" + os.DevNull}
 	cmd := exec.CommandContext(g.ctx, g.executable, append(flags, args...)...)
 	cmd.Dir = g.directory
@@ -40,6 +43,11 @@ func (g gitReader) execute(limit int, args ...string) ([]byte, error) {
 	if g.isolated {
 		cmd.Env = append(cmd.Env, "GIT_CEILING_DIRECTORIES="+g.directory)
 	}
+	return cmd
+}
+
+func (g gitReader) execute(limit int, args ...string) ([]byte, error) {
+	cmd := g.command(args...)
 	out := &boundedOutput{remaining: limit}
 	cmd.Stdout = out
 	err := cmd.Run()
@@ -73,30 +81,87 @@ func (g gitReader) tree(revision string, total *int) (map[string]File, error) {
 	if err != nil {
 		return nil, err
 	}
-	files := make(map[string]File)
-	for _, entry := range bytes.Split(listing, []byte{0}) {
+	type blob struct{ path, mode, id string }
+	var blobs []blob
+	var ids strings.Builder
+	for entry := range bytes.SplitSeq(listing, []byte{0}) {
 		if len(entry) == 0 {
 			continue
 		}
 		header, name, ok := strings.Cut(string(entry), "\t")
 		fields := strings.Fields(header)
-		if !ok || len(fields) != 3 || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") || !safePath(name) {
+		if !ok || len(fields) != 3 || fields[1] != "blob" || !supportedMode(fields[0]) || !safePath(name) {
 			return nil, fmt.Errorf("unsupported committed tree entry")
 		}
-		if len(files) >= maxFiles {
+		if len(blobs) >= maxFiles {
 			return nil, fmt.Errorf("committed tree exceeds %d files", maxFiles)
 		}
-		content, err := g.run(maxFileBytes, "cat-file", "blob", fields[2])
+		blobs = append(blobs, blob{name, fields[0], fields[2]})
+		ids.WriteString(fields[2])
+		ids.WriteByte('\n')
+	}
+	files := make(map[string]File, len(blobs))
+	if len(blobs) == 0 {
+		return files, nil
+	}
+	cmd := g.command("cat-file", "--batch")
+	cmd.Stdin = strings.NewReader(ids.String())
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	}()
+	r := bufio.NewReader(out)
+	for _, b := range blobs {
+		content, err := readBlob(r, b.id, maxTotalBytes-*total)
 		if err != nil {
+			if g.ctx.Err() != nil {
+				return nil, g.ctx.Err()
+			}
 			return nil, err
 		}
 		*total += len(content)
-		if *total > maxTotalBytes {
-			return nil, fmt.Errorf("captured source exceeds 64 MiB")
-		}
-		files[name] = File{Mode: fields[0], Content: content}
+		files[b.path] = File{Mode: b.mode, Content: content}
+	}
+	if _, err := r.ReadByte(); err != io.EOF {
+		return nil, fmt.Errorf("unexpected git cat-file output")
+	}
+	if err := cmd.Wait(); err != nil {
+		return nil, fmt.Errorf("git cat-file failed: %w", err)
 	}
 	return files, nil
+}
+
+// Git frames each batch result with an object header and a mandatory LF after the raw bytes.
+func readBlob(r *bufio.Reader, id string, remaining int) ([]byte, error) {
+	header, err := r.ReadSlice('\n')
+	if err != nil {
+		return nil, fmt.Errorf("missing git cat-file header")
+	}
+	size, ok := strings.CutPrefix(string(header[:len(header)-1]), id+" blob ")
+	n, err := strconv.Atoi(size)
+	if !ok || err != nil || n < 0 || n > maxFileBytes {
+		return nil, fmt.Errorf("invalid or oversized committed blob")
+	}
+	if n > remaining {
+		return nil, fmt.Errorf("captured source exceeds 64 MiB")
+	}
+	content := make([]byte, n)
+	if _, err := io.ReadFull(r, content); err != nil {
+		return nil, fmt.Errorf("incomplete committed blob")
+	}
+	if end, err := r.ReadByte(); err != nil || end != '\n' {
+		return nil, fmt.Errorf("invalid git cat-file separator")
+	}
+	return content, nil
 }
 
 // diff runs in the temporary directory to keep repository-local Git settings out of the patch.

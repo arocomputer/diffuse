@@ -26,14 +26,19 @@ import (
 const maxFileBytes = 4 << 20
 const maxTotalBytes = 64 << 20
 const maxFiles = 2000
+const symlinkMode = "120000"
 
-// File holds the captured content and executable mode of one path.
+func supportedMode(mode string) bool {
+	return mode == "100644" || mode == "100755" || mode == symlinkMode
+}
+
+// File holds regular file bytes or the link text of a symlink, with its Git mode.
 type File struct {
 	Mode    string
 	Content []byte
 }
 
-// Snapshot owns the captured bytes. Diffs omits binary and mode-only changes.
+// Snapshot owns the captured bytes. Diffs omits symlinks, binary files and mode-only changes.
 type Snapshot struct {
 	Request         report.Request    `json:"request"`
 	Files           map[string]File   `json:"-"`
@@ -118,7 +123,9 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	request := report.Request{ChangedFiles: []string{}, Lines: []report.ChangedLine{}}
 	snapshot := Snapshot{Files: files, BaseFiles: before, Diffs: map[string]string{}}
 	if file, ok := before[GuidancePath]; ok {
-		if snapshot.GuidanceIgnored = guidanceProblem(file.Content); snapshot.GuidanceIgnored == "" {
+		if file.Mode == symlinkMode {
+			snapshot.GuidanceIgnored = "symlink"
+		} else if snapshot.GuidanceIgnored = guidanceProblem(file.Content); snapshot.GuidanceIgnored == "" {
 			request.Guidance = string(file.Content)
 		}
 	}
@@ -137,14 +144,12 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	for _, name := range ordered {
 		a, aExists := before[name]
 		b, bExists := files[name]
-		if aExists == bExists && a.Mode == b.Mode && bytes.Equal(a.Content, b.Content) {
+		sameContent := bytes.Equal(a.Content, b.Content)
+		if aExists == bExists && a.Mode == b.Mode && sameContent {
 			continue
 		}
 		request.ChangedFiles = append(request.ChangedFiles, name)
-		if !utf8.Valid(a.Content) || !utf8.Valid(b.Content) || bytes.ContainsRune(a.Content, 0) || bytes.ContainsRune(b.Content, 0) {
-			continue
-		}
-		if bytes.Equal(a.Content, b.Content) {
+		if sameContent || a.Mode == symlinkMode || b.Mode == symlinkMode || !textSource(a.Content) || !textSource(b.Content) {
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(temp, "before"), a.Content, 0600); err != nil {
@@ -256,7 +261,6 @@ func (g gitReader) working(includeUntracked bool, total *int) (map[string]File, 
 	return files, listing, nil
 }
 
-// readFile confines reads to the root and refuses symlink components/special files.
 func readFile(root *os.Root, name string) (File, bool, error) {
 	if !safePath(name) {
 		return File{}, false, fmt.Errorf("unsupported source path")
@@ -271,7 +275,14 @@ func readFile(root *os.Root, name string) (File, bool, error) {
 			return File{}, false, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return File{}, false, fmt.Errorf("source symlinks are not supported")
+			if i != len(parts)-1 {
+				return File{}, false, fmt.Errorf("source path traverses a symlink")
+			}
+			target, err := root.Readlink(name)
+			if err != nil {
+				return File{}, false, err
+			}
+			return File{Mode: symlinkMode, Content: []byte(target)}, true, nil
 		}
 		if i == len(parts)-1 && !info.Mode().IsRegular() {
 			return File{}, false, fmt.Errorf("source must be a regular file")
@@ -301,7 +312,8 @@ func readFile(root *os.Root, name string) (File, bool, error) {
 		return File{}, false, fmt.Errorf("source changed while being read; retry")
 	}
 	mode := "100644"
-	if first.Mode()&0111 != 0 {
+	// Git uses only the owner execute bit for regular files.
+	if first.Mode()&0100 != 0 {
 		mode = "100755"
 	}
 	return File{Mode: mode, Content: content}, true, nil
@@ -323,8 +335,8 @@ func indexPaths(data []byte) ([]string, error) {
 		}
 		header, name, ok := strings.Cut(string(entry), "\t")
 		fields := strings.Fields(header)
-		if !ok || len(fields) != 4 || (fields[0] != "H" && fields[0] != "h") || fields[3] != "0" || (fields[1] != "100644" && fields[1] != "100755") || !safePath(name) {
-			return nil, fmt.Errorf("unsupported index entry (skip-worktree, conflict, symlink, submodule or path)")
+		if !ok || len(fields) != 4 || (fields[0] != "H" && fields[0] != "h") || fields[3] != "0" || !supportedMode(fields[1]) || !safePath(name) {
+			return nil, fmt.Errorf("unsupported index entry (skip-worktree, conflict, submodule or path)")
 		}
 		paths = append(paths, name)
 	}

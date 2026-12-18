@@ -131,7 +131,7 @@ func goReferences(files map[string]File, decl, name string) (func(string, []byte
 			}
 		}
 		markGoUses(f, matches, mark)
-		return func(index int, _ string) bool { return lines[index] }
+		return func(index int, _ []byte) bool { return lines[index] }
 	}, nil
 }
 
@@ -231,9 +231,9 @@ func pythonReferences(decl, name string, data []byte) (func(string, []byte) line
 		if len(names) == 0 {
 			return nil
 		}
-		return func(_ int, line string) bool {
-			for _, word := range pythonWord.FindAllString(line, -1) {
-				if names[word] {
+		return func(_ int, line []byte) bool {
+			for _, word := range pythonWord.FindAll(line, -1) {
+				if names[string(word)] {
 					return true
 				}
 			}

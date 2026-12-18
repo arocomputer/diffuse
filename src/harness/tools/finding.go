@@ -14,9 +14,9 @@ var reportDefinition = Definition{
 	Name: "report",
 	Description: "Record one confirmed defect per call. Anchor on a non-blank changed line inspected earlier and quote it exactly in evidence. " +
 		"Use side=head for additions or side=base for removals, with that revision’s line number. When a check disappears, cite the deleted condition on base even if a different statement replaces it. " +
-		"When impact depends on a caller in another file, support must cite the inspected head line where the input is passed or the result misused. Otherwise use null. " +
+		"When impact depends on a caller in another file, support must cite the inspected nonblank head line where the input is passed or the result misused. Otherwise use null. " +
 		"Use P1 for a material regression, P2 for limited impact. Reserve P0 for demonstrated critical impact such as irreversible data loss, unauthorized access or a widespread outage. " +
-		"Give a one-line title (1 to 120 characters) and a body (1 to 4000 characters) naming the trigger and consequence.",
+		"Give a one-line title (1 to 120 characters) and a body (1 to 4000 characters) giving the failing input, why it passes existing checks, and the actual versus expected result.",
 	Schema: json.RawMessage(`{
 		"type":"object",
 		"properties":{
@@ -108,6 +108,9 @@ func (s *Session) report(arguments []byte) Result {
 		}
 		if !s.reads[fileSide{ref.Path, "head"}][ref.Line] {
 			return reject("support must cite a line read from head. Inspect %s:%d on head before retrying", ref.Path, ref.Line)
+		}
+		if !s.source.HasCaller(ref.Path, ref.Line) {
+			return reject("support needs a nonblank caller line on head. For Go, cite an expression inside a function or initializer in a parseable file")
 		}
 		args.Body += fmt.Sprintf("\n\nSee %s:%d.", ref.Path, ref.Line)
 	}

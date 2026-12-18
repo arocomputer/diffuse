@@ -9,7 +9,7 @@ import (
 
 // Investigator runs a bounded review over admitted source.
 type Investigator interface {
-	Run(ctx context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) Result
+	Run(ctx context.Context, request report.Request, source *capture.Source) Result
 }
 
 // ReviewResult records the captured scope separately from the reviewer's coverage.
@@ -42,7 +42,7 @@ func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult
 	if client == nil {
 		return fail("An explicit model client is required")
 	}
-	result.Result = client.Run(ctx, p.Request(), p.Source(), result.Exclusions)
+	result.Result = client.Run(ctx, p.Request(), p.Source())
 	if err := p.Validate(result.Report); err != nil {
 		return fail("Review result failed report validation")
 	}
