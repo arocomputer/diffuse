@@ -78,10 +78,10 @@ func TestReadReportFinishYieldsAValidatedReportWithMeasuredCoverage(t *testing.T
 	if text := accept(t, s, "report", finding); text != "recorded finding 1" {
 		t.Fatalf("report = %q", text)
 	}
-	reject(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`, "still unread: gone.go")
+	reject(t, s, "finish", `{"new_findings":1,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`, "still unread: gone.go")
 	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":1}`)
-	reject(t, s, "finish", `{"outcome":"completed","reason":"","title":"Edit arithmetic\nReview failed","summary":"Changes add."}`, "single line")
-	if text := accept(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add and drops gone.go."}`); text != "finished: completed" || !s.Finished() {
+	reject(t, s, "finish", `{"new_findings":1,"outcome":"completed","reason":"","title":"Edit arithmetic\nReview failed","summary":"Changes add."}`, "single line")
+	if text := accept(t, s, "finish", `{"new_findings":1,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add and drops gone.go."}`); text != "finished: completed" || !s.Finished() {
 		t.Fatalf("finish = %q", text)
 	}
 	rep := s.Report()
@@ -102,12 +102,12 @@ func TestWrongQuoteIsRefusedWithTheTrueLineAndTheRetryStoresIt(t *testing.T) {
 	s := NewSession(source, request, nil, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	reject(t, s, "report", strings.Replace(finding, "return a - b", "return a + b", 1), `head code.go:2. Retry with this evidence value: "return a - b"`)
-	reject(t, s, "finish", `{"outcome":"partial","reason":"stopping","title":"Update the example behavior","summary":"Changes add."}`, "report on code.go:2 was refused and not retried")
+	reject(t, s, "finish", `{"new_findings":1,"outcome":"partial","reason":"stopping","title":"Update the example behavior","summary":"Changes add."}`, "report on code.go:2 was refused and not retried")
 	accept(t, s, "report", strings.Replace(finding, `"return a - b"`, `"  return a - b  "`, 1))
 	if findings := s.Report().Findings; len(findings) != 1 || findings[0].Evidence != "\treturn a - b" {
 		t.Fatalf("findings = %+v", findings)
 	}
-	accept(t, s, "finish", `{"outcome":"partial","reason":"gone.go not assessed","title":"Update the example behavior","summary":"Changes add."}`)
+	accept(t, s, "finish", `{"new_findings":1,"outcome":"partial","reason":"gone.go not assessed","title":"Update the example behavior","summary":"Changes add."}`)
 	if rep := s.Report(); rep.Outcome != report.Partial || rep.Reason != "gone.go not assessed" || report.Validate(request, rep) != nil {
 		t.Fatalf("report = %+v", rep)
 	}
@@ -175,7 +175,7 @@ func TestCompletedBecomesPartialWhenAFileWasWithheld(t *testing.T) {
 	s := NewSession(source, request, []capture.Exclusion{{Path: ".env", Reason: "sensitive path"}}, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":200}`)
-	if text := accept(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`); text != "finished: partial (.env was excluded and was not reviewed.)" {
+	if text := accept(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`); text != "finished: partial (.env was excluded and was not reviewed.)" {
 		t.Fatalf("finish = %q", text)
 	}
 	rep := s.Report()
@@ -190,18 +190,18 @@ func TestFinishRefusalsNameEverythingAndASecondFinishAbandonsTheRejectedReport(t
 	s := NewSession(source, request, nil, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	reject(t, s, "report", strings.Replace(finding, `"line":2`, `"line":9`, 1), "not commentable")
-	result := toolsCall(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
+	result := toolsCall(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
 	if !result.IsError || !strings.Contains(result.Text, "report on code.go:9 was refused") || !strings.Contains(result.Text, "still unread: gone.go") {
 		t.Fatalf("finish = %+v", result)
 	}
-	for _, arguments := range []string{`{"outcome":"done","reason":"","title":"Update the example behavior","summary":"s"}`, `{"outcome":"partial","reason":"","title":"Update the example behavior","summary":"s"}`, `{"outcome":"partial","reason":"r","title":"Update the example behavior","summary":""}`, `{"outcome":"partial","reason":"r","title":"Update the example behavior","summary":"` + strings.Repeat("s", 1001) + `"}`} {
+	for _, arguments := range []string{`{"new_findings":0,"outcome":"done","reason":"","title":"Update the example behavior","summary":"s"}`, `{"new_findings":0,"outcome":"partial","reason":"","title":"Update the example behavior","summary":"s"}`, `{"new_findings":0,"outcome":"partial","reason":"r","title":"Update the example behavior","summary":""}`, `{"new_findings":0,"outcome":"partial","reason":"r","title":"Update the example behavior","summary":"` + strings.Repeat("s", 1001) + `"}`} {
 		if result := toolsCall(t, s, "finish", arguments); !result.IsError || s.Finished() {
 			t.Fatalf("finish %s accepted", arguments)
 		}
 	}
-	accept(t, s, "finish", `{"outcome":"partial","reason":"gone.go skipped","title":"Update the example behavior","summary":"Changes add."}`)
+	accept(t, s, "finish", `{"new_findings":0,"outcome":"partial","reason":"gone.go skipped","title":"Update the example behavior","summary":"Changes add."}`)
 	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":1}`)
-	accept(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
+	accept(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
 	if rep := s.Report(); rep.Outcome != report.Completed || report.Validate(request, rep) != nil {
 		t.Fatalf("last finish did not win: %+v", rep)
 	}
@@ -265,8 +265,8 @@ func TestOversizedReportIsAnUnresolvedRefusalLikeAnyOther(t *testing.T) {
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":1}`)
 	reject(t, s, "report", strings.Replace(finding, "add subtracts", strings.Repeat("x", maxArgumentBytes), 1), "exceed")
-	reject(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`, "report with oversized arguments was refused and not retried")
-	accept(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
+	reject(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`, "report with oversized arguments was refused and not retried")
+	accept(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
 }
 
 // A report refused after finish was accepted in the same response withdraws the finish,
@@ -276,13 +276,13 @@ func TestRefusedReportAfterFinishWithdrawsTheFinish(t *testing.T) {
 	s := NewSession(source, request, nil, nil)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
 	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":1}`)
-	accept(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
+	accept(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
 	reject(t, s, "report", strings.Replace(finding, "return a - b", "return a + b", 1), "evidence does not match")
 	if s.Finished() || s.Report().Outcome != report.Partial {
 		t.Fatal("finish stood over a refused report")
 	}
 	accept(t, s, "report", finding)
-	accept(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
+	accept(t, s, "finish", `{"new_findings":1,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`)
 	if rep := s.Report(); !s.Finished() || rep.Outcome != report.Completed || len(rep.Findings) != 1 {
 		t.Fatalf("report = %+v", rep)
 	}
@@ -316,8 +316,8 @@ func TestEndOfFileAfterAnUnreturnableLineIsNotCoverage(t *testing.T) {
 	if text := accept(t, s, "read", `{"side":"head","path":"long.go","start":2,"count":200}`); text != "[end of file]" {
 		t.Fatalf("read = %q", text)
 	}
-	reject(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Adds long.go."}`, "still unread: long.go")
-	accept(t, s, "finish", `{"outcome":"partial","reason":"long.go has a line too long to read.","title":"Update the example behavior","summary":"Adds long.go."}`)
+	reject(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Adds long.go."}`, "still unread: long.go")
+	accept(t, s, "finish", `{"new_findings":0,"outcome":"partial","reason":"long.go has a line too long to read.","title":"Update the example behavior","summary":"Adds long.go."}`)
 	if rep := s.Report(); strings.Join(rep.ReviewedFiles, ",") != "code.go" || rep.Outcome != report.Partial || report.Validate(request, rep) != nil {
 		t.Fatalf("report = %+v", rep)
 	}
@@ -334,15 +334,38 @@ func TestEmptyChangedFileCountsAsReadAtEndOfFile(t *testing.T) {
 	var events bytes.Buffer
 	s := NewSession(source, request, nil, &events)
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
-	reject(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Adds empty.go."}`, "still unread: empty.go")
+	reject(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Adds empty.go."}`, "still unread: empty.go")
 	if text := accept(t, s, "read", `{"side":"head","path":"empty.go","start":1,"count":1}`); text != "[end of file]" {
 		t.Fatalf("read = %q", text)
 	}
-	accept(t, s, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Adds empty.go."}`)
+	accept(t, s, "finish", `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Adds empty.go."}`)
 	if rep := s.Report(); strings.Join(rep.ReviewedFiles, ",") != "code.go,empty.go" || report.Validate(request, rep) != nil {
 		t.Fatalf("report = %+v", rep)
 	}
 	if recorded, err := readEvents(&events); err != nil || len(recorded) != 3 || recorded[1].Path != "empty.go" || recorded[1].End != 0 {
 		t.Fatalf("events = %+v %v", recorded, err)
 	}
+}
+
+func TestFinishReconcilesNewFindingCountWithAcceptedReports(t *testing.T) {
+	req, source := toolsChange()
+	req.ChangedFiles = []string{"code.go"}
+	s := NewSession(source, req, nil, nil)
+	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":3}`)
+	const finish = `{"outcome":"completed","new_findings":1,"reason":"","title":"Edit arithmetic","summary":"Changes add."}`
+	reject(t, s, "finish", strings.Replace(finish, `"new_findings":1,`, "", 1), "accepted 0")
+	reject(t, s, "finish", finish, "accepted 0")
+	if s.Finished() || len(s.Report().Findings) != 0 {
+		t.Fatal("a finish cannot manufacture a finding")
+	}
+	accept(t, s, "report", finding)
+	reject(t, s, "finish", strings.Replace(finish, `"new_findings":1`, `"new_findings":0`, 1), "accepted 1")
+	accept(t, s, "finish", finish)
+}
+
+func TestSearchOffersCorrectionsForMalformedSymbolAndReference(t *testing.T) {
+	req, source := toolsChange()
+	s := NewSession(source, req, nil, nil)
+	reject(t, s, "search", `{"side":"head","query":"add","mode":"references"}`, "file.go#Function")
+	reject(t, s, "search", `{"side":"head","query":"add()","mode":"symbol"}`, "mode literal")
 }

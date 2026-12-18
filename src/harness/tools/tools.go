@@ -117,16 +117,17 @@ var readDefinition = Definition{
 
 var finishDefinition = Definition{
 	Name:        "finish",
-	Description: "Finish once per response. Describe what the patch actually does in a short title and summary. Never title a proposed fix. Use completed after inspecting all changes and rechecking prior issues. For empty or mode-only changes use read. Use partial with a reason for incomplete work. Withheld changes make the result partial. Resolve refused reports before finishing.",
+	Description: "End the review. Call report for each defect first. Set new_findings to the number of accepted new findings, excluding rechecks. Describe the patch in title and summary. Use completed only after full inspection and rechecks. Otherwise use partial with a reason.",
 	Schema: json.RawMessage(`{
 		"type":"object",
 		"properties":{
 			"outcome":{"type":"string","enum":["completed","partial"]},
 			"reason":{"type":"string"},
+			"new_findings":{"type":"integer","minimum":0},
 			"title":{"type":"string","maxLength":80},
 			"summary":{"type":"string"}
 		},
-		"required":["outcome","reason","title","summary"],
+		"required":["outcome","reason","new_findings","title","summary"],
 		"additionalProperties":false
 	}`),
 }
@@ -231,13 +232,14 @@ func (s *Session) read(ctx context.Context, arguments []byte) Result {
 // finish refuses unresolved reports and prevents clean completion with missing coverage.
 func (s *Session) finish(arguments []byte) Result {
 	var args struct {
-		Outcome string `json:"outcome"`
-		Reason  string `json:"reason"`
-		Title   string `json:"title"`
-		Summary string `json:"summary"`
+		Outcome     string `json:"outcome"`
+		NewFindings *int   `json:"new_findings"`
+		Reason      string `json:"reason"`
+		Title       string `json:"title"`
+		Summary     string `json:"summary"`
 	}
 	if err := DecodeStrict(arguments, &args); err != nil {
-		return refuse("finish takes outcome, reason, title and summary: %v", err)
+		return refuse("finish takes outcome, reason, new_findings, title and summary: %v", err)
 	}
 	outcome := report.Outcome(args.Outcome)
 	if outcome != report.Completed && outcome != report.Partial {
@@ -254,6 +256,9 @@ func (s *Session) finish(arguments []byte) Result {
 		return refuse("a partial outcome needs a reason")
 	}
 	var problems []string
+	if args.NewFindings == nil || *args.NewFindings != len(s.findings) {
+		problems = append(problems, fmt.Sprintf("accepted %d new findings. Call report for each missing defect, then set new_findings to the accepted count excluding rechecks", len(s.findings)))
+	}
 	if s.rejected != "" {
 		problems = append(problems, fmt.Sprintf("your last %s was refused and not retried: fix it and call report again, or call finish again to abandon it", s.rejected))
 		s.rejected = ""

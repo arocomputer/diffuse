@@ -34,7 +34,7 @@ func markdown(result engine.ReviewResult, view engine.View, repo string) string 
 		fmt.Fprintf(&b, "> [!CAUTION]\n> **Review %s** · %s\n\n", rep.Outcome, prose(rep.Reason))
 	case report.Completed:
 		if rep.IssueCount() == 0 {
-			b.WriteString("**No issues found**\n\n")
+			b.WriteString("**No findings recorded**\n\n")
 		}
 	}
 	writeFindings(&b, view.Findings, rep.Identity, repo)

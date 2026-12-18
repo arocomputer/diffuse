@@ -27,7 +27,7 @@ func replayResponses(t *testing.T, end string) report.Report {
    if (!first && !body.input.some(x => x.type==="function_call_output" && x.call_id==="1" && x.output.includes("after")))
      throw Error("read was not replayed")
    const item = {type:"function_call",call_id:String(n),name:first?"read":"finish",
-     arguments: first ? '` + readHead + `' : '` + finishDone + `'}
+     arguments: first ? '` + readHead + `' : '` + finishOne + `'}
    const event = data => "data: "+JSON.stringify(data)+"\n\n"
    const done = event({type:"response.completed",response:{status:"completed",model:"actual",usage:{input_tokens:0,output_tokens:0}}})
    const finding = {type:"function_call",call_id:"r",name:"report",arguments:'` + reportArgs("after") + `'}

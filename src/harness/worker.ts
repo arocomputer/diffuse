@@ -54,6 +54,7 @@ let maxOutput: number
 let effort: string | undefined
 let tools: ToolSpec[]
 let received = 0
+let requireCall = false
 let failure = "Invalid or interrupted provider stream"
 
 /** Preserve Diffuse's Chat retention, output and schema settings on streaming requests. */
@@ -61,6 +62,7 @@ function chatBody(payload: RequestInit["body"], limit: number): string {
   if (typeof payload !== "string") throw new Error()
   const { max_tokens, ...body } = JSON.parse(payload)
   for (const tool of body.tools) tool.function.strict = true
+  if (requireCall) body.tool_choice = "required"
   const encoded = JSON.stringify({ ...body, max_completion_tokens: max_tokens, store: false })
   if (new TextEncoder().encode(encoded).byteLength > limit) {
     failure = "Conversation exceeds request byte budget"
@@ -135,6 +137,7 @@ async function next(step: Step) {
     else failure = "Provider stopped before completing a reply"
     throw new Error()
   }
+  requireCall = message.calls.length === 0
   messages.push(message)
   return {
     calls: message.calls,

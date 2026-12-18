@@ -28,7 +28,8 @@ func reviewInput() (report.Request, *capture.Source) {
 const (
 	readHead   = `{"side":"head","path":"code.go","start":1,"count":200}`
 	searchHead = `{"side":"head","query":"after","path_prefix":""}`
-	finishDone = `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"The change edits code.go."}`
+	finishDone = `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"The change edits code.go."}`
+	finishOne  = `{"new_findings":1,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"The change edits code.go."}`
 )
 
 func reportArgs(evidence string) string {
@@ -120,7 +121,7 @@ func TestOldSourceLeavesContextWithoutLosingCoverage(t *testing.T) {
 	r, bodies := replayInput(t, Config{}, request, source,
 		chatTurn(call{"1", "read", readHead}),
 		chatTurn(call{"2", "read", readHead}, call{"3", "read", readHead}, call{"4", "read", readHead}),
-		chatTurn(call{"5", "report", reportArgs("after")}, call{"6", "finish", finishDone}))
+		chatTurn(call{"5", "report", reportArgs("after")}, call{"6", "finish", finishOne}))
 	if !r.Concluded || len(bodies) != 3 || len(r.Report.Findings) != 1 {
 		t.Fatalf("review: %+v", r)
 	}
@@ -139,7 +140,7 @@ func TestChatReplaysReadsAndRefusals(t *testing.T) {
 	r, bodies := replay(t, Config{},
 		chatTurn(call{"1", "read", readHead}),
 		chatTurn(call{"2", "report", reportArgs("invented")}),
-		chatTurn(call{"3", "report", reportArgs("after")}, call{"4", "finish", finishDone}))
+		chatTurn(call{"3", "report", reportArgs("after")}, call{"4", "finish", finishOne}))
 	if !r.Concluded || r.Report.Outcome != report.Completed || len(r.Report.Findings) != 1 || r.Report.Findings[0].Evidence != "after" {
 		t.Fatalf("review: %+v", r)
 	}
@@ -174,7 +175,7 @@ func TestChatReplaysReadsAndRefusals(t *testing.T) {
 func TestReadResultsReachTheModelBeforeReportOrFinish(t *testing.T) {
 	r, bodies := replay(t, Config{},
 		chatTurn(call{"1", "read", readHead}, call{"2", "report", reportArgs("after")}, call{"3", "finish", finishDone}),
-		chatTurn(call{"4", "report", reportArgs("after")}, call{"5", "finish", finishDone}))
+		chatTurn(call{"4", "report", reportArgs("after")}, call{"5", "finish", finishOne}))
 	if len(bodies) != 2 || r.Report.Outcome != report.Completed || len(r.Report.Findings) != 1 {
 		t.Fatalf("review: %+v", r)
 	}
@@ -188,7 +189,7 @@ func TestRefusedReportWithdrawsEveryFinishInItsTurn(t *testing.T) {
 	r, bodies := replay(t, Config{},
 		chatTurn(call{"1", "read", readHead}),
 		chatTurn(call{"2", "finish", finishDone}, call{"3", "report", reportArgs("wrong")}, call{"4", "report", reportArgs("after")}, call{"5", "finish", finishDone}),
-		chatTurn(call{"6", "finish", finishDone}))
+		chatTurn(call{"6", "finish", finishOne}))
 	if len(bodies) != 3 || r.Report.Outcome != report.Completed || len(r.Report.Findings) != 1 || strings.Count(string(bodies[2]), "finish withdrawn") != 2 || strings.Count(r.Log, `"type":"finish"`) != 1 {
 		t.Fatalf("review: %+v", r)
 	}
@@ -198,7 +199,7 @@ func TestRefusedReportWithdrawsEveryFinishInItsTurn(t *testing.T) {
 func TestConflictingFinishesLeaveTheReviewOpen(t *testing.T) {
 	r, _ := replay(t, Config{MaxRequests: 2},
 		chatTurn(call{"1", "read", readHead}),
-		chatTurn(call{"2", "finish", `{"outcome":"partial","reason":"need context","title":"Update the example behavior","summary":"Still investigating."}`}, call{"3", "finish", finishDone}))
+		chatTurn(call{"2", "finish", `{"new_findings":0,"outcome":"partial","reason":"need context","title":"Update the example behavior","summary":"Still investigating."}`}, call{"3", "finish", finishDone}))
 	if r.Concluded || r.Report.Outcome != report.Partial || r.Report.Summary != "" || strings.Contains(r.Log, `"type":"finish"`) {
 		t.Fatalf("conflicting finishes: %+v", r)
 	}
@@ -208,6 +209,21 @@ func TestLastTurnIncludesCoverageAndRemainingBudget(t *testing.T) {
 	r, bodies := replay(t, Config{MaxRequests: 2, MaxToolCalls: 2}, chatTurn(call{"1", "read", readHead}), chatTurn(call{"2", "finish", finishDone}))
 	if !r.Concluded || len(bodies) != 2 || !strings.Contains(string(bodies[1]), "requests=1, tool calls=1. 1 of 1 admitted changed files fully inspected") {
 		t.Fatalf("missing budget notice: %+v", r)
+	}
+}
+
+func TestProseRecoveryRequiresAToolOnlyOnTheNextChatTurn(t *testing.T) {
+	r, bodies := replay(t, Config{}, chatText("I will check."), chatTurn(call{"1", "read", readHead}), chatTurn(call{"2", "finish", finishDone}))
+	if !r.Concluded || len(bodies) != 3 {
+		t.Fatalf("expected recovery, got %+v", r)
+	}
+	for i, body := range bodies {
+		var request struct {
+			Choice string `json:"tool_choice"`
+		}
+		if err := json.Unmarshal(body, &request); err != nil || (request.Choice == "required") != (i == 1) {
+			t.Fatalf("turn %d choice %q, err %v", i, request.Choice, err)
+		}
 	}
 }
 

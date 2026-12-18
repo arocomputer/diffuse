@@ -123,7 +123,7 @@ func writeVerdict(text *strings.Builder, t *term.Term, width int, rep report.Rep
 		if n := rep.IssueCount(); n > 0 {
 			parts = append(parts, plural(n, "issue"))
 		} else if rep.Outcome == report.Completed {
-			parts = append(parts, "No issues found")
+			parts = append(parts, "No findings recorded")
 		}
 		verdict = strings.Join(parts, " · ")
 		coverage := facts.Coverage() + " reviewed"

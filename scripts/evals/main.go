@@ -176,7 +176,8 @@ func printResults(out io.Writer, runs []Run, s Summary) {
 		return fmt.Sprintf("%.0f%%", *p*100)
 	}
 	fmt.Fprintf(out, "\n%d run(s), %d incomplete. Precision %s, recall %s (%d matched, %d unmatched, %d missed).\n", s.Runs, s.Incomplete, rate(s.Precision), rate(s.Recall), s.Matched, s.Unmatched, s.Missed)
-	fmt.Fprintf(out, "Clean-case runs with findings: %d of %d. Provider requests: %d; elapsed %.1fs", s.CleanRunsWithNoise, s.CleanRuns, s.Requests, float64(s.ElapsedMillis)/1000)
+	fmt.Fprintf(out, "Clean cases scored: %d passed, %d with findings, %d inconclusive.\n", s.CleanPasses, s.CleanRunsWithNoise, s.CleanRuns-s.CleanPasses-s.CleanRunsWithNoise)
+	fmt.Fprintf(out, "Provider requests: %d; elapsed %.1fs", s.Requests, float64(s.ElapsedMillis)/1000)
 	if s.AllUsageKnown {
 		fmt.Fprintf(out, "; tokens %d in, %d out", s.PromptTokens, s.CompletionTokens)
 	}

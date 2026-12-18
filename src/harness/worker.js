@@ -792,6 +792,7 @@ var maxOutput;
 var effort;
 var tools;
 var received = 0;
+var requireCall = false;
 var failure = "Invalid or interrupted provider stream";
 function chatBody(payload, limit) {
   if (typeof payload !== "string")
@@ -799,6 +800,8 @@ function chatBody(payload, limit) {
   const { max_tokens, ...body } = JSON.parse(payload);
   for (const tool of body.tools)
     tool.function.strict = true;
+  if (requireCall)
+    body.tool_choice = "required";
   const encoded = JSON.stringify({ ...body, max_completion_tokens: max_tokens, store: false });
   if (new TextEncoder().encode(encoded).byteLength > limit) {
     failure = "Conversation exceeds request byte budget";
@@ -880,6 +883,7 @@ async function next(step) {
       failure = "Provider stopped before completing a reply";
     throw new Error;
   }
+  requireCall = message.calls.length === 0;
   messages.push(message);
   return {
     calls: message.calls,

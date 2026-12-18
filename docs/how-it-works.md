@@ -117,11 +117,14 @@ can also receive `recheck`.
   a previously inspected head line and explain why the issue is `fixed` or
   `persists`. The report retains the previous description and current evidence.
   Any unverified entry requires a partial outcome.
-- `finish(outcome, reason, title, summary)` accepts `completed` only after every
+- `finish(outcome, reason, new_findings, title, summary)` accepts `completed` only after every
   admitted addition and removal has been inspected. Empty or mode-only changes
   require a read of the file, on base if deleted. A refusal lists the first
   missing lines by path and side. Use `partial` with a reason for incomplete
-  work. Withheld changes automatically make the result partial.
+  work. Withheld changes automatically make the result partial. The count
+  must match accepted new reports, including reports accepted earlier in the
+  same batch. Rechecks are separate. This check cannot verify the accuracy of
+  a free-text title or summary.
 
 The worker keeps a 192 KiB budget for source tool output. It preserves the
 entire latest batch even if that batch alone exceeds the budget. It replaces
@@ -130,7 +133,9 @@ IDs, refusals and decisions intact. The Go session retains measured coverage.
 The full request byte limit still applies.
 
 A turn can batch inspections. Decisions must wait for the results in a later
-turn. Reports are processed before the single allowed finish. A refused report
+turn. After a prose-only response, the reviewer gets one reminder with
+coverage and the accepted count. Chat Completions also requires a tool call
+on the next turn. A second prose-only reply ends the loop. Reports are processed before the single allowed finish. A refused report
 blocks finishing that turn and the reviewer can retry or abandon it. Near the
 request or tool limit, the reviewer receives the remaining budget and coverage
 counts. Interruption retains confirmed findings in a partial report if any

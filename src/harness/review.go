@@ -19,7 +19,7 @@ const environment = "Your tools: read, search and diff inspect the frozen base a
 
 const closing = "Review the change above with the tools: inspect both sides of each change, follow affected callers, report confirmed regressions, then call finish."
 
-const reminder = "The review has no result yet. Continue investigating with the tools and report each confirmed defect, then call finish with outcome completed or partial."
+const reminder = "Prose cannot record a result. Call report for each confirmed defect. Call finish with new_findings equal to the accepted count, or finish partial with a reason if blocked."
 
 func system() string {
 	return instructions + "\n" + environment
@@ -101,7 +101,7 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 				return conclude("The reviewer answered in prose without calling finish")
 			}
 			reminded = true
-			worker.step.Reminder = reminder
+			worker.step.Reminder = reminder + " " + session.Progress()
 			continue
 		}
 		if len(reply.Calls) > 8 || result.Stats.ToolCalls+len(reply.Calls) > c.config.MaxToolCalls {
