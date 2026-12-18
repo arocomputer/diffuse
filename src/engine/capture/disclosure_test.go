@@ -8,6 +8,15 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
+func TestProviderAccountsWithheldFromReview(t *testing.T) {
+	const path = "settings/auth.json"
+	in := Snapshot{Files: map[string]File{path: {Mode: "100644", Content: []byte("private")}}, Request: report.Request{ChangedFiles: []string{path}}, Diffs: map[string]string{path: "+private"}}
+	out, excluded, err := Disclose(in, Policy{})
+	if err != nil || len(excluded) != 1 || len(out.Files) != 0 || len(out.Diffs) != 0 {
+		t.Fatal("account file admitted", err)
+	}
+}
+
 func TestDisclosureChecksBothSidesAndRemovesQuotes(t *testing.T) {
 	input := Snapshot{
 		Files:     map[string]File{"code.go": {Mode: "100644", Content: []byte("clean now")}, ".env": {Mode: "100644", Content: []byte("secret")}},

@@ -28,7 +28,7 @@ var catalog = []command{
 		"--provider": providerChoices(),
 	}},
 	{"review", "review your changes", reviewFlagNames, []string{"show"}, nil},
-	{"auth", "manage the configured provider key", nil, []string{"login", "check", "logout"}, nil},
+	{"auth", "manage saved provider keys", nil, []string{"login", "list", "check", "logout", "migrate"}, nil},
 	{"doctor", "check the reviewer works", []string{"--format"}, nil, nil},
 	{"update", "update diffuse", []string{"--check"}, nil, nil},
 	{"uninstall", "remove reviews, keys and config with --all", []string{"--dry-run", "--all", "--yes"}, nil, nil},

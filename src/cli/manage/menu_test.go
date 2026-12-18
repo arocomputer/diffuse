@@ -43,6 +43,7 @@ func answers(replies ...string) func(string) string {
 }
 
 func TestDiffuseOpensTheProviderListAndAsksForAModelOnlyWhenNeeded(t *testing.T) {
+	savedGo(t)
 	t.Setenv("OPENAI_API_KEY", "x")
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	presets := config.All()
@@ -61,7 +62,7 @@ func TestDiffuseOpensTheProviderListAndAsksForAModelOnlyWhenNeeded(t *testing.T)
 		}
 		notes[p.ID] = shown[0][i].Note
 	}
-	if notes["openai"] != "OPENAI_API_KEY found" || notes["anthropic"] != "" {
+	if notes["openai"] != "OPENAI_API_KEY found" || notes["anthropic"] != "" || notes["opencode-go"] != "saved key" {
 		t.Fatalf("notes = %v", notes)
 	}
 	local := -1
@@ -86,6 +87,7 @@ func TestDiffuseOpensTheProviderListAndAsksForAModelOnlyWhenNeeded(t *testing.T)
 }
 
 func TestCancellingAnyStepCancelsSetup(t *testing.T) {
+	isolatedHome(t)
 	presets := config.All()
 	var shown [][]term.Choice
 	for name, test := range map[string]struct {

@@ -46,38 +46,58 @@ releasing.
 
 ## Save a provider key
 
-For an [OpenCode Go subscription](https://opencode.ai/docs/go/), choose the
-Go preset once. If you already configured it, start with login.
+Store one API key per built-in hosted provider. You can log in before
+choosing a reviewer or add another provider without changing the current
+reviewer. With no provider argument, login, logout and check use the
+configured provider.
 
 ```sh
-diffuse setup --provider opencode-go --model deepseek-v4.1-flash
-diffuse auth login
-diffuse doctor
-diffuse auth check
+diffuse auth login anthropic
+diffuse auth login openai
+diffuse auth list
+diffuse auth check anthropic
+diffuse auth logout openai
 ```
 
-Enter the subscriber's Console API key at the hidden prompt. Login is local.
-It writes or replaces `~/.diffuse/auth-opencode-go.key` in **plain text**
-with file mode `0600` and directory mode `0700`. Other programs running as
-you can read it. Keep the Diffuse home outside Git checkouts and shared or
-synced directories. Use a secret manager and an environment variable if
-you need encrypted storage.
+Enter each key at the hidden prompt. Login saves it locally and replaces
+only that provider’s entry. Use `diffuse setup` to choose the reviewer.
+The provider picker marks existing keys. Listing shows only saved provider
+IDs. Logout removes one local entry and leaves the other logins intact.
+Revoke compromised keys in the provider console too.
 
-- `diffuse doctor` identifies the active key source offline. A nonempty
-  environment variable takes precedence. Unset it to use the saved key.
-- `diffuse auth check` explicitly sends the effective key to the OpenCode Go
-  usage endpoint. It checks subscription access and the three usage windows
-  without sending source or running a model. It cannot confirm model access.
-  A 401 indicates rejected credentials. For a 403, check the subscription and
-  workspace. A 429 means the usage request was rate-limited.
-- Run login again to rotate the local copy. `diffuse auth logout` deletes
-  the configured provider's saved copy. Revoke a compromised key in the
-  provider console too.
+If you used an earlier build with separate `auth-<provider>.key` files,
+run `diffuse auth migrate` once. It checks each private file and verifies
+the combined store before removing the originals. If two different keys
+exist for one provider, migration stops and leaves both copies alone.
 
-Login and logout apply to built-in hosted presets using their default key
-variable. Custom URLs, local providers and nonstandard `api_key_env` names
-use environment variables only. In CI, set the variable from a secret store.
-Saved keys are separate for each preset even when variable names match.
+All keys are stored in **plain text** in `~/.diffuse/auth.json`, or in
+`auth.json` under `DIFFUSE_HOME`. The file uses mode `0600` and the
+directory uses `0700`. Programs running as you can read every entry.
+Keep it out of shared or synced directories. For encrypted storage, use a
+secret manager and an environment variable. A nonempty environment key
+takes precedence over the saved account. Custom URLs, local providers and
+nonstandard `api_key_env` names use environment variables only.
+
+If your home directory is a Git checkout, ignore the entire `/.diffuse/`
+directory. Every enclosing repository must ignore the directory and
+`auth.json`. Login checks before prompting and before saving. Tracked files
+are refused even if an ignore rule matches them.
+
+## Check an account
+
+`diffuse doctor` shows the current reviewer’s key source offline.
+`diffuse auth check <provider>` checks the local credential source.
+For [OpenCode Go](https://opencode.ai/docs/go/) it also sends the selected
+key to the subscription usage endpoint to check the three usage windows.
+It sends no source and runs no model. A 401 indicates rejected credentials.
+For a 403, check the subscription and workspace. A 429 means the usage
+request was rate-limited. A successful check cannot confirm model access.
+
+```sh
+diffuse auth login opencode-go
+diffuse auth check opencode-go
+diffuse setup --provider opencode-go --model deepseek-v4.1-flash
+```
 
 The `opencode` preset goes to the separate pay-as-you-go
 endpoint. The CLI sends model requests directly and has no dependency on an

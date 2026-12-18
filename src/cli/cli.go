@@ -17,7 +17,7 @@ import (
 const usage = `Usage: diffuse <command>
 
   setup        Configure the model provider and model
-  auth         login, check or logout for the configured provider
+  auth         Manage saved provider keys (login, list, check, logout, migrate)
   review       Review your changes; 'diffuse review --help' lists the options
                review show [ID]   reopen a saved review
   doctor       Check the reviewer works, without calling a model

@@ -25,8 +25,10 @@ diffuse review show                    # reopen the latest review for HEAD
 diffuse review show --format markdown  # render it as Markdown offline
 ```
 
-Use a [saved key](docs/configuration.md#save-a-provider-key) or export the
-variable named by setup. A loopback server can run without a key. All three [provider protocols](docs/configuration.md#provider-protocols)
+Run `diffuse auth login <provider>` for each account and `diffuse auth list`
+to see [saved providers](docs/configuration.md#save-a-provider-key).
+You can also export the variable named by setup. A loopback server can run
+without a key. All three [provider protocols](docs/configuration.md#provider-protocols)
 require streaming and tool calls. The CLI embeds the TypeScript worker. The
 [CI job](docs/github.md) needs Bun and no package install in the reviewed source.
 

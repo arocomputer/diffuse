@@ -28,17 +28,14 @@ func places() (string, []place, error) {
 	}
 	entries := []place{
 		{"config", configPath, "your provider settings"},
+		{"key", filepath.Join(base, "auth.json"), "saved provider keys"},
 		{"reviews", filepath.Join(base, "reviews"), "saved reviews (they quote your changed source)"},
 	}
 	for _, p := range config.All() {
 		if p.Local {
 			continue
 		}
-		s := config.Settings{Provider: p.ID, Endpoint: p.Endpoint, APIKeyEnv: p.KeyEnv}
-		path, err := s.KeyPath()
-		if err != nil {
-			return "", nil, err
-		}
+		path := filepath.Join(base, "auth-"+p.ID+".key")
 		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
 			entries = append(entries, place{"key", path, "saved " + p.ID + " key"})
 		}

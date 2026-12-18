@@ -1,12 +1,14 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/arocomputer/diffuse/src/store/home"
 )
@@ -24,7 +26,7 @@ func (s Settings) KeyPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "auth-"+p.ID+".key"), nil
+	return filepath.Join(dir, "auth.json"), nil
 }
 
 func private(info os.FileInfo) bool {
@@ -55,33 +57,104 @@ func validKey(key string) bool {
 	return true
 }
 
-// SaveKey replaces only the active preset's key, leaving config.toml untouched.
-func (s Settings) SaveKey(key string) error {
+// LoginPath checks the destination before the prompt and again before saving.
+func (s Settings) LoginPath() (string, error) {
 	path, err := s.KeyPath()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if path == "" {
-		return fmt.Errorf("use %s for this configuration", s.APIKeyEnv)
+		return "", fmt.Errorf("use %s for this configuration", s.APIKeyEnv)
 	}
-	if !validKey(key) {
-		return errors.New("expected one nonempty API key without spaces or control characters")
+	path, err = writablePath(path)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(legacyPath(path, s.Provider)); err == nil {
+		return "", migrateFirst
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if _, err := readAccounts(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func writablePath(path string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return "", err
 	}
 	if err := privateHome(path); err != nil {
-		return err
+		return "", err
 	}
 	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
-		return err
+		return "", err
 	}
-	for ; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			return errors.New("refusing to save a key in a Git checkout. Move DIFFUSE_HOME outside the repository")
+	for root := dir; ; root = filepath.Dir(root) {
+		if _, err := os.Lstat(filepath.Join(root, ".git")); err == nil {
+			if root == dir || !ignoredKey(root, dir, filepath.Base(path)) {
+				return "", errors.New("cannot verify that Git ignores the Diffuse directory and key. Keep DIFFUSE_HOME outside the checkout or ignore the entire directory and leave it untracked")
+			}
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
+			return "", err
+		}
+		if root == filepath.Dir(root) {
+			break
 		}
 	}
-	return home.WriteFile(path, []byte(key))
+	return path, nil
+}
+
+// Git consults the index by default, so even a force-added key must fail.
+func ignoredKey(root, dir, name string) bool {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, target := range []string{rel + "/", filepath.Join(rel, name)} {
+		cmd := exec.CommandContext(ctx, "git", "--git-dir=.git", "--work-tree=.",
+			"-c", "core.fsmonitor=false", "-c", "core.hooksPath="+os.DevNull,
+			"check-ignore", "--quiet", "--", target)
+		cmd.Dir = root
+		cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+			"GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"}
+		if cmd.Run() != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// SaveKey updates only the selected preset, leaving the reviewer unchanged.
+func (s Settings) SaveKey(key string) error {
+	if !validKey(key) {
+		return errors.New("expected one nonempty API key without spaces or control characters")
+	}
+	return s.updateKey(key)
+}
+
+// ForgetKey removes the saved key even when the environment overrides it.
+func (s Settings) ForgetKey() error {
+	return s.updateKey("")
+}
+
+func (s Settings) updateKey(key string) error {
+	path, err := s.LoginPath()
+	if err != nil {
+		return err
+	}
+	return updateAccounts(path, func(saved accounts) error {
+		if key == "" {
+			delete(saved, s.Provider)
+		} else {
+			saved[s.Provider] = account{Type: "api", Key: key}
+		}
+		return nil
+	})
 }
 
 // Credential returns the effective key and a safe description for doctor.
@@ -101,50 +174,17 @@ func (s Settings) Credential() (key, source string, err error) {
 	if path == "" {
 		return "", missing, nil
 	}
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		return "", missing + "; run 'diffuse auth login' to save a key", nil
-	} else if err != nil {
-		return "", "", err
-	}
-	if err := privateHome(path); err != nil {
-		return "", "", err
-	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	saved, err := readAccounts(path)
 	if err != nil {
 		return "", "", err
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
+	if key = saved[s.Provider].Key; key != "" {
+		return key, "saved key for " + s.Provider, nil
+	}
+	if _, err := os.Lstat(legacyPath(path, s.Provider)); err == nil {
+		return "", "", migrateFirst
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", "", err
 	}
-	if !info.Mode().IsRegular() || !private(info) || info.Sys().(*syscall.Stat_t).Nlink != 1 {
-		return "", "", errors.New("saved key must be a private regular file owned by you (0600, no links)")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxKeyBytes+1))
-	if err != nil {
-		return "", "", err
-	}
-	if !validKey(string(data)) {
-		return "", "", errors.New("invalid saved key; run 'diffuse auth login' to replace it")
-	}
-	return string(data), "saved key for " + s.Provider, nil
-}
-
-// ForgetKey removes the local copy even when an environment override is active.
-func (s Settings) ForgetKey() error {
-	path, err := s.KeyPath()
-	if err != nil {
-		return err
-	}
-	if path == "" {
-		return errors.New("no saved key for this configuration")
-	}
-	if err := privateHome(path); err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
+	return "", missing + "; run 'diffuse auth login' to save a key", nil
 }
