@@ -113,17 +113,20 @@ new-file inclusion, byte-for-byte index preservation and a missing-base failure.
 
 ## CI
 
-The required `v2-ci` check collects the results of three jobs. The `test` matrix
-runs `./x setup` and `./x check` on Linux amd64, Linux arm64 and macOS arm64,
-then checks that the checkout stayed clean. The `lint` job runs Aro’s pinned actionlint and zizmor checks,
-`./x shell` and `./x unused`. The `security` job runs Aro’s secret scanner over
-all refs using the default rules and reviewed fingerprints in `.github/secrets.allow`.
-It reuses the pinned scanner for `./x security`, which checks the working tree and
+The required `ci` check collects the results of three jobs. The `unit` matrix
+runs `./x setup` and `./x check` on Linux amd64 (`linux`), Linux arm64
+(`linux-arm`) and macOS arm64 (`macos`), then checks that the checkout stayed
+clean. The `lint` job runs `./x shell` and `./x unused`. The `audit` job reuses
+Aro’s pinned secret scanner for `./x security`, which checks the working tree and
 HEAD history with Diffuse’s additional rule and runs govulncheck.
 
+The [guard](../.github/workflows/guard.yml) workflow runs Aro’s pinned actionlint
+and zizmor checks (`workflows`) and the secret scanner over all refs, using the
+default rules and reviewed fingerprints in `.github/secrets.allow` (`secrets`).
+
 Any failure, cancellation or skipped job fails the gate. GitHub requires three
-exact check names for merges to `main`. Keep `Lint workflows` on the `lint` job,
-`Scan for secrets` on `security` and `v2-ci` on the aggregate. Do not add path filters or a merge
+exact check names for merges to `main`: `workflows` and `secrets` from guard, and
+`ci`. Do not add path filters or a merge
 queue that would leave it pending. External actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
 provider secret. Go and Bun setup caches are disabled for CI and release builds.
@@ -186,7 +189,7 @@ Tags must be canonical `v0.MINOR.PATCH` (no leading zeroes, suffixes or prerelea
    `scripts/release/release.sh v0.MINOR.PATCH`. It opens a pull request that moves the
    `## Unreleased` notes in [CHANGELOG.md](../CHANGELOG.md) under a dated heading for the
    version. Review and merge it.
-2. Once `v2-ci` passes on the merged commit, run the same command again on `main`. It asks
+2. Once `ci` passes on the merged commit, run the same command again on `main`. It asks
    Actions to release that exact commit: the tag job checks that main hasn't moved, CI
    passed, the changelog has notes and the tag is new, then tags it as `thearobot` from the
    `Automations` environment. Add `--dry-run` to check and build all four archives, the

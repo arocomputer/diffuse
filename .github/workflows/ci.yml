@@ -1,4 +1,4 @@
-name: CI
+name: ci
 
 on:
   push:
@@ -14,15 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: test (${{ matrix.name }})
+  # ./x check on each platform Diffuse ships for.
+  unit:
+    name: unit (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {name: linux-amd64, runner: ubuntu-24.04}
-          - {name: linux-arm64, runner: ubuntu-24.04-arm}
-          - {name: macos-arm64, runner: macos-15}
+          - {name: linux, runner: ubuntu-24.04}
+          - {name: linux-arm, runner: ubuntu-24.04-arm}
+          - {name: macos, runner: macos-15}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
@@ -48,7 +49,6 @@ jobs:
           fi
 
   lint:
-    name: Lint workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -59,12 +59,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: arocomputer/actions/lint@cb6d76b1d87cd5696ba6000c11447ec8326dcb15 # lint/v1.0.0
       - run: ./x shell
       - run: ./x unused
 
-  security:
-    name: Scan for secrets
+  # Go advisories, and Diffuse's extra secret rule over the source and history.
+  audit:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -86,20 +85,16 @@ jobs:
           test -x "$RUNNER_TEMP/gitleaks/gitleaks"
           PATH="$RUNNER_TEMP/gitleaks:$PATH" ./x security
 
+  # The one check main's ruleset requires: it passes only when every job above did.
   gate:
-    # The main ruleset (.github/rulesets/main.json) requires the exact check name v2-ci.
-    name: v2-ci
+    name: ci
     if: always()
-    needs: [test, lint, security]
+    needs: [unit, lint, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions: {}
     steps:
-      - name: Require every job, on every platform
+      - name: Require every job
         env:
-          TEST: ${{ needs.test.result }}
-          LINT: ${{ needs.lint.result }}
-          SECURITY: ${{ needs.security.result }}
-        run: |
-          test "$TEST" = success
-          test "$LINT" = success
-          test "$SECURITY" = success
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
