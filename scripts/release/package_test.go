@@ -28,10 +28,18 @@ func TestArchive(t *testing.T) {
 	if platform == "" {
 		platform = native
 	}
+	stem := "diffuse_" + version + "_" + platform
 	out := os.Getenv("DIFFUSE_PACKAGE_DIR")
 	if out == "" {
 		out = t.TempDir()
-		cmd := exec.Command(filepath.Join(root, ".github/release/package.sh"), out)
+		// Reusing an output directory must never ship a leftover file.
+		if err := os.Mkdir(filepath.Join(out, stem), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, stem, "stale.txt"), []byte("old build"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join(root, "scripts/release/package.sh"), out)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "VERSION="+version, "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 		if output, err := cmd.CombinedOutput(); err != nil {
@@ -40,7 +48,6 @@ func TestArchive(t *testing.T) {
 	} else if !filepath.IsAbs(out) {
 		out = filepath.Join(root, out)
 	}
-	stem := "diffuse_" + version + "_" + platform
 	file, err := os.Open(filepath.Join(out, stem+".tar.gz"))
 	if err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
 // Command sbom prints a minimal CycloneDX 1.5 software bill of materials for the
 // Go modules and embedded worker library shipped in the Diffuse binary.
 //
-// Usage: go run ./.github/release/sbom VERSION > diffuse.cdx.json
+// Usage: go run ./scripts/release/sbom VERSION > diffuse.cdx.json
 package main
 
 import (
@@ -45,7 +45,7 @@ func dependencies(directory string) ([]component, error) {
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./.github/release/sbom VERSION")
+		fmt.Fprintln(os.Stderr, "usage: go run ./scripts/release/sbom VERSION")
 		os.Exit(2)
 	}
 	components, err := dependencies(".")

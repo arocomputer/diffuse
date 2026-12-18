@@ -21,12 +21,14 @@ security channel described below.
 git clone --branch main https://github.com/arocomputer/diffuse.git
 cd diffuse
 git switch -c feat/short-description
+./x setup
 ./x check
 go build .
 ```
 
 Private repository access is required while the repository is private. Install
-the Go patch release in `go.mod` (also `.go-version`), Git, and a C compiler.
+the Go patch release in `go.mod` (also `.go-version`), Bun from `.bun-version`, Git
+and a C compiler before running `./x setup`.
 CI runs on Linux amd64, Linux arm64 and macOS (Apple silicon). No provider account,
 `.env`, or paid subscription is needed to build and run the offline suite.
 See [development](docs/development.md) for commands and audit-tool setup.
@@ -58,7 +60,6 @@ See [development](docs/development.md) for commands and audit-tool setup.
 ```sh
 ./x check
 go build .
-./x smoke       # built CLI, disposable local Git input; no model
 ./x audit       # additional installed tools; uses advisory network access
 ```
 

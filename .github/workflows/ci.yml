@@ -37,14 +37,15 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - name: Check
-        run: ./x check
-      - name: Smoke-test the built binary
+      - run: ./x setup
+      - run: ./x check
+      - name: Check for unexpected writes
         run: |
-          ./x smoke
-          git diff --exit-code
-          git diff --check
+          changes=$(git status --porcelain)
+          if [ -n "$changes" ]; then
+            printf '%s\n' "$changes"
+            exit 1
+          fi
 
   lint:
     runs-on: ubuntu-24.04
@@ -60,7 +61,7 @@ jobs:
       - name: Lint workflows and shell
         run: |
           GOTOOLCHAIN=local go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          ./x lint
+          ./x workflows
 
   security:
     runs-on: ubuntu-24.04
@@ -74,10 +75,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Check Go advisories
-        run: |
-          GOTOOLCHAIN=local go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          govulncheck ./...
+      - name: Install Go advisory scanner
+        run: GOTOOLCHAIN=local go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
       - name: Install pinned secret scanner
         env:
           GITLEAKS_VERSION: 8.30.1
@@ -88,11 +87,10 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}" \
             --output "$RUNNER_TEMP/$archive"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
-          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/$archive" gitleaks
-      - name: Scan source and reachable history
-        run: |
-          "$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --redact --no-banner
-          "$RUNNER_TEMP/gitleaks" git . --log-opts=HEAD --config .gitleaks.toml --redact --no-banner
+          mkdir "$RUNNER_TEMP/scanner"
+          tar -C "$RUNNER_TEMP/scanner" -xzf "$RUNNER_TEMP/$archive" gitleaks
+      - name: Scan advisories, source and reachable history
+        run: PATH="$RUNNER_TEMP/scanner:$PATH" ./x security
 
   gate:
     # The branch protection rule requires this exact check name; renaming it means

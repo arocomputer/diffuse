@@ -9,7 +9,8 @@ Linux or macOS: CI runs Linux amd64, Linux arm64 and macOS (Apple silicon). No
 provider credentials, `.env`, database or model calls are needed.
 
 Install Bun **1.4.5** (`.bun-version`) and run
-`bun install --frozen-lockfile --ignore-scripts` in a trusted development checkout.
+`./x setup` in a trusted development checkout. It downloads Go modules and runs
+`bun install --frozen-lockfile --ignore-scripts`.
 The sole bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
 The lockfile currently pins the compiled 0.1.0 package by Git commit pending
 npm publication. Upgrade the dependency, NOTICE and SBOM together. Run
@@ -25,16 +26,19 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 
 | Command | Behavior |
 | --- | --- |
-| `./x worker` | Rebuild the embedded Bun worker |
-| `./x` / `./x check` | TypeScript, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) |
-| `./x test [args]` | Race-enabled tests; args go to `go test` and default to all packages, including `.github/release/...` (`./x test ./src/cli/manage -run Setup`) |
+| `./x setup` | Download Go modules and install locked Bun dependencies with install scripts disabled |
+| `./x worker` / `./x worker --check` | Rebuild the embedded worker or verify types, license, notices and bundled bytes without writing |
+| `./x` / `./x check` | TypeScript, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) and a built CLI smoke test |
+| `./x test [args]` | Race-enabled tests; args go to `go test` and default to all packages, including `scripts/release/...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` / `./x fmt [--check]` | Formatting, tidy diff, vet, actionlint and shellcheck / rewrite or check formatting |
 | `./x package-check` | Build and verify a native release archive and test the SBOM generator offline |
 | `./x smoke` | Build the program and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
 | `./x evals [flags] [DIR]` | Score the configured reviewer against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
-| `./x audit` | Workflow and shell lint, advisory and secret scans with tools already on `PATH` |
+| `./x workflows` | Lint workflows and shell scripts with actionlint and ShellCheck |
+| `./x security` | Check Go advisories and scan the working tree and reachable history with Gitleaks |
+| `./x audit` | Run `workflows` and `security` using tools on `PATH` |
 | `./x help` | The command list |
 
 Other extra arguments are rejected. Checks write normal Go caches and build artifacts but
@@ -94,12 +98,13 @@ new-file inclusion, byte-for-byte index preservation and a missing-base failure.
 
 ## CI
 
-The required `v2-ci` check is an aggregate that depends on `test` (`./x check` and
-`./x smoke` on Linux amd64, Linux arm64 and macOS), `lint` (workflows and shell) and
-`security` (advisories and secret scans of source and reachable history); failure,
-cancellation or a skip in any of them fails it. The aggregate keeps its name because the
+The required `v2-ci` check collects the results of three jobs. The `test` matrix
+runs `./x setup` and `./x check` on Linux amd64, Linux arm64 and macOS arm64,
+then checks that the checkout stayed clean. The `lint` and `security` jobs run
+`./x workflows` and `./x security`. Any failure, cancellation or skipped job
+fails the gate. The aggregate keeps its name because the
 branch protection rule requires that exact string. Do not add path filters or a merge
-queue that would leave it pending. Runners and actions are pinned by full commit SHA,
+queue that would leave it pending. External actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
 provider secret. There is no container image.
 
@@ -134,11 +139,11 @@ does not, and its redacted output is not permission to commit credentials.
 `main`. The module path has no `/v2` suffix, so a `v2.x.y` tag would break
 `go install …@VERSION`. A move to v1 requires a separate policy and workflow change.
 
-Release-only tooling lives under `.github/release/`; general developer checks stay
-under `scripts/` and are exposed by `./x`. Go's `./...` skips hidden directories,
-so `./x check`, `./x test` and `./x lint` explicitly include the release packages.
+The packager and SBOM generator live in `scripts/release/` so `go test ./...`
+and `go vet ./...` cover them. The packager stages each archive in a fresh
+temporary directory to keep files from previous builds out of the release.
 From the root, `VERSION=v0.1.0 GOOS=linux GOARCH=amd64
-.github/release/package.sh [DIR]` builds one archive in `DIR` (default `dist`)
+scripts/release/package.sh [DIR]` builds one archive in `DIR` (default `dist`)
 without publishing. `./x package-check` builds in a temporary directory by default.
 To verify an existing archive, set `VERSION`, `DIFFUSE_PACKAGE_DIR` and
 `DIFFUSE_PACKAGE_PLATFORM` (for example `linux_amd64`) when running that check.
@@ -154,7 +159,7 @@ Release assets are:
   `CGO_ENABLED=0`: the Linux binaries are static and the macOS binaries link only the
   system libraries. They are built with `-trimpath` and stamped using
   `-ldflags "-s -w -X github.com/arocomputer/diffuse/src/cli/manage.version=${VERSION}"`.
-- `diffuse.cdx.json`, the CycloneDX SBOM for linked Go modules and the embedded AI client from `go run ./.github/release/sbom VERSION`.
+- `diffuse.cdx.json`, the CycloneDX SBOM for linked Go modules and the embedded AI client from `go run ./scripts/release/sbom VERSION`.
 - `SHA256SUMS`, covering all four archives **and the SBOM**.
 - `SHA256SUMS.bundle.json`, a cosign keyless signature bundle for `SHA256SUMS`,
   using the release workflow's GitHub OIDC identity and transparency log.
@@ -174,13 +179,12 @@ execution, and adds no action. Do not bypass that check or use a made-up checksu
 
 Once those pins and the artifact identity/policy are agreed, the proposed release steps are:
 
-1. Merge to `main` and let all `v2-ci` checks pass. Locally run `./x lint`, `./x check`
-   and `./x smoke`. Advisory checks and live model verification remain the
+1. Merge to `main` and let all `v2-ci` checks pass. Locally run `./x lint` and `./x check`. Advisory checks and live model verification remain the
    separate maintainer checks described above; offline tests prove no model quality.
 2. From an up-to-date `main`, choose an unused canonical tag. For example, for a future
    first release: `git tag -s v0.1.0`, then `git push origin v0.1.0`. These are maintainer
    release operations, not part of local validation.
-3. The workflow checks tag ancestry and format, runs `./x check`, builds all four
+3. The workflow checks tag ancestry and format, runs `./x setup` and `./x check` once, then builds all four
    archives, verifies their layout and notices, generates the SBOM and explicit checksum
    manifest, runs
    `cosign sign-blob --yes --bundle dist/SHA256SUMS.bundle.json dist/SHA256SUMS`,
@@ -233,6 +237,15 @@ Run the verification commands individually and stop on failure before extracting
 `sha256sum --check` without filtering is appropriate only when all five checksummed
 assets are present. A bare checksum does not authenticate a release; verify the cosign
 bundle against the exact workflow identity and issuer first.
+
+After verification, extract the archive and install the binary in a directory on
+`PATH`. Keep `LICENSE`, `NOTICE` and `TRADEMARKS.md` with any redistribution.
+
+```sh
+tar -xzf "$archive"
+mkdir -p "$HOME/.local/bin"
+install -m 755 "${archive%.tar.gz}/diffuse" "$HOME/.local/bin/diffuse"
+```
 
 `diffuse update` is an explicit user action and the only time the CLI contacts GitHub
 on its own behalf. It checks HTTPS release metadata and the archive checksum, but

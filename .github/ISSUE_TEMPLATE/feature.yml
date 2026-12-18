@@ -25,3 +25,4 @@ body:
         - publish
         - store
         - evals
+        - release

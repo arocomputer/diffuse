@@ -29,38 +29,24 @@ a key. All three [provider protocols](docs/configuration.md#provider-protocols)
 require streaming and tool calls. The CLI embeds the TypeScript worker. The
 [CI job](docs/github.md) needs Bun and no package install in the reviewed source.
 
-## Install after the first release (proposed)
+## Working on Diffuse
 
-**Nothing has been released. These commands become available only after the first
-release is published.** Today, install from a checkout with `go install .` as above.
+From a trusted checkout with the pinned Go and Bun versions and a C compiler, run
+`./x setup` once, then `./x check`. The suite uses disposable repositories and
+local provider stubs. See [development](docs/development.md) for the individual
+checks and [release verification](docs/development.md#releasing).
 
-For an archive, choose a published `v0.MINOR.PATCH` and `linux` or `darwin`, with
-`amd64` or `arm64`. This example assumes a future `v0.1.0` on Linux amd64:
+| Path | What lives here |
+| --- | --- |
+| [src/cli](src/cli/) | Commands, interactive setup and terminal output |
+| [src/engine](src/engine/) | Git capture, disclosure rules and report validation |
+| [src/harness](src/harness/) | Review loop, provider worker, prompt and inspection tools |
+| [src/publish](src/publish/) | Markdown, inline GitHub comments and check runs |
+| [src/store](src/store/) | Local settings and review history |
+| [evals](evals/) | Synthetic changes and expected findings |
+| [scripts](scripts/) | Checks, evaluation runner, provider catalogue and release tools |
 
-```sh
-version=v0.1.0
-archive="diffuse_${version}_linux_amd64.tar.gz"
-base="https://github.com/arocomputer/diffuse/releases/download/${version}"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/$archive"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/SHA256SUMS"
-grep -F "  $archive" SHA256SUMS | sha256sum --check --strict
-# Verify the manifest's cosign signature before extracting; see Development below.
-tar -xzf "$archive"
-mkdir -p "$HOME/.local/bin"
-install -m 755 "${archive%.tar.gz}/diffuse" "$HOME/.local/bin/diffuse"
-```
-
-See [release verification](docs/development.md#releasing) for exact cosign commands.
-Keep the archive's `LICENSE`, `NOTICE` and `TRADEMARKS.md` when redistributing it.
-With the Go version in `go.mod`, the proposed alternative is:
-
-```sh
-mkdir -p "$HOME/.local/bin"
-GOBIN="$HOME/.local/bin" go install github.com/arocomputer/diffuse@v0.1.0
-```
-
-Both methods need `$HOME/.local/bin` on `PATH`. Go installs and package-manager
-installs use manual updates; a writable archive installation can update itself.
+Follow a review through the [source map](src/README.md).
 
 ## What it guarantees
 

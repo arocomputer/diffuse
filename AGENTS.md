@@ -67,12 +67,12 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 `go.mod` is authoritative and `.go-version` must match it (there is no container
 image). Git, a C compiler, and Linux/POSIX filesystem support are required
 for the current capture/race tests. Install the Bun version in `.bun-version` and run
-`bun install --frozen-lockfile --ignore-scripts` before checking. Edit
+`./x setup` before checking. It runs `bun install --frozen-lockfile --ignore-scripts`. Edit
 `src/harness/worker.ts` and regenerate its embedded JS with `./x worker`.
 `./x help` lists commands.
 
 ```sh
-./x check           # docs/pins, formatting, module consistency, vet, race tests
+./x check           # docs/pins, formatting, module consistency, vet, race tests, smoke
 ./x package-check   # native release archive and SBOM tests, without publishing
 ./x smoke           # the built program against disposable local Git input
 ./x docs            # local Markdown file links and toolchain pin consistency
@@ -80,7 +80,7 @@ for the current capture/race tests. Install the Bun version in `.bun-version` an
 ```
 
 `./x fmt` writes Go formatting; `./x fmt --check` does not. Do not reformat
-unrelated code. Run check and smoke after code changes and docs after documentation changes.
+unrelated code. Run check (including smoke) after code changes and docs after documentation changes.
 Report missing infrastructure; never claim an unexecuted or skipped check passed.
 See [development](docs/development.md) for what the checks do and do not prove.
 
