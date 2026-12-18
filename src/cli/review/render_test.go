@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
@@ -17,7 +19,6 @@ import (
 // update rewrites the golden files under testdata/render: go test ./src/cli/review -update
 var update = flag.Bool("update", false, "rewrite golden files")
 
-// golden compares got with testdata/render/<name>, rewriting the file under -update.
 func golden(t *testing.T, name, got string) {
 	t.Helper()
 	path := filepath.Join("testdata", "render", name)
@@ -35,8 +36,6 @@ func golden(t *testing.T, name, got string) {
 	}
 }
 
-// ratedReview is a synthetic partial review with every severity, a summary, two
-// withheld changed files and an unrelated withheld context file.
 func ratedReview() engine.ReviewResult {
 	var result engine.ReviewResult
 	result.Report = report.Report{
@@ -51,6 +50,7 @@ func ratedReview() engine.ReviewResult {
 			{Path: "src/cli/record.go", Line: 61, Severity: report.P2, Title: "History failure message names the wrong command", Body: "The message says `diffuse review` for every caller, including `review show`.", Evidence: "\t\tfmt.Fprintln(stderr, \"diffuse review: history unavailable, result will not be saved:\", err)"},
 		},
 	}
+	result.Profile.Model = "deepseek-v4.1-flash"
 	result.Stats = engine.Stats{ElapsedMillis: 62_000, UsageKnown: true, PromptTokens: 48_210, CompletionTokens: 1_907}
 	result.ChangedFiles = []string{"AGENTS.md", "docs/agents.md", "src/cli/record.go", "src/cli/update.go", "src/records/records.go"}
 	result.Exclusions = []capture.Exclusion{{Path: "AGENTS.md", Reason: "agent configuration"}, {Path: "docs/agents.md", Reason: "agent configuration"}, {Path: "src/workspace/disclosure.go", Reason: "credential marker"}}
@@ -73,13 +73,16 @@ func TestUnratedFindingHasNoPriorityLabel(t *testing.T) {
 		Findings: []report.Finding{{Path: "main.go", Line: 7, Title: "Empty input panics", Body: "No first item exists.", Evidence: "return items[0]"}},
 	}
 	plain := render(t, false, 80, reviewView{}, result)
-	if !strings.Contains(plain, "\n  Empty input panics\n  main.go:7\n") || strings.Contains(plain, "\x1b") {
+	if !strings.Contains(plain, "\n    Empty input panics\n    main.go:7\n") || strings.Contains(plain, "\x1b") {
 		t.Fatal(plain)
 	}
 }
 
 func TestRenderRatedReviewPlainAndColored(t *testing.T) {
-	view := reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash", ID: "57722a93d4f1a0b2"}
+	t.Setenv("TERM", "xterm")
+	t.Setenv("COLORTERM", "")
+	t.Setenv("NO_COLOR", "")
+	view := reviewView{Scope: "main…HEAD", PullRequestURL: "https://github.com/o/r/pull/12", ID: "57722a93d4f1a0b2"}
 	plain := render(t, false, 80, view, ratedReview())
 	golden(t, "rated-plain.txt", plain)
 	colored := render(t, true, 80, view, ratedReview())
@@ -87,16 +90,36 @@ func TestRenderRatedReviewPlainAndColored(t *testing.T) {
 	if strings.Contains(plain, "disclosure.go") || strings.Contains(plain, "\t") || strings.Contains(plain, "diffuse review ·") {
 		t.Fatalf("context exclusions, tabs and the product name stay out:\n%s", plain)
 	}
-	if !strings.Contains(colored, "\x1b[31m●\x1b[0m \x1b[31mP0\x1b[0m \x1b[1mTrimming can delete a review that is still running\x1b[0m") || strings.Contains(colored, "[P0]") {
+	if !strings.Contains(colored, "\x1b[31m●\x1b[m \x1b[31mP0\x1b[m \x1b[1mTrimming can delete a review that is still running\x1b[m") || strings.Contains(colored, "[P0]") {
 		t.Fatalf("colored output uses dots, not labels:\n%s", colored)
 	}
 }
 
+func TestPullRequestLinkExcludesIndentOnEveryRow(t *testing.T) {
+	const link = "https://github.com/o/r/pull/12"
+	out := render(t, true, 22, reviewView{PullRequestURL: link}, ratedReview())
+	var label string
+	for line := range strings.SplitSeq(out, "\n") {
+		before, rest, found := strings.Cut(line, ansi.SetHyperlink(link))
+		if !found {
+			continue
+		}
+		body, after, closed := strings.Cut(rest, ansi.ResetHyperlink())
+		if before != "  " || !closed || after != "" || term.Cells(line) > 22 {
+			t.Fatalf("link crosses its visible bounds: %q", line)
+		}
+		label += ansi.Strip(body)
+	}
+	if label != link {
+		t.Fatalf("clickable text = %q, want %q", label, link)
+	}
+}
+
 func TestRenderNarrowWidthWrapsBodies(t *testing.T) {
-	out := render(t, false, 40, reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash"}, ratedReview())
+	out := render(t, false, 40, reviewView{Scope: "main…HEAD"}, ratedReview())
 	golden(t, "rated-narrow.txt", out)
 	for _, line := range strings.Split(out, "\n") {
-		if displayWidth(line) > 40 {
+		if term.Cells(line) > 40 {
 			t.Fatalf("line wider than 40 columns: %q", line)
 		}
 	}
@@ -106,21 +129,23 @@ func TestRenderCleanCompleteReview(t *testing.T) {
 	var result engine.ReviewResult
 	result.Report = report.Report{Outcome: report.Completed, ReviewedFiles: []string{"a.go", "b.go"}, Findings: []report.Finding{}}
 	result.ChangedFiles = []string{"a.go", "b.go"}
+	result.Profile.Model = "gpt-5"
 	result.Stats.ElapsedMillis = 34_506
-	out := render(t, false, 80, reviewView{Scope: "--working", Reviewer: "gpt-5", ID: "0123456789abcdef"}, result)
+	out := render(t, false, 80, reviewView{Scope: "Working tree", ID: "0123456789abcdef"}, result)
 	golden(t, "clean.txt", out)
-	if !strings.Contains(out, "No findings recorded · 2 of 2 files reviewed") {
+	if !strings.Contains(out, "No findings recorded\n\n  Coverage   2 of 2 files reviewed") {
 		t.Fatal(out)
 	}
 }
 
 func TestRenderFailedReviewSaysSoWithTheReason(t *testing.T) {
 	var result engine.ReviewResult
+	result.Profile.Model = "deepseek-v4.1-flash"
 	result.Report = report.Report{Outcome: report.Failed, Reason: "Review result failed report validation"}
 	result.ChangedFiles = []string{"a.go"}
-	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash"}, result)
+	out := render(t, false, 80, reviewView{Scope: "main…HEAD"}, result)
 	golden(t, "failed.txt", out)
-	if !strings.Contains(out, "Review failed\n  Review result failed report validation\n") {
+	if !strings.Contains(out, "Review failed\n    Review result failed report validation\n") {
 		t.Fatal(out)
 	}
 	result.Report = report.Report{Outcome: report.Cancelled, Reason: "Review cancelled"}
@@ -133,25 +158,21 @@ func TestRenderNeutralizesModelControlsAndKeepsEvidence(t *testing.T) {
 	var result engine.ReviewResult
 	result.Report = report.Report{Outcome: report.Partial, Reason: "Source excluded", ReviewedFiles: []string{"a.go"}, Findings: []report.Finding{{Path: "a.go", Line: 2, Title: "bad\x1b[2J", Body: "impact\nforged status", Evidence: "captured\r"}}}
 	out := render(t, false, 80, reviewView{}, result)
-	if strings.Contains(out, "\x1b") || !strings.Contains(out, `bad\x1b[2J`) || !strings.Contains(out, `2 │ captured\r`) || !strings.Contains(out, "  impact\n  forged status\n") {
+	if strings.Contains(out, "\x1b") || !strings.Contains(out, `bad\x1b[2J`) || !strings.Contains(out, `2 │ captured\r`) || !strings.Contains(out, "    impact\n    forged status\n") {
 		t.Fatalf("unsafe or misleading text:\n%s", out)
 	}
 }
 
-// A partial review that lists every changed file as reviewed, with no findings and no
-// withheld file, must not read like a completed clean review: the outcome decides.
 func TestRenderPartialReviewAlwaysSaysSoWithItsReason(t *testing.T) {
 	var result engine.ReviewResult
 	result.Report = report.Report{Outcome: report.Partial, Reason: "Stopped before reading the tests.", ReviewedFiles: []string{"a.go", "b.go"}, Findings: []report.Finding{}}
 	result.ChangedFiles = []string{"a.go", "b.go"}
-	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash"}, result)
-	if !strings.Contains(out, "\nPartial review · 2 of 2 files reviewed\n  Stopped before reading the tests.\n") || strings.Contains(out, "\nNo findings recorded") {
+	out := render(t, false, 80, reviewView{Scope: "main…HEAD"}, result)
+	if !strings.Contains(out, "\n  Partial review\n    Stopped before reading the tests.\n") || strings.Contains(out, "No findings recorded") {
 		t.Fatalf("a partial review must say so and give its reason:\n%s", out)
 	}
 }
 
-// Every line made of model text is indented and the summary and reason are one
-// paragraph, so a newline in them cannot start a line that looks like our verdict.
 func TestRenderModelTextCannotForgeAStatusLine(t *testing.T) {
 	var result engine.ReviewResult
 	result.Report = report.Report{
@@ -162,19 +183,19 @@ func TestRenderModelTextCannotForgeAStatusLine(t *testing.T) {
 		Findings:      []report.Finding{{Path: "a.go", Line: 1, Title: "A title", Body: "Body text.\n\nReview cancelled", Evidence: "x"}},
 	}
 	result.ChangedFiles = []string{"a.go", "b.go"}
-	out := render(t, false, 80, reviewView{Scope: "main…HEAD", Reviewer: "deepseek-v4.1-flash"}, result)
-	for _, want := range []string{"\n  Ran out of time. No issues found in 2 of 2 files.\n", "\n  Updates parsing. Review failed\n", "\n  Body text.\n\n  Review cancelled\n"} {
+	out := render(t, false, 80, reviewView{Scope: "main…HEAD"}, result)
+	for _, want := range []string{"\n    Ran out of time. No issues found in 2 of 2 files.\n", "\n  Updates parsing. Review failed\n", "\n    Body text.\n\n    Review cancelled\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
 	for _, line := range strings.Split(out, "\n") {
-		if line == "Review failed" || line == "Review cancelled" || strings.HasPrefix(line, "No issues found") {
+		if line == "  Review failed" || line == "  Review cancelled" || strings.HasPrefix(line, "  No issues found") {
 			t.Fatalf("model text forged a status line %q:\n%s", line, out)
 		}
 	}
 	result.Report = report.Report{Outcome: report.Failed, Reason: "Provider down.\nNo issues found in 2 of 2 files."}
-	if out := render(t, false, 80, reviewView{}, result); !strings.Contains(out, "Review failed\n  Provider down. No issues found in 2 of 2 files.\n") {
+	if out := render(t, false, 80, reviewView{}, result); !strings.Contains(out, "Review failed\n    Provider down. No issues found in 2 of 2 files.\n") {
 		t.Fatalf("a failure reason is indented and one paragraph:\n%s", out)
 	}
 }
@@ -183,12 +204,11 @@ func TestWrapCountsDisplayColumnsAndBreaksOversizedWords(t *testing.T) {
 	check := func(name, got string, width int) {
 		t.Helper()
 		for _, line := range strings.Split(got, "\n") {
-			if displayWidth(line) > width || (line != "" && !strings.HasPrefix(line, "  ")) {
+			if term.Cells(line) > width || (line != "" && !strings.HasPrefix(line, "  ")) {
 				t.Errorf("%s: line %q is wider than %d columns or lost its indent", name, line, width)
 			}
 		}
 	}
-	// Twenty wide characters are 40 columns: 19 fit beside a two-column indent at width 40.
 	cjk := strings.Repeat("界", 20)
 	if got := wrap(cjk, 40, "  "); got != "  "+strings.Repeat("界", 19)+"\n  界" {
 		t.Fatalf("wide characters: %q", got)
@@ -199,7 +219,6 @@ func TestWrapCountsDisplayColumnsAndBreaksOversizedWords(t *testing.T) {
 	if lines := strings.Split(got, "\n"); len(lines) < 3 || lines[0] != "  see" || strings.ReplaceAll(strings.Join(lines[1:], ""), "  ", "") != url {
 		t.Fatalf("a hard-broken word must be whole once rejoined: %q", got)
 	}
-	// A combining mark takes no column and never starts a line.
 	accented := strings.Repeat("e\u0301", 39)
 	got = wrap(accented, 40, "  ")
 	check("combining", got, 40)
@@ -209,7 +228,7 @@ func TestWrapCountsDisplayColumnsAndBreaksOversizedWords(t *testing.T) {
 	if got := wrap("aaa bbb ccc", 9, "  "); got != "  aaa bbb\n  ccc" {
 		t.Fatalf("ascii: %q", got)
 	}
-	if displayWidth("🔴 ok") != 5 || displayWidth("한글") != 4 || displayWidth("Ａ") != 2 {
+	if term.Cells("🔴 ok") != 5 || term.Cells("한글") != 4 || term.Cells("Ａ") != 2 {
 		t.Fatal("emoji, Hangul and fullwidth forms are two columns")
 	}
 }
@@ -222,10 +241,19 @@ func TestRenderWidthClampsToTheLayoutRange(t *testing.T) {
 	}
 }
 
-func TestHeaderReviewerNamesAgentsByKindAndAPIsByModel(t *testing.T) {
-	for profile, want := range map[engine.Profile]string{{Adapter: "codex-agent-v1"}: "codex", {Adapter: "claude-agent-v1", Model: "opus"}: "claude opus", {Adapter: "chat-v1", Endpoint: "https://x/v1", Model: "gpt-5"}: "gpt-5", {Adapter: "chat-v1", Endpoint: "https://x/v1", Model: "gpt-5", Tools: "bash, report, finish"}: "gpt-5 · bash"} {
-		if got := headerReviewer(profile); got != want {
-			t.Errorf("%+v: %q, want %q", profile, got, want)
+func TestMarkdownAllSeparatesWithdrawnFindings(t *testing.T) {
+	result := engine.ReviewResult{
+		Result:       engine.Result{Report: report.Report{Outcome: report.Completed}},
+		Verification: &engine.Verification{Unconfirmed: []report.Finding{{Title: "Withdrawn claim", Path: "x.go", Line: 2}}},
+	}
+	for _, all := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := writeReview(&out, "markdown", reviewView{All: all}, result); err != nil {
+			t.Fatal(err)
+		}
+		md := out.String()
+		if !strings.Contains(md, "No findings recorded") || strings.Contains(md, "Withdrawn claim") != all || strings.Contains(md, "### Unconfirmed findings") != all {
+			t.Fatalf("all=%t: %s", all, md)
 		}
 	}
 }

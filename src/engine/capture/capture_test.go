@@ -14,7 +14,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// fixtureGit runs only explicit fixture setup commands with no ambient Git overrides.
 func fixtureGit(t *testing.T, dir string, args ...string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -29,7 +28,6 @@ func fixtureGit(t *testing.T, dir string, args ...string) []byte {
 	return out
 }
 
-// fixture creates a committed, entirely synthetic repository without a network remote.
 func fixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -44,7 +42,6 @@ func fixture(t *testing.T) string {
 	return dir
 }
 
-// write changes only an explicitly named file within a test fixture.
 func write(t *testing.T, dir, name, text string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
@@ -167,16 +164,87 @@ func TestCaptureDoesNotRunRepositoryExtensions(t *testing.T) {
 	}
 }
 
-func TestSymlinkCaptureFailsWithoutReadingOutsideRoot(t *testing.T) {
+func TestSymlinkChangesAreIdentifiedAndWithheldOnBothSides(t *testing.T) {
 	dir := fixture(t)
-	if err := os.Remove(filepath.Join(dir, "code.txt")); err != nil {
+	path := filepath.Join(dir, "code.txt")
+	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(t.TempDir(), "outside"), filepath.Join(dir, "code.txt")); err != nil {
+	link := func(target string) {
+		t.Helper()
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(filepath.Join(t.TempDir(), "missing"))
+	working, err := Capture(t.Context(), dir, Options{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Capture(context.Background(), dir, Options{}); err == nil {
-		t.Fatal("accepted a symlink")
+	fixtureGit(t, dir, "add", "code.txt")
+	fixtureGit(t, dir, "commit", "-qm", "link")
+	committed, err := Capture(t.Context(), dir, Options{Committed: true, Base: "HEAD^"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if working.Request.Identity.WorkspaceDigest != committed.Request.Identity.WorkspaceDigest {
+		t.Fatal("working and committed link identities differ")
+	}
+	for _, raw := range []Snapshot{working, committed} {
+		admitted, excluded, err := Disclose(raw, Policy{Allow: []string{"code.txt"}})
+		if err != nil || !reflect.DeepEqual(excluded, []Exclusion{{"code.txt", "symlink"}}) ||
+			!reflect.DeepEqual(admitted.Request.ExcludedFiles, []string{"code.txt"}) || len(raw.Request.Lines) != 0 {
+			t.Fatalf("link was not withheld: %v %v", excluded, err)
+		}
+		for _, side := range []string{"base", "head"} {
+			if _, err := NewSource(admitted).Read(t.Context(), side, "code.txt", 1, 1); err == nil {
+				t.Fatalf("link path admitted on %s", side)
+			}
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	link("deleted.txt")
+	retargeted, err := Capture(t.Context(), dir, Options{})
+	if err != nil || retargeted.Request.Identity.WorkspaceDigest == working.Request.Identity.WorkspaceDigest || len(retargeted.Request.ChangedFiles) != 1 {
+		t.Fatalf("missed link target change: %v", err)
+	}
+}
+
+func TestSymlinkCannotSupplyRepositoryGuidance(t *testing.T) {
+	dir := fixture(t)
+	if err := os.Mkdir(filepath.Join(dir, ".diffuse"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../code.txt", filepath.Join(dir, GuidancePath)); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, dir, "add", GuidancePath)
+	fixtureGit(t, dir, "commit", "-qm", "link")
+	write(t, dir, "code.txt", "changed")
+	raw, err := Capture(t.Context(), dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Disclose(raw, Policy{})
+	if err != nil || got.Request.Guidance != "" || got.GuidanceIgnored != "symlink" || len(got.Request.ExcludedFiles) != 0 || len(got.Request.Lines) != 2 {
+		t.Fatalf("unexpected review with unchanged link: %+v %v", got.Request, err)
+	}
+}
+
+func TestWorkingCaptureRejectsSymlinkedParent(t *testing.T) {
+	dir := fixture(t)
+	if err := os.Symlink(".", filepath.Join(dir, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, _, err := readFile(root, "alias/code.txt"); err == nil {
+		t.Fatal("followed a parent link")
 	}
 }
 
@@ -232,10 +300,21 @@ func TestBinaryAndEmptyAdditionsRemainInCoverage(t *testing.T) {
 }
 
 func TestIndexRejectsConflictsAndGitlinks(t *testing.T) {
-	for _, header := range []string{"M 100644 abc 1", "H 160000 abc 0", "H 120000 abc 0", "S 100644 abc 0", "s 100644 abc 0"} {
+	for _, header := range []string{"M 100644 abc 1", "H 160000 abc 0", "S 100644 abc 0", "s 100644 abc 0"} {
 		if _, err := indexPaths([]byte(header + "\tfile\x00")); err == nil {
 			t.Fatalf("accepted unsupported entry %q", header)
 		}
+	}
+}
+
+func TestWorkingModeMatchesGitOwnerExecuteBit(t *testing.T) {
+	dir := fixture(t)
+	if err := os.Chmod(filepath.Join(dir, "code.txt"), 0611); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Capture(t.Context(), dir, Options{})
+	if err != nil || len(got.Request.ChangedFiles) != 0 {
+		t.Fatalf("unexpected mode change: %v %v", got.Request.ChangedFiles, err)
 	}
 }
 
@@ -258,11 +337,17 @@ func TestExecutableModeChangesArePartOfCapturedIdentity(t *testing.T) {
 	if !reflect.DeepEqual(after.Request.ChangedFiles, []string{"code.txt"}) || len(after.Request.Lines) != 0 {
 		t.Fatal("mode-only change must count without inventing source lines")
 	}
+	modes := map[string]string{}
+	for _, entry := range NewSource(after).Manifest() {
+		if entry.Path == "code.txt" {
+			modes[entry.Side] = entry.Mode
+		}
+	}
+	if modes["base"] != "100644" || modes["head"] != "100755" {
+		t.Fatalf("reviewer cannot see the mode change: %v", modes)
+	}
 }
 
-// Capture keeps the unified diff of each changed text file, with context and a header
-// naming the repository path (or /dev/null for a side the file is absent on), beside
-// the changed lines it derives from the same patch.
 func TestCaptureKeepsTheUnifiedDiffOfEachChangedTextFile(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "code.txt", "old\nnew\n")
@@ -289,8 +374,6 @@ func TestCaptureKeepsTheUnifiedDiffOfEachChangedTextFile(t *testing.T) {
 	}
 }
 
-// Guidance comes from the base revision only: a working-tree edit of it is part of
-// the change, and a file over the limit or not text is ignored with a reason.
 func TestGuidanceIsReadFromTheBaseRevisionWithinItsBounds(t *testing.T) {
 	dir := fixture(t)
 	if err := os.MkdirAll(filepath.Join(dir, ".diffuse"), 0o700); err != nil {

@@ -8,8 +8,6 @@ import (
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-// scriptedPicker answers each list with the next index (negative cancels) and records
-// the choices it was shown and which one was preselected.
 func scriptedPicker(answers []int, shown *[][]term.Choice, preselected *[]int) picker {
 	return func(title string, choices []term.Choice, selected int) (int, error) {
 		*shown = append(*shown, choices)
@@ -25,7 +23,6 @@ func scriptedPicker(answers []int, shown *[][]term.Choice, preselected *[]int) p
 	}
 }
 
-// noPrompt is an ask that must not be reached.
 func noPrompt(t *testing.T) func(string) string {
 	return func(question string) string {
 		t.Fatalf("unexpected prompt %q", question)
@@ -33,7 +30,6 @@ func noPrompt(t *testing.T) func(string) string {
 	}
 }
 
-// answers returns an ask that replies with each string in turn.
 func answers(replies ...string) func(string) string {
 	return func(string) string {
 		a := replies[0]
@@ -76,7 +72,6 @@ func TestDiffuseOpensTheProviderListAndAsksForAModelOnlyWhenNeeded(t *testing.T)
 	if err != nil || got.Provider != presets[local].ID || got.Model != "qwen" {
 		t.Fatalf("a provider without a default asks for the model: %+v %v", got, err)
 	}
-	// "Your own URL" asks for the URL (again, after a bad one) and then the model.
 	got, err = chooseProvider(scriptedPicker([]int{len(presets)}, &shown, nil), answers("nonsense", "http://127.0.0.1:8000/v1/chat/completions", "my-model"), "")
 	if err != nil || got.Provider != config.Custom || got.Endpoint != "http://127.0.0.1:8000/v1/chat/completions" || got.Model != "my-model" {
 		t.Fatalf("a URL: %+v %v", got, err)

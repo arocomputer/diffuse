@@ -2,25 +2,27 @@ package manage
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 
+	"github.com/arocomputer/ai/go/credentials"
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/harness"
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-// doctor checks that the reviewer can run, without calling a model or sending any
-// source anywhere. It exits 1 when any check fails, so a script can gate on it.
+// doctor only contacts the provider when explicitly requested.
 func doctor(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: diffuse doctor [flags]\nChecks the reviewer without calling a model.")
+		fmt.Fprintln(stderr, "Usage: diffuse doctor [flags] [provider]\nChecks the reviewer without calling a model.")
 		flags.PrintDefaults()
 	}
+	online := flags.Bool("online", false, "verify a hosted API key without running a model")
 	format := flags.String("format", "text", "output format: text or json")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -28,15 +30,35 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || (*format != "text" && *format != "json") {
+	if flags.NArg() > 1 || (*format != "text" && *format != "json") {
 		fmt.Fprintln(stderr, "diffuse doctor: invalid arguments; use 'diffuse doctor --help'")
 		return 2
 	}
-	profile, err := config.Current()
+	var profile config.Settings
+	var err error
+	if flags.NArg() == 1 {
+		p, ok := config.Find(flags.Arg(0))
+		if !ok || p.Local || p.ID == config.ChatGPT {
+			fmt.Fprintln(stderr, "diffuse doctor: choose an API key provider")
+			return 2
+		}
+		profile, err = (config.Settings{Provider: p.ID}).Resolve()
+	} else {
+		profile, err = config.Current()
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse doctor:", err)
 		return 2
 	}
+	if *online && (profile.Provider == config.ChatGPT || !profile.NeedsKey() || profile.Provider == config.Custom || profile.Provider == "opencode") {
+		fmt.Fprintln(stderr, "diffuse doctor: --online requires a provider with an API key verification endpoint")
+		return 2
+	}
+	t := term.New(stdout)
+	if *format == "json" {
+		t = term.New(io.Discard)
+	}
+	t.Header("doctor")
 	type check struct {
 		Name   string `json:"name"`
 		OK     bool   `json:"ok"`
@@ -51,9 +73,19 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 	} else if key == "" && !profile.NeedsKey() {
 		detail += " (fine for a local server)"
 	}
-	checks = append(checks, check{Name: "api key", OK: keyErr == nil && (key != "" || !profile.NeedsKey()), Detail: detail})
+	name := "api key"
+	if profile.Provider == config.ChatGPT {
+		name = "subscription"
+	}
+	checks = append(checks, check{Name: name, OK: keyErr == nil && (key != "" || !profile.NeedsKey()), Detail: detail})
 	if err == nil {
 		checks = append(checks, check{Name: "review tools", OK: true, Detail: client.Profile().Tools})
+	}
+	if *online && keyErr == nil && key != "" {
+		stop := t.Working("Checking provider access")
+		err := credentials.Verify(context.Background(), profile.Provider, key)
+		stop()
+		checks = append(checks, check{Name: "provider access", OK: err == nil, Detail: cmp.Or(errorText(err), "key accepted, model access untested")})
 	}
 	failed := false
 	for _, check := range checks {
@@ -64,20 +96,34 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 			return 3
 		}
 	} else {
-		t := term.New(stdout)
-		t.Heading("diffuse doctor")
 		for _, check := range checks {
-			if check.OK {
-				t.OK(check.Name, term.Text(check.Detail))
-			} else {
-				t.Fail(check.Name, term.Text(check.Detail))
+			label, detail := check.Name, term.Text(check.Detail)
+			if t.Interactive() {
+				switch check.Name {
+				case "reviewer":
+					label, detail = "Model", profile.Provider+"/"+term.Text(profile.Model)
+				case "endpoint and model":
+					label = "Endpoint"
+					if check.OK {
+						detail = term.Text(profile.Endpoint)
+					}
+				case "review tools":
+					label = "Tools"
+				case "api key", "subscription":
+					label = "Account"
+					if check.OK && key == "" {
+						detail = "Local · no key required"
+					}
+				case "provider access":
+					label = "Access"
+				}
+				label = fmt.Sprintf("%-8s", label)
 			}
-		}
-		t.Blank()
-		if failed {
-			t.Say("Something needs attention (see above).")
-		} else {
-			t.Say("Everything is ready.")
+			if check.OK {
+				t.OK(label, detail)
+			} else {
+				t.Fail(label, detail)
+			}
 		}
 		t.Blank()
 	}

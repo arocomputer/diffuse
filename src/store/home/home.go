@@ -1,6 +1,4 @@
-// Package home is where ~/.diffuse is and how files are written there: Dir locates the
-// directory (DIFFUSE_HOME overrides it) and WriteFile replaces a file in it atomically
-// with private permissions for configuration and review history.
+// Package home locates the operator's data directory and writes private files atomically.
 package home
 
 import (
@@ -25,8 +23,7 @@ func Dir() (string, error) {
 	return filepath.Clean(dir), nil
 }
 
-// WriteFile atomically replaces name with data, creating parent directories 0700
-// and the file 0600. A reader sees either the old or the new content, never a mix.
+// WriteFile atomically replaces a private file (0600) and creates missing directories (0700).
 func WriteFile(name string, data []byte) error {
 	dir := filepath.Dir(name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

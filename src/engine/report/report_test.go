@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// exampleReview supplies trusted diff input and a matching candidate without an agent.
 func exampleReview() (Request, Report) {
 	request := Request{
 		Identity:     ChangeIdentity{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), WorkspaceDigest: strings.Repeat("c", 64), DiffDigest: strings.Repeat("d", 64), ContextDigest: strings.Repeat("e", 64)},
@@ -188,7 +187,6 @@ func TestSeverityAndSummaryAreOptionalButBounded(t *testing.T) {
 			t.Fatalf("severity %q: %v", severity, err)
 		}
 	}
-	// The pre-badge words and other spellings are rejected in a new report.
 	for _, severity := range []Severity{"high", "low", "p0", "P3", "critical"} {
 		report.Findings[0].Severity = severity
 		if Validate(request, report) == nil {

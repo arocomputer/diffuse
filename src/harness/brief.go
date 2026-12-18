@@ -11,24 +11,22 @@ import (
 //go:embed brief.md
 var instructions string
 
-// Omitted diffs are listed by path in diff_truncated.
 const maxDiffBytes = 32 << 10
 
 type brief struct {
-	Request       briefRequest        `json:"request"`
-	Commentable   []commentable       `json:"commentable"`
-	Diff          string              `json:"diff"`
-	DiffTruncated []string            `json:"diff_truncated,omitempty"`
-	Files         []capture.Entry     `json:"files"`
-	Exclusions    []capture.Exclusion `json:"exclusions"`
+	Request     briefRequest    `json:"request"`
+	Commentable []commentable   `json:"commentable"`
+	Files       []capture.Entry `json:"files"`
 }
 
 type briefRequest struct {
 	ChangedFiles   []string                `json:"changed_files"`
-	ExcludedFiles  []string                `json:"excluded_files,omitempty"`
+	Withheld       int                     `json:"withheld_changes,omitempty"`
 	Instructions   string                  `json:"instructions,omitempty"`
 	Guidance       string                  `json:"guidance,omitempty"`
 	ScopedGuidance []report.DirectoryGuide `json:"scoped_guidance,omitempty"`
+	LocalRules     string                  `json:"local_rules,omitempty"`
+	Feedback       []report.Feedback       `json:"feedback,omitempty"`
 	Reported       []string                `json:"already_reported,omitempty"`
 }
 
@@ -38,23 +36,31 @@ type commentable struct {
 	Removed []string `json:"removed,omitempty"`
 }
 
-func newBrief(request report.Request, source *capture.Source, exclusions []capture.Exclusion) brief {
-	diff, truncated := source.Diff(maxDiffBytes)
-	return brief{
+func newBrief(request report.Request, source *capture.Source, admitted []string) (brief, []string) {
+	var contextFiles []string
+	b := brief{
 		Request: briefRequest{
-			ChangedFiles: request.ChangedFiles, ExcludedFiles: request.ExcludedFiles,
+			ChangedFiles: admitted, Withheld: len(request.ExcludedFiles),
 			Instructions: request.Instructions, Guidance: request.Guidance,
+			LocalRules: request.LocalRules, Feedback: request.Feedback,
 			ScopedGuidance: request.ScopedGuidance, Reported: request.Reported,
 		},
-		Commentable:   ranges(request.Lines),
-		Diff:          diff,
-		DiffTruncated: truncated,
-		Files:         source.Manifest(),
-		Exclusions:    exclusions,
+		Commentable: ranges(request.Lines),
 	}
+	changed := make(map[string]bool, len(admitted))
+	for _, path := range admitted {
+		changed[path] = true
+	}
+	for _, entry := range source.Manifest() {
+		if changed[entry.Path] {
+			b.Files = append(b.Files, entry)
+		} else if entry.Side == "head" && entry.Text {
+			contextFiles = append(contextFiles, entry.Path)
+		}
+	}
+	return b, contextFiles
 }
 
-// ranges groups adjacent changed lines by side for the prompt. Report validation uses the original lines.
 func ranges(lines []report.ChangedLine) []commentable {
 	out := []commentable{}
 	var removed bool

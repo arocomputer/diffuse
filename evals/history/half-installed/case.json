@@ -1,9 +1,0 @@
-{
-  "language": "go",
-  "expected": [
-    {
-      "path": "toolchain/status.go",
-      "line": 34
-    }
-  ]
-}

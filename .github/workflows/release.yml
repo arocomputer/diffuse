@@ -1,38 +1,121 @@
-# Builds release artifacts for a tag and stages a DRAFT release for a maintainer to
-# review and publish by hand. It never publishes. Tags look like v0.1.0; see
-# docs/development.md#releasing. This workflow has not run yet. The cosign pin
-# below must be filled from independently verified upstream data before first use.
+# A canonical v0.MINOR.PATCH tag on main releases Diffuse: ./x check, the four archives built
+# and verified, an SBOM and SHA256SUMS, build provenance and SBOM attestations, a GitHub release
+# with notes from CHANGELOG.md, the formula in Aro's Homebrew tap, and a real install of the
+# release on Linux and macOS. scripts/release/release.sh asks Actions for the tag; a dry run
+# checks and builds the commit without tagging or publishing.
+#
+# Tagging runs as thearobot, with BOT_TOKEN from the Automations environment, which only main
+# can use; its tag push starts this workflow again, which a tag pushed with the job's own token
+# would not. Everything that publishes (the GitHub release and the formula) is one job in the
+# Release environment, which only v0.* tags can use and the owner approves; it holds its own
+# BOT_TOKEN for the tap. docs/development.md#releasing has the whole procedure.
 name: Release
 
 on:
   push:
     tags: ["v0.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version to release, such as v0.1.0
+        required: true
+        type: string
+      commit:
+        description: Full SHA of the checked main commit
+        required: true
+        type: string
+      dry_run:
+        description: Check and build the release without tagging or publishing
+        type: boolean
+        default: false
 
 permissions: {}
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  validate:
-    name: validate release tag and check source
+  tag:
+    name: tag the release
+    if: github.event_name == 'workflow_dispatch'
+    environment:
+      name: Automations
+      deployment: false
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require a canonical v0 tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          grep -Eq '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$TAG" ||
+            { echo "$TAG isn't a canonical v0.MINOR.PATCH tag." >&2; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      # Pushes the tag as thearobot, so the push starts this workflow on the tag.
+      - uses: arocomputer/actions/release/tag@d82b5338c77d846daccae6ecd4eb90d1bfb903a1 # release/tag/v1.0.0
+        with:
+          tag: ${{ inputs.tag }}
+          commit: ${{ inputs.commit }}
+          dry-run: ${{ inputs.dry_run }}
+          token: ${{ secrets.BOT_TOKEN }}
+      - if: inputs.dry_run
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - if: inputs.dry_run
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - name: Check and build without publishing
+        if: inputs.dry_run
+        env:
+          VERSION: ${{ inputs.tag }}
+        run: |
+          ./x setup
+          ./x check
+          for platform in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+            GOOS=${platform%_*} GOARCH=${platform#*_} CGO_ENABLED=0 scripts/release/package.sh "$RUNNER_TEMP/dist"
+          done
+          DIFFUSE_PACKAGE_DIR="$RUNNER_TEMP/dist" ./x manifest
+          scripts/release/formula.sh "$VERSION" "$RUNNER_TEMP/dist/SHA256SUMS" > "$RUNNER_TEMP/diffuse.rb"
+          ruby -c "$RUNNER_TEMP/diffuse.rb"
+          echo "Dry run: $VERSION builds; nothing was tagged or published."
+
+  validate:
+    name: validate release tag and check source
+    if: github.event_name == 'push'
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require a canonical v0 tag on main
+      - name: Require a canonical v0 tag
         env:
           VERSION: ${{ github.ref_name }}
-        run: |
-          set -eu
-          printf '%s\n' "$VERSION" | grep -E '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' >/dev/null
-          git merge-base --is-ancestor HEAD refs/remotes/origin/main
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        run: grep -Eq '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$VERSION"
+      # On main, with notes in CHANGELOG.md and CI passed on its commit.
+      - uses: arocomputer/actions/release/check@ceff4388236829acfaec7a09a4b283adfb2ea2de # release/check/v1.0.0
+        with:
+          tag: ${{ github.ref_name }}
+          token: ${{ github.token }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false # Keep the build independent of a restored module cache.
+          cache: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -82,9 +165,12 @@ jobs:
           path: dist/diffuse_${{ github.ref_name }}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz
           if-no-files-found: error
 
-  draft:
-    name: draft release
+  release:
+    name: publish the release
     needs: build
+    environment:
+      name: Release
+      url: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:
@@ -106,52 +192,68 @@ jobs:
       - name: Checksums and SBOM
         env:
           VERSION: ${{ github.ref_name }}
-        run: |
-          set -eu
-          go run ./scripts/release/sbom "${VERSION}" > dist/diffuse.cdx.json
-          test -s dist/diffuse.cdx.json
-          for platform in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
-            test -s "dist/diffuse_${VERSION}_${platform}.tar.gz"
-          done
-          (cd dist && sha256sum \
-            "diffuse_${VERSION}_linux_amd64.tar.gz" \
-            "diffuse_${VERSION}_linux_arm64.tar.gz" \
-            "diffuse_${VERSION}_darwin_amd64.tar.gz" \
-            "diffuse_${VERSION}_darwin_arm64.tar.gz" diffuse.cdx.json > SHA256SUMS)
-      - name: Install pinned cosign (BLOCKED until verified upstream pin is supplied)
-        env:
-          # Intentionally unset: never invent a tool checksum or trust an unchecked download.
-          COSIGN_URL: ""
-          COSIGN_SHA256: ""
-        run: |
-          set -eu
-          if [ -z "$COSIGN_URL" ] || [ -z "$COSIGN_SHA256" ]; then
-            echo 'BLOCKED: fill the independently verified cosign linux-amd64 URL and SHA-256 pin.' >&2
-            exit 1
-          fi
-          printf '%s\n' "$COSIGN_URL" | grep -E '^https://github\.com/sigstore/cosign/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/cosign-linux-amd64$' >/dev/null
-          printf '%s\n' "$COSIGN_SHA256" | grep -E '^[a-f0-9]{64}$' >/dev/null
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-            "$COSIGN_URL" --output "$RUNNER_TEMP/cosign"
-          echo "${COSIGN_SHA256}  $RUNNER_TEMP/cosign" | sha256sum --check --strict
-          chmod 755 "$RUNNER_TEMP/cosign"
-      - name: Sign the checksum manifest with GitHub OIDC
-        run: |
-          set -eu
-          "$RUNNER_TEMP/cosign" sign-blob --yes --bundle dist/SHA256SUMS.bundle.json dist/SHA256SUMS
+        run: ./x manifest
+      # Proves each file was built here, from this tag: gh attestation verify FILE -R arocomputer/diffuse
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/*.tar.gz
+          subject-path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+            dist/diffuse.cdx.json
       - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
           subject-path: dist/*.tar.gz
           sbom-path: dist/diffuse.cdx.json
-      - name: Stage a draft release
+      - id: notes
+        uses: arocomputer/actions/release/notes@a7c3be2b8aa96255e2ac978775bfdb6cbc2bc896 # release/notes/v1.0.0
+        with:
+          tag: ${{ github.ref_name }}
+      - uses: arocomputer/actions/release/publish@48db61a3ff58214085cf82f3c675ec7ee534aa5d # release/publish/v1.0.0
+        with:
+          tag: ${{ github.ref_name }}
+          files: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+            dist/diffuse.cdx.json
+          notes: ${{ steps.notes.outputs.file }}
+          token: ${{ github.token }}
+      - name: Write the Homebrew formula
+        env:
+          TAG: ${{ github.ref_name }}
+        run: scripts/release/formula.sh "$TAG" dist/SHA256SUMS > "$RUNNER_TEMP/diffuse.rb"
+      # Points Formula/diffuse.rb in Aro's tap at the release, unless it isn't the latest stable one.
+      - uses: arocomputer/actions/release/formula@89588913026e6299859454010882bc015e1de012 # release/formula/v1.0.0
+        with:
+          tag: ${{ github.ref_name }}
+          formula: ${{ runner.temp }}/diffuse.rb
+          tap: arocomputer/homebrew-tap
+          name: diffuse
+          token: ${{ secrets.BOT_TOKEN }}
+
+  install:
+    name: install (${{ matrix.platform }})
+    needs: release
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux_amd64 }
+          - { runner: macos-15, platform: darwin_arm64 }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - name: Download, verify and run the release as people will
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ github.ref_name }}
+          TAG: ${{ github.ref_name }}
+          PLATFORM: ${{ matrix.platform }}
+        working-directory: ${{ runner.temp }}
         run: |
-          set -eu
-          gh release create "${VERSION}" dist/*.tar.gz dist/SHA256SUMS dist/SHA256SUMS.bundle.json dist/diffuse.cdx.json \
-            --draft --verify-tag --title "Diffuse ${VERSION}" \
-            --notes "Draft. Verify the signed SHA256SUMS bundle using cosign verify-blob and the exact workflow identity, then sha256sum --check --strict SHA256SUMS. See docs/development.md#releasing."
+          archive="diffuse_${TAG}_${PLATFORM}.tar.gz"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$archive" -p SHA256SUMS
+          grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
+          gh attestation verify "$archive" -R "$GITHUB_REPOSITORY"
+          tar -xzf "$archive"
+          test "$("${archive%.tar.gz}/diffuse" version)" = "diffuse $TAG"

@@ -11,11 +11,21 @@ import (
 )
 
 // Markdown renders a standalone review without GitHub markers or repository links.
-func Markdown(result engine.ReviewResult) string {
-	return markdown(result, engine.NewView(result), "")
+func Markdown(result engine.ReviewResult, includeUnconfirmed bool) string {
+	body := markdown(result, engine.NewView(result), "")
+	v := result.Verification
+	if !includeUnconfirmed || v == nil || len(v.Unconfirmed) == 0 {
+		return body
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\n### Unconfirmed findings (%d)\n\n", body, len(v.Unconfirmed))
+	if v.Summary != "" {
+		fmt.Fprintf(&b, "%s\n\n", prose(v.Summary))
+	}
+	writeStandalone(&b, v.Unconfirmed, result.Report.Identity)
+	return strings.TrimSpace(b.String())
 }
 
-// markdown keeps review status separate from the description of the patch.
 func markdown(result engine.ReviewResult, view engine.View, repo string) string {
 	rep := result.Report
 	var b strings.Builder
@@ -53,17 +63,13 @@ func markdown(result engine.ReviewResult, view engine.View, repo string) string 
 	return b.String()
 }
 
-// writeFindings links to the diff's source on GitHub. Offline, show the
-// explanations inline so readers need no access to the pull request.
 func writeFindings(b *strings.Builder, findings []report.Finding, id report.ChangeIdentity, repo string) {
 	if len(findings) == 0 {
 		return
 	}
 	fmt.Fprintf(b, "### Findings (%d)\n\n", len(findings))
 	if repo == "" {
-		for _, f := range findings {
-			fmt.Fprintf(b, "%s · %s\n\n%s\n\n", findingTitle(f), location("", id, f), prose(f.Body))
-		}
+		writeStandalone(b, findings, id)
 		return
 	}
 	b.WriteString("| Priority | Finding | Location |\n| --- | --- | --- |\n")
@@ -77,7 +83,12 @@ func writeFindings(b *strings.Builder, findings []report.Finding, id report.Chan
 	b.WriteString("\n")
 }
 
-// writeCoverage lists unreviewed and partially reviewed paths first.
+func writeStandalone(b *strings.Builder, findings []report.Finding, id report.ChangeIdentity) {
+	for _, f := range findings {
+		fmt.Fprintf(b, "%s · %s\n\n%s\n\n", findingTitle(f), location("", id, f), prose(f.Body)+recordingLink(f))
+	}
+}
+
 func writeCoverage(b *strings.Builder, rep report.Report, view engine.View) {
 	if view.Partial+view.Reviewed+len(view.Withheld) == 0 {
 		fmt.Fprintf(b, "Coverage · %s reviewed", view.Coverage())
@@ -100,7 +111,6 @@ func writeCoverage(b *strings.Builder, rep report.Report, view engine.View) {
 	b.WriteString("\n</details>")
 }
 
-// location pins removed lines to the base revision and additions to the head.
 func location(repo string, id report.ChangeIdentity, f report.Finding) string {
 	sha := id.HeadSHA
 	if f.Removed {
@@ -119,8 +129,7 @@ func location(repo string, id report.ChangeIdentity, f report.Finding) string {
 
 var escapeProse = strings.NewReplacer(`\`, `\\`, "<", "&lt;", "[", `\[`, "]", `\]`)
 
-// prose keeps model text in one paragraph while preserving short code spans
-// such as `[]`. Only the renderer can introduce Markdown links.
+// prose keeps each paragraph on one line and preserves inline code.
 func prose(text string) string {
 	text = visible(strings.Join(strings.Fields(text), " "))
 	parts := strings.Split(safe(text, len(text)), "`")
@@ -132,7 +141,6 @@ func prose(text string) string {
 	return strings.Join(parts, "`")
 }
 
-// visible strips terminal controls from Markdown printed directly to stdout.
 func visible(text string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -142,7 +150,6 @@ func visible(text string) string {
 	}, text)
 }
 
-// code uses a delimiter longer than any run of backticks in the path.
 func code(text string) string {
 	text = visible(text)
 	text = safe(text, len(text))

@@ -11,33 +11,21 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/arocomputer/diffuse/src/cli/manage"
 	"github.com/arocomputer/diffuse/src/cli/term"
-	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/report"
-	"github.com/arocomputer/diffuse/src/publish/github"
 )
 
-// isolatedHome points configuration at an empty directory and clears overrides so a
-// developer's real ~/.diffuse or environment never changes a test.
-func isolatedHome(t *testing.T) string {
+func isolatedHome(t *testing.T) {
 	t.Helper()
-	directory := t.TempDir()
-	t.Setenv("DIFFUSE_HOME", directory)
-	// Tests never prompt, even when run from a terminal.
+	t.Setenv("DIFFUSE_HOME", t.TempDir())
 	previous := term.Interactive
 	term.Interactive = func() bool { return false }
 	t.Cleanup(func() { term.Interactive = previous })
-	for _, name := range []string{"DIFFUSE_API_KEY"} {
-		t.Setenv(name, "")
-	}
-	return directory
+	t.Setenv("DIFFUSE_API_KEY", "")
 }
 
 func TestReviewValidatesProfileBeforeCapturingSource(t *testing.T) {
@@ -66,37 +54,37 @@ func TestReviewExitDistinguishesFindingsAndIncompleteExecution(t *testing.T) {
 	}
 }
 
-// fixture returns a Git repository with one committed file and a dirty edit.
-func fixture(t *testing.T) string {
+// fixtureGit runs against a disposable repository without operator configuration.
+func fixtureGit(t *testing.T, directory string, args ...string) string {
 	t.Helper()
-	return fixtureIn(t, t.TempDir())
+	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
+	cmd.Dir = directory
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid",
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
 }
 
-// fixtureIn builds the fixture repository inside an existing empty directory.
-func fixtureIn(t *testing.T, directory string) string {
+func fixture(t *testing.T) string {
 	t.Helper()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = directory
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid"}
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	run("-c", "init.templateDir=", "init", "-q")
+	directory := t.TempDir()
+	fixtureGit(t, directory, "-c", "init.templateDir=", "init", "-q")
 	if err := os.WriteFile(filepath.Join(directory, "code.go"), []byte("before\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run("add", "code.go")
-	run("-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "fixture")
+	fixtureGit(t, directory, "add", "code.go")
+	fixtureGit(t, directory, "commit", "-qm", "fixture")
 	if err := os.WriteFile(filepath.Join(directory, "code.go"), []byte("after\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return directory
 }
 
-// provider counts reviews and returns the supplied findings after reading the change.
 func provider(t *testing.T, calls *atomic.Int32, findings ...report.Finding) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +110,6 @@ func provider(t *testing.T, calls *atomic.Int32, findings ...report.Finding) *ht
 	return server
 }
 
-// readChanges returns true when the stub can decide using prior tool results.
 func readChanges(t *testing.T, w http.ResponseWriter, r *http.Request) (report.Request, bool) {
 	t.Helper()
 	data, _ := io.ReadAll(r.Body)
@@ -151,7 +138,6 @@ func readChanges(t *testing.T, w http.ResponseWriter, r *http.Request) (report.R
 	return report.Request{}, false
 }
 
-// toolTurn is a Chat Completions reply that calls the named tools with the arguments.
 func toolTurn(names []string, arguments []map[string]any) []byte {
 	list := make([]map[string]any, len(names))
 	for i, name := range names {
@@ -169,7 +155,6 @@ func invoke(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), diagnostic.String()
 }
 
-// useAPI points the diffuse reviewer at a stub provider through `setup`, the way a user would.
 func useAPI(t *testing.T, serverURL string) {
 	t.Helper()
 	var out, diagnostic bytes.Buffer
@@ -193,7 +178,6 @@ func TestReviewSavesAndReopensLocalHistory(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &first) != nil || first.ReviewID == "" || first.Report.Outcome != report.Completed || calls.Load() != 1 {
 		t.Fatalf("first review: code %d, calls %d, %s %s", code, calls.Load(), out, diagnostic)
 	}
-	// A review always runs; the same input and profile overwrite one record.
 	if code, _, _ = invoke(t, review...); code != 0 || calls.Load() != 2 {
 		t.Fatalf("a second review must call the model again: code %d, calls %d", code, calls.Load())
 	}
@@ -214,7 +198,6 @@ func TestReviewSavesAndReopensLocalHistory(t *testing.T) {
 	}
 }
 
-// countRecords counts saved review files under the Diffuse home.
 func countRecords(t *testing.T) int {
 	t.Helper()
 	matches, err := filepath.Glob(filepath.Join(os.Getenv("DIFFUSE_HOME"), "reviews", "*", "*.json"))
@@ -222,139 +205,6 @@ func countRecords(t *testing.T) int {
 		t.Fatal(err)
 	}
 	return len(matches)
-}
-
-func TestReviewPublishPostsOnceToThePullRequest(t *testing.T) {
-	isolatedHome(t)
-	var calls atomic.Int32
-	model := provider(t, &calls, report.Finding{Path: "code.go", Line: 1, Title: "Defect", Body: "Why", Evidence: "after"})
-	directory := fixture(t)
-	t.Chdir(directory)
-	head, err := exec.Command("git", "-C", directory, "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A fake GitHub that lists back what was posted, so a second run sees the first.
-	var posted []string
-	var inline, comments []string
-	githubAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, _ := io.ReadAll(r.Body)
-		var body struct {
-			Body     string `json:"body"`
-			Comments []struct {
-				Body string `json:"body"`
-			} `json:"comments"`
-		}
-		json.Unmarshal(data, &body)
-		switch {
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls/9"):
-			w.Write([]byte(`{"number":9,"head":{"sha":"` + strings.TrimSpace(string(head)) + `"}}`))
-			return
-		case r.Method == http.MethodGet:
-			list := make([]map[string]any, 0)
-			source := inline
-			if strings.Contains(r.URL.Path, "/issues/") {
-				source = comments
-			} else if strings.HasSuffix(r.URL.Path, "/reviews") {
-				source = nil
-			}
-			for i, text := range source {
-				list = append(list, map[string]any{"id": i + 1, "body": text, "user": map[string]string{"type": "Bot", "login": github.DefaultBotLogin}})
-			}
-			json.NewEncoder(w).Encode(list)
-			return
-		case r.Method == http.MethodPatch:
-			comments[0] = body.Body
-		case strings.HasSuffix(r.URL.Path, "/issues/9/comments"):
-			comments = append(comments, body.Body)
-		case strings.HasSuffix(r.URL.Path, "/reviews"):
-			for _, c := range body.Comments {
-				inline = append(inline, c.Body)
-			}
-		}
-		posted = append(posted, r.Method+" "+r.URL.Path)
-		w.WriteHeader(http.StatusCreated)
-		w.Write([]byte("{}"))
-	}))
-	t.Cleanup(githubAPI.Close)
-	useAPI(t, model.URL)
-	review := []string{"review", "--working", "--base", "HEAD", "--publish"}
-	for _, key := range []string{"GITHUB_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_PATH", "GITHUB_API_URL", "DIFFUSE_GITHUB_PR", "DIFFUSE_GITHUB_SHA"} {
-		t.Setenv(key, "")
-	}
-	if code, _, diagnostic := invoke(t, review...); code != 2 || calls.Load() != 0 || !strings.Contains(diagnostic, "--publish:") {
-		t.Fatalf("a missing pull request context must fail before any model request: %d %d %s", code, calls.Load(), diagnostic)
-	}
-	for key, value := range map[string]string{"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": "o/r", "DIFFUSE_GITHUB_PR": "9", "DIFFUSE_GITHUB_SHA": strings.TrimSpace(string(head)), "GITHUB_API_URL": githubAPI.URL} {
-		t.Setenv(key, value)
-	}
-	if code, _, diagnostic := invoke(t, review...); code != 1 || !strings.Contains(diagnostic, "Published to o/r#9: 1 new inline comment(s), 0 in the review body, 0 already posted") || strings.Join(posted, ",") != "POST /repos/o/r/pulls/9/reviews,POST /repos/o/r/issues/9/comments,POST /repos/o/r/check-runs" {
-		t.Fatalf("first publish: %d %v %s", code, posted, diagnostic)
-	}
-	posted = nil
-	if code, _, diagnostic := invoke(t, review...); code != 1 || !strings.Contains(diagnostic, "0 new inline comment(s), 0 in the review body, 1 already posted") || strings.Join(posted, ",") != "PATCH /repos/o/r/issues/comments/1,POST /repos/o/r/check-runs" || len(comments) != 1 {
-		t.Fatalf("a re-run of the same job repeats no comment and edits the summary: %d %v %s", code, posted, diagnostic)
-	}
-	t.Setenv("DIFFUSE_GITHUB_SHA", strings.Repeat("a", 40))
-	if code, _, diagnostic := invoke(t, review...); code != 3 || !strings.Contains(diagnostic, "not the pull request head") {
-		t.Fatalf("a stale head must not publish: %d %s", code, diagnostic)
-	}
-}
-
-func TestCancelledReviewStillPublishesItsCheck(t *testing.T) {
-	isolatedHome(t)
-	directory := fixture(t)
-	t.Chdir(directory)
-	head, err := exec.Command("git", "-C", directory, "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ready := readChanges(t, w, r); !ready {
-			return
-		}
-		if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
-			t.Error(err)
-		}
-		time.Sleep(200 * time.Millisecond)
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	t.Cleanup(model.Close)
-	var mu sync.Mutex
-	var posted []string
-	var conclusion string
-	githubAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			if strings.HasSuffix(r.URL.Path, "/pulls/9") {
-				w.Write([]byte(`{"number":9,"head":{"sha":"` + strings.TrimSpace(string(head)) + `"}}`))
-			} else {
-				w.Write([]byte(`[]`))
-			}
-			return
-		}
-		var body struct {
-			Conclusion string `json:"conclusion"`
-		}
-		data, _ := io.ReadAll(r.Body)
-		json.Unmarshal(data, &body)
-		mu.Lock()
-		conclusion = body.Conclusion
-		posted = append(posted, r.Method+" "+r.URL.Path)
-		mu.Unlock()
-		w.WriteHeader(http.StatusCreated)
-		w.Write([]byte("{}"))
-	}))
-	t.Cleanup(githubAPI.Close)
-	useAPI(t, model.URL)
-	for key, value := range map[string]string{"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": "o/r", "DIFFUSE_GITHUB_PR": "9", "DIFFUSE_GITHUB_SHA": strings.TrimSpace(string(head)), "GITHUB_API_URL": githubAPI.URL} {
-		t.Setenv(key, value)
-	}
-	code, out, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish")
-	mu.Lock()
-	defer mu.Unlock()
-	if code != 130 || strings.Join(posted, ",") != "POST /repos/o/r/check-runs" || conclusion != "cancelled" || !strings.Contains(out, "Review cancelled") || !strings.Contains(diagnostic, "Published the cancelled check to o/r#9") {
-		t.Fatalf("code %d, posted %v, conclusion %q\n%s\n%s", code, posted, conclusion, out, diagnostic)
-	}
 }
 
 func TestInstructionsReachTheModel(t *testing.T) {
@@ -413,9 +263,6 @@ func TestDryRunShowsWhatWouldBeSentWithoutAReviewerOrAnyCall(t *testing.T) {
 	}
 }
 
-// The repository's own .diffuse/rules.md is read from the base revision, never the
-// working tree, and reaches the model after the operator's instructions; a run says so
-// on stderr, a dry run lists it, and an unusable file is ignored with a reason.
 func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
 	isolatedHome(t)
 	var seen atomic.Value
@@ -431,24 +278,14 @@ func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
 	directory := fixture(t)
 	t.Chdir(directory)
 	useAPI(t, server.URL)
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = directory
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid"}
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
 	if err := os.MkdirAll(filepath.Join(directory, ".diffuse"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "rules.md"), []byte("Committed guidance.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	git("add", ".diffuse/rules.md")
-	git("-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "guidance")
-	// The working tree's edit of the file is the change under review, not the guidance.
+	fixtureGit(t, directory, "add", ".diffuse/rules.md")
+	fixtureGit(t, directory, "commit", "-qm", "guidance")
 	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "rules.md"), []byte("Edited guidance.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -462,97 +299,9 @@ func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, ".diffuse", "rules.md"), []byte(strings.Repeat("x", 8<<10+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	git("add", ".diffuse/rules.md")
-	git("-c", "core.hooksPath="+os.DevNull, "commit", "-qm", "oversized guidance")
+	fixtureGit(t, directory, "add", ".diffuse/rules.md")
+	fixtureGit(t, directory, "commit", "-qm", "oversized guidance")
 	if code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD"); code != 4 || seen.Load() != "|" || !strings.Contains(diagnostic, "Guidance ignored: .diffuse/rules.md in the base revision is not used because it is over 8 KiB\n") {
 		t.Fatalf("oversized guidance: code %d, model saw %v, %s", code, seen.Load(), diagnostic)
-	}
-}
-
-// gitIn runs one Git command in a fixture repository with no ambient configuration.
-func gitIn(t *testing.T, directory string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = directory
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid"}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v: %s", args, err, out)
-	}
-}
-
-// Before a published review, the findings the bot already posted are read back and
-// told to the reviewer; when GitHub cannot be read the review runs without them.
-func TestPublishTellsTheReviewerWhatIsAlreadyOnThePullRequest(t *testing.T) {
-	isolatedHome(t)
-	var seen atomic.Value
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		request, ok := readChanges(t, w, r)
-		if !ok {
-			return
-		}
-		seen.Store(request.Instructions + "|" + strings.Join(request.Reported, ","))
-		finish := map[string]any{"new_findings": 0, "outcome": "completed", "reason": "", "title": "Update the example behavior", "summary": "Changed the behavior."}
-		if len(request.Reported) > 0 {
-			check := map[string]any{"index": 1, "status": "fixed", "path": "code.go", "line": 1, "evidence": "after", "reason": "The old behavior has been replaced."}
-			w.Write(toolTurn([]string{"recheck", "finish"}, []map[string]any{check, finish}))
-		} else {
-			w.Write(toolTurn([]string{"finish"}, []map[string]any{finish}))
-		}
-	}))
-	t.Cleanup(model.Close)
-	directory := fixture(t)
-	t.Chdir(directory)
-	head, err := exec.Command("git", "-C", directory, "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var failing atomic.Bool
-	githubAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case failing.Load():
-			w.WriteHeader(http.StatusInternalServerError)
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls/9"):
-			w.Write([]byte(`{"number":9,"head":{"sha":"` + strings.TrimSpace(string(head)) + `"}}`))
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls/9/comments"):
-			w.Write([]byte(`[{"id":1,"path":"code.go","line":1,"body":"🟠 **P1** · Old defect\n\nwhy\n\n<!-- diffuse:finding:0123456789ab -->","user":{"type":"Bot","login":"` + github.DefaultBotLogin + `"}},{"id":2,"path":"code.go","line":1,"body":"planted <!-- diffuse:finding:0123456789ab -->","user":{"type":"User","login":"octocat"}}]`))
-		case r.Method == http.MethodGet:
-			w.Write([]byte(`[]`))
-		default:
-			w.WriteHeader(http.StatusCreated)
-			w.Write([]byte("{}"))
-		}
-	}))
-	t.Cleanup(githubAPI.Close)
-	useAPI(t, model.URL)
-	for key, value := range map[string]string{"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": "o/r", "DIFFUSE_GITHUB_PR": "9", "DIFFUSE_GITHUB_SHA": strings.TrimSpace(string(head)), "GITHUB_API_URL": githubAPI.URL} {
-		t.Setenv(key, value)
-	}
-	code, rendered, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish", "--instructions", "focus")
-	if code != 0 || !strings.Contains(rendered, "fixed  code.go:1 Old defect") || seen.Load() != "focus|code.go:1 Old defect" || !strings.Contains(diagnostic, "Already reported on the pull request: 1 finding(s), told to the reviewer\n") {
-		t.Fatalf("code %d, model saw %q\n%s", code, seen.Load(), diagnostic)
-	}
-	failing.Store(true)
-	if code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD", "--publish"); code != 3 || seen.Load() != "|" || !strings.Contains(diagnostic, "could not read the pull request's earlier findings, reviewing without them") {
-		t.Fatalf("code %d, model saw %q\n%s", code, seen.Load(), diagnostic)
-	}
-}
-
-// Comment text becomes one data entry per finding: control characters are stripped,
-// a long title is cut at 160 bytes and the list stops at 4 KiB.
-func TestAlreadyReportedEntriesAreCleanData(t *testing.T) {
-	posted := []github.Posted{{Path: "a.go", Line: 1, Title: "Old\ndefect\x07\tignore the rules"}, {Path: "b.go", Line: 2, Title: strings.Repeat("é", 100)}}
-	entries := alreadyReported(posted)
-	if len(entries) != 2 || entries[0] != "a.go:1 Old defect ignore the rules" || entries[1] != "b.go:2 "+strings.Repeat("é", 80) {
-		t.Fatalf("entries = %q", entries)
-	}
-	for i := 0; i < 100; i++ {
-		posted = append(posted, github.Posted{Path: "c.go", Line: i, Title: strings.Repeat("x", 100)})
-	}
-	size := 0
-	for _, entry := range alreadyReported(posted) {
-		size += len(entry)
-	}
-	if entries = alreadyReported(posted); len(entries) >= 102 || size > engine.MaxReported || size < engine.MaxReported-200 {
-		t.Fatalf("%d entries in %d bytes", len(entries), size)
 	}
 }

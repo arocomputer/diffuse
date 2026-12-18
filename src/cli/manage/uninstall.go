@@ -11,12 +11,11 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 )
 
-// uninstall removes only explicitly selected Diffuse data after confirmation.
 func uninstall(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	dryRun := flags.Bool("dry-run", false, "show what would be removed, and remove nothing")
-	all := flags.Bool("all", false, "remove reviews, keys and config")
+	all := flags.Bool("all", false, "remove reviews, keys, model cache and config")
 	yes := flags.Bool("yes", false, "do not ask for confirmation")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -29,7 +28,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		return 2
 	}
 	if !*all && !*dryRun {
-		fmt.Fprintln(stderr, "diffuse uninstall: pass --all to remove reviews, keys and config, or --dry-run to preview")
+		fmt.Fprintln(stderr, "diffuse uninstall: pass --all to remove reviews, keys, model cache and config, or --dry-run to preview")
 		return 2
 	}
 	base, entries, err := places()
@@ -50,7 +49,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		}
 	}
 	t := term.New(out)
-	t.Blank()
+	t.Header("uninstall")
 	if len(targets) == 0 {
 		t.Say("Nothing to remove.")
 		t.Blank()
@@ -60,7 +59,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 	for _, p := range targets {
 		n, _ := size(p.path)
 		total += n
-		t.Say("%s  %s", p.path, t.Dim(human(n)+" · "+p.what))
+		t.Say("%s  %s", term.Text(p.path), t.Dim(human(n)+" · "+p.what))
 	}
 	if *dryRun {
 		t.Blank()
@@ -84,24 +83,25 @@ func uninstall(args []string, out, stderr io.Writer) int {
 	}
 	for _, p := range targets {
 		remove := os.RemoveAll
-		if p.name == "key" {
+		if p.name == "key" || p.name == "catalog" {
 			remove = os.Remove
 		}
 		if err := remove(p.path); err != nil {
 			fmt.Fprintln(stderr, "diffuse uninstall:", err)
 			return 1
 		}
+		if p.name == "catalog" {
+			os.Remove(filepath.Dir(p.path))
+		}
 	}
-	os.Remove(base) // only succeeds if nothing else lives there
+	os.Remove(base)
 	t.Blank()
 	t.OK("Removed", human(total)+" freed")
-	t.Say("To remove the diffuse program itself, delete it")
-	t.Say("the way you installed it.")
+	t.Say("Remove the binary with your original installer.")
 	t.Blank()
 	return 0
 }
 
-// inside reports whether path is strictly within base.
 func inside(base, path string) bool {
 	rel, err := filepath.Rel(base, path)
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))

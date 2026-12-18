@@ -10,10 +10,18 @@ provider credentials, `.env`, database or model calls are needed.
 
 Install Bun **1.4.5** (`.bun-version`) and run
 `./x setup` in a trusted development checkout. It downloads Go modules and runs
-`bun install --frozen-lockfile --ignore-scripts`.
+`bun install --frozen-lockfile --ignore-scripts`. Setup runs the locked copy of
+Husky to set this checkout's `core.hooksPath` to `.husky/_`. The pre-commit hook
+checks staged files for conflict markers and Go formatting. It scans staged
+changes for secrets if Gitleaks is installed and warns if it is missing.
+The pre-push hook runs `go vet ./...`.
+
 The sole bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
-The lockfile currently pins the compiled 0.1.0 package by Git commit pending
-npm publication. Upgrade the dependency, NOTICE and SBOM together. Run
+The lockfile pins a Git commit. The worker check and SBOM share the
+[reviewed library version](../scripts/release/sbom/ai.version). To update the library,
+pin the new commit in `package.json`, run `bun install --ignore-scripts` and review
+the lockfile, license, runtime dependencies and NOTICE. Update the version pin and
+notices together. Run
 `./x worker` after editing `src/harness/worker.ts` or changing the library.
 Commit the generated JS so `go install` can embed it without fetching npm packages.
 Worker tests start Bun with disposable credentials and use either a stubbed
@@ -26,20 +34,28 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 
 | Command | Behavior |
 | --- | --- |
-| `./x setup` | Download Go modules and install locked Bun dependencies with install scripts disabled |
+| `./x setup` | Download Go modules, install locked Bun dependencies and enable the Git hooks |
 | `./x worker` / `./x worker --check` | Rebuild the embedded worker or verify types, license, notices and bundled bytes without writing |
 | `./x` / `./x check` | TypeScript, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) and a built CLI smoke test |
 | `./x test [args]` | Race-enabled tests; args go to `go test` and default to all packages, including `scripts/release/...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
-| `./x lint` / `./x fmt [--check]` | Formatting, tidy diff, vet, actionlint and shellcheck / rewrite or check formatting |
+| `./x lint` | Check formatting, tidy diff, vet, unused Go code, workflows and shell scripts |
+| `./x unused` | Check unused Go declarations, discarded assignments and unreachable functions in the CLI, application and scripts |
+| `./x fmt [--check]` | Write Go formatting or check it without writing |
 | `./x package-check` | Build and verify a native release archive and test the SBOM generator offline |
 | `./x smoke` | Build the program and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
-| `./x evals [flags] [DIR]` | Score the configured reviewer against labelled cases ([evals](evals.md)); sends their source to the provider and is never part of `check` |
-| `./x workflows` | Lint workflows and shell scripts with actionlint and ShellCheck |
+| `./x browser` | Exercise recorded UI review against a disposable cart site with real Chromium and a scripted model. Requires [browser setup](browser.md). |
+| `./x shell` | Check `x` and standalone shell scripts with ShellCheck |
+| `./x workflows` | Run actionlint with ShellCheck and `./x shell` |
+| `VERSION=v0.1.0 ./x manifest` | Generate the release SBOM and checksums from four local archives |
 | `./x security` | Check Go advisories and scan the working tree and reachable history with Gitleaks |
 | `./x audit` | Run `workflows` and `security` using tools on `PATH` |
 | `./x help` | The command list |
+
+The TypeScript check rejects unused locals and parameters, missing returns,
+switch fallthrough and unchecked indexed access. `./x unused` runs pinned
+Staticcheck and deadcode versions with `go run`, downloading them on first use.
 
 Other extra arguments are rejected. Checks write normal Go caches and build artifacts but
 never rewrite source, and they do not load an operator `.env`.
@@ -49,10 +65,9 @@ never rewrite source, and they do not load an operator `.env`.
 `go run . review --base main` runs the working tree's code; `go install .` puts a
 `diffuse` on `PATH` (in `go env GOBIN`, else `go env GOPATH`/bin). Both use
 `~/.diffuse` for provider settings and review history. To isolate a test run, point
-`DIFFUSE_HOME` at another directory. Every review prints a `log` line with the path of
-the reviewer's own output for the run, kept beside the saved review; `diffuse review
-show ID` prints it again. The first live check of a change is one labelled case against
-the configured reviewer, `./x evals evals/defects/path-traversal`.
+`DIFFUSE_HOME` at another directory. When a review saves tool events, the `log` line points to the
+private file beside the saved review. `diffuse review
+show ID` prints it again.
 
 ## What the tests prove
 
@@ -64,16 +79,19 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   bytes, dirty edits, committed-context isolation, base discovery, hostile paths, limits,
   cancellation; the unified diff per changed file and its removal for withheld files;
   root and directory guidance filtered and bounded on the base revision; both-revision
-  exclusions and overrides.
+  exclusions and overrides, cross-file Go hints and physical citation lines.
 - `harness/tools` checks anchors and caller citations against returned head
   lines. Tests cover incorrect quotes and retries, invalid anchors, duplicates,
   unread files, empty files, oversized lines, withheld files and unfinished
   sessions. They also check that the event log survives an interruption.
 - `harness` exercises all three protocols with simulated replies, including
   the Bun worker and interrupted streams. Tests check measured coverage, the
-  initial diff and commentable lines, whole-file truncation, tool results across
-  turns, source history compaction, PR rechecks, refused reports withdrawing a finish and the reminder for prose replies.
-  They also cover credentials, OpenCode Go session routing, redirects, budgets and cancellation.
+  numbered initial diff and row limits, first-turn findings, parallel inspection
+  order, stable prompt prefixes, one-time hints, citation refusals,
+  compaction before eviction and inspection loops. Tests also cover PR
+  rechecks, refused reports withdrawing a finish, reminders for prose
+  replies, credentials, OpenCode Go session routing, redirects, budgets
+  and cancellation.
 - CLI tests run setup, doctor, preview and saved reviews against loopback
   providers. They check base-revision guidance and previously posted findings
   reaching the model. Publication uses a fake GitHub API. Other checks include
@@ -86,9 +104,6 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   posted twice (only a marker by the publisher's own bot login counts), the bot's own
   findings read back newest first for the next run, pushes during publication, text
   neutralization, golden files for each body.
-- `scripts/evals` covers scoring, provider rejection, label locations and a scripted
-  Responses replay of the empty-search and empty-batch pairs through the Bun worker. The replay
-  exercises tool results and citations. Live model judgment is measured separately.
 
 Golden files live in a `testdata` directory beside the renderer. After an intended
 output change run `go test ./src/cli/review ./src/publish/github -update` and review the diff.
@@ -100,15 +115,20 @@ new-file inclusion, byte-for-byte index preservation and a missing-base failure.
 
 The required `v2-ci` check collects the results of three jobs. The `test` matrix
 runs `./x setup` and `./x check` on Linux amd64, Linux arm64 and macOS arm64,
-then checks that the checkout stayed clean. The `lint` and `security` jobs run
-`./x workflows` and `./x security`. Any failure, cancellation or skipped job
-fails the gate. The aggregate keeps its name because the
-branch protection rule requires that exact string. Do not add path filters or a merge
+then checks that the checkout stayed clean. The `lint` job runs Aro’s pinned actionlint and zizmor checks,
+`./x shell` and `./x unused`. The `security` job runs Aro’s secret scanner over
+all refs using the default rules and reviewed fingerprints in `.github/secrets.allow`.
+It reuses the pinned scanner for `./x security`, which checks the working tree and
+HEAD history with Diffuse’s additional rule and runs govulncheck.
+
+Any failure, cancellation or skipped job fails the gate. GitHub requires three
+exact check names for merges to `main`. Keep `Lint workflows` on the `lint` job,
+`Scan for secrets` on `security` and `v2-ci` on the aggregate. Do not add path filters or a merge
 queue that would leave it pending. External actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
 provider secret. Go and Bun setup caches are disabled for CI and release builds.
-The separate Guard workflow also checks permissions and unsafe workflow patterns.
-To reproduce its security lint locally, use
+Run `./x workflows` for local workflow and shell lint. For the additional
+permissions and unsafe workflow checks, run
 `zizmor --offline --no-progress --min-severity medium .github/workflows`.
 There is no container image.
 
@@ -116,32 +136,71 @@ There is no container image.
 
 `main` is the default branch; `v1` is the preserved Python snapshot, and v2 contains no v1
 code. Work goes through a `<type>/<slug>` branch and a PR. The server enforces: required
-PR, the `v2-ci` check, resolved conversations, linear history, squash-only merges, no
+PR, the [required CI checks](#ci), resolved conversations, linear history, squash-only merges, no
 force pushes and no branch deletion, with the approval count currently zero. Settings
 live on the server and can drift; verify them before relying on them. No merge queue is
 configured.
 
+## Terminal design
+
+Keep terminal components in `src/cli/term`. Use the shared Lip Gloss styles for
+emphasis, muted details, actions and status. Aro blue marks actions, selections
+and activity. Truecolor terminals use the footer wordmark's hover colors from
+aro.computer, `#3466D8` by default and `#1B4BC2` on light backgrounds reported
+through `COLORFGBG`. Other terminals use the nearest palette blue. Escape
+untrusted values with `term.Text` before styling.
+Measure and truncate by display cells with `x/ansi`.
+
+Use `Select` or `Search` for an inline Bubble Tea menu. Only confirmed selections
+change the caller's data. For background work, call `Working` and stop it before
+writing the result or prompting. Activity owns one output line and leaves stdin
+alone. Group related steps with `Begin` and `End`. Use `WorkingStep`
+inside the group to align the spinner with the results. The live review uses
+`Progress` to redraw the header independently of the latest public paragraph
+and recent inspections. Keep the view within the terminal dimensions and
+escape model text and paths. Update and review hide the cursor once after
+prompts and restore it on return. Keep machine-readable output free of
+terminal formatting.
+
 ## Dependencies and toolchain
 
-The third-party modules are `github.com/BurntSushi/toml` (the config file),
-`golang.org/x/term` (terminal size) and `golang.org/x/sys` (its dependency). `./x check`
-fails if a module that provides a built package is not under MIT, BSD, ISC or Apache-2.0.
+The Go module list lives in `go.mod`. `./x check` fails if a module that provides
+a built package is not under MIT, BSD, ISC or Apache-2.0.
 Use the standard module workflow, review `go.sum` changes and run `go mod tidy`. For a Go
 update change `go.mod` and `.go-version` together; `./x check` verifies they agree.
 
-Dependabot opens one weekly pull request for dependency and GitHub Actions updates. Review changes and required checks before merging.
+Dependabot groups Go, Bun and GitHub Actions updates into one weekly pull request. Review changes and required checks before merging.
 
-CI installs pinned `govulncheck`, `actionlint` and Gitleaks; `./x audit` uses what is on
-your `PATH` and installs nothing. Advisory scanning needs network access; secret scanning
+`./x audit` uses actionlint, ShellCheck, govulncheck and Gitleaks from your `PATH`. Advisory scanning needs network access; secret scanning
 does not, and its redacted output is not permission to commit credentials.
 
 ## Releasing
 
-**Proposed until the first release.** Nothing has been released: no tag exists and
-`.github/workflows/release.yml` has never run. Tags must be canonical `v0.MINOR.PATCH`
-(no leading zeroes, suffixes or prereleases), and their commits must be reachable from
+Releases run as one workflow, [Release](../.github/workflows/release.yml), the way every Aro
+repository's do (see [arocomputer/actions](https://github.com/arocomputer/actions/tree/main/release)).
+Tags must be canonical `v0.MINOR.PATCH` (no leading zeroes, suffixes or prereleases), on
 `main`. The module path has no `/v2` suffix, so a `v2.x.y` tag would break
 `go install …@VERSION`. A move to v1 requires a separate policy and workflow change.
+
+1. The owner chooses the version. From an up-to-date `main`, run
+   `scripts/release/release.sh v0.MINOR.PATCH`. It opens a pull request that moves the
+   `## Unreleased` notes in [CHANGELOG.md](../CHANGELOG.md) under a dated heading for the
+   version. Review and merge it.
+2. Once `v2-ci` passes on the merged commit, run the same command again on `main`. It asks
+   Actions to release that exact commit: the tag job checks that main hasn't moved, CI
+   passed, the changelog has notes and the tag is new, then tags it as `thearobot` from the
+   `Automations` environment. Add `--dry-run` to check and build all four archives, the
+   manifest and the formula without tagging.
+3. The tag starts the workflow again. **validate** checks the tag and runs `./x setup` and
+   `./x check`. **build** makes and verifies each archive. **release** waits in the `Release`
+   environment for the owner's approval, then writes the SBOM and `SHA256SUMS`, attests
+   build provenance for every asset and the SBOM for the archives, and publishes the GitHub
+   release with the changelog notes, then commits `Formula/diffuse.rb` to
+   [arocomputer/homebrew-tap](https://github.com/arocomputer/homebrew-tap), where the tap's own
+   check installs and tests it. **install** downloads the archive on Linux and macOS, checks
+   its checksum and attestation, and runs `diffuse version`.
+
+Never move or delete a release tag; fix forward with a new version.
 
 The packager and SBOM generator live in `scripts/release/` so `go test ./...`
 and `go vet ./...` cover them. The packager stages each archive in a fresh
@@ -152,8 +211,12 @@ without publishing. `./x package-check` builds in a temporary directory by defau
 To verify an existing archive, set `VERSION`, `DIFFUSE_PACKAGE_DIR` and
 `DIFFUSE_PACKAGE_PLATFORM` (for example `linux_amd64`) when running that check.
 The release workflow verifies the exact archive before uploading it; local checks
-also execute the packaged native binary to verify its version. Cross-platform
-archives get content and mode checks, without execution.
+also execute the packaged native binary to verify its version. All targets get content, file mode, GOOS, GOARCH and CGO checks using the
+packaged binary’s build metadata.
+
+After building all four archives, run `VERSION=v0.1.0 ./x manifest` with the same
+version. Set `DIFFUSE_PACKAGE_DIR` to use a directory other than `dist`. This step
+uses `shasum` to write the checksums and does not sign or publish anything.
 
 Release assets are:
 
@@ -165,85 +228,29 @@ Release assets are:
   `-ldflags "-s -w -X github.com/arocomputer/diffuse/src/cli/manage.version=${VERSION}"`.
 - `diffuse.cdx.json`, the CycloneDX SBOM for linked Go modules and the embedded AI client from `go run ./scripts/release/sbom VERSION`.
 - `SHA256SUMS`, covering all four archives **and the SBOM**.
-- `SHA256SUMS.bundle.json`, a cosign keyless signature bundle for `SHA256SUMS`,
-  using the release workflow's GitHub OIDC identity and transparency log.
 
-Build provenance and SBOM attestations are also retained. Every action stays pinned
-by commit SHA. Only the `draft` job has `id-token: write`, for signing and attestations;
-other jobs have only read access. The workflow refuses malformed tags, commits off
-`main` and any missing expected archive. It creates a **draft**, never publishes it.
+Each asset has a build provenance attestation, signed through Sigstore with the release
+workflow's GitHub OIDC identity, and each archive an SBOM attestation. Every action stays
+pinned by commit SHA. Only the release job has `id-token: write` and can publish; it runs in
+the `Release` environment, which only `v0.*` tags can use, waits for the owner's approval and
+holds a copy of the bot's token for the tap. Tagging uses the bot's token from `Automations`,
+which only `main` can use. Other jobs have only read access.
 
-**First-release blocker:** the workflow intentionally has empty `COSIGN_URL` and
-`COSIGN_SHA256` pins. They could not be established offline. Before using it, a maintainer
-must select a cosign release supporting `sign-blob --bundle` and `verify-blob --bundle`,
-independently verify its official `cosign-linux-amd64` download URL and SHA-256, and fill
-both literal values in the workflow through a PR. The install step fails closed while
-these are unset. It downloads over HTTPS only, verifies the pinned SHA-256 before
-execution, and adds no action. Do not bypass that check or use a made-up checksum.
-
-Once those pins and the artifact identity/policy are agreed, the proposed release steps are:
-
-1. Merge to `main` and let all `v2-ci` checks pass. Locally run `./x lint` and `./x check`. Advisory checks and live model verification remain the
-   separate maintainer checks described above; offline tests prove no model quality.
-2. From an up-to-date `main`, choose an unused canonical tag. For example, for a future
-   first release: `git tag -s v0.1.0`, then `git push origin v0.1.0`. These are maintainer
-   release operations, not part of local validation.
-3. The workflow checks tag ancestry and format, runs `./x setup` and `./x check` once, then builds all four
-   archives, verifies their layout and notices, generates the SBOM and explicit checksum
-   manifest, runs
-   `cosign sign-blob --yes --bundle dist/SHA256SUMS.bundle.json dist/SHA256SUMS`,
-   attests the archives and stages the draft release.
-4. Download all draft assets into an empty directory with
-   `gh release download v0.1.0 --repo arocomputer/diffuse --dir ./release-verify`.
-   Authenticated draft access requires a maintainer. In that directory, verify the
-   signature and every checksum using the commands below, then verify attestations.
-   Check the native binary's `diffuse version`, run a real review, and confirm all four
-   archives contain their binary and notices.
-5. Publish the reviewed draft by hand only after those checks pass. A draft is not
-   visible to `diffuse update`; it uses GitHub's latest published release endpoint.
-
-To verify a manifest and **all** assets, with a trusted cosign supporting bundles and
-GNU `sha256sum` (coreutils on macOS), run in the downloaded assets directory. Replace
-`v0.1.0` with the actual tag; the certificate identity must match that exact tag:
+To verify an archive, download it with `SHA256SUMS`, then check both. The attestation
+proves the file came from this repository's release workflow; the checksum that it is the
+file the release lists:
 
 ```sh
-version=v0.1.0
-cosign verify-blob \
-  --bundle SHA256SUMS.bundle.json \
-  --certificate-identity "https://github.com/arocomputer/diffuse/.github/workflows/release.yml@refs/tags/${version}" \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  SHA256SUMS
-sha256sum --check --strict SHA256SUMS
-for platform in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
-  gh attestation verify "diffuse_${version}_${platform}.tar.gz" --repo arocomputer/diffuse
-done
-```
-
-Stop on any verification failure. For a published release, a person installing only
-one platform can instead download its archive, `SHA256SUMS` and the bundle:
-
-```sh
-version=v0.1.0                     # future example only
+version=v0.1.0                     # the release you're installing
 archive="diffuse_${version}_linux_amd64.tar.gz"  # choose your OS and architecture
-base="https://github.com/arocomputer/diffuse/releases/download/${version}"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/$archive"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/SHA256SUMS"
-curl --fail --location --proto '=https' --proto-redir '=https' -O "$base/SHA256SUMS.bundle.json"
-cosign verify-blob \
-  --bundle SHA256SUMS.bundle.json \
-  --certificate-identity "https://github.com/arocomputer/diffuse/.github/workflows/release.yml@refs/tags/${version}" \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  SHA256SUMS
+gh release download "$version" --repo arocomputer/diffuse -p "$archive" -p SHA256SUMS
+gh attestation verify "$archive" --repo arocomputer/diffuse
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict
 ```
 
-Run the verification commands individually and stop on failure before extracting.
-`sha256sum --check` without filtering is appropriate only when all five checksummed
-assets are present. A bare checksum does not authenticate a release; verify the cosign
-bundle against the exact workflow identity and issuer first.
-
-After verification, extract the archive and install the binary in a directory on
-`PATH`. Keep `LICENSE`, `NOTICE` and `TRADEMARKS.md` with any redistribution.
+Stop on any verification failure. After verification, extract the archive and install the
+binary in a directory on `PATH`. Keep `LICENSE`, `NOTICE` and `TRADEMARKS.md` with any
+redistribution.
 
 ```sh
 tar -xzf "$archive"
@@ -253,12 +260,11 @@ install -m 755 "${archive%.tar.gz}/diffuse" "$HOME/.local/bin/diffuse"
 
 `diffuse update` is an explicit user action and the only time the CLI contacts GitHub
 on its own behalf. It checks HTTPS release metadata and the archive checksum, but
-**does not verify the cosign signature** (there is no cosign dependency in the CLI).
-Manual verification above authenticates the manifest. See [usage](usage.md#update)
+**does not verify the attestation** (the CLI has no Sigstore dependency).
+Manual verification above authenticates the archive. See [usage](usage.md#update)
 for limits, the loopback-test override and manual-install behavior.
 
-Undecided: a support policy, package managers and a documentation site. The pinned
-action versions and signing flow have not been exercised in a real release.
+Undecided: a support policy and a documentation site.
 
 ## Troubleshooting
 
@@ -267,6 +273,5 @@ action versions and signing flow have not been exercised in a real release.
 | Go version or stdlib API error | Install the version in `go.mod`; toolchain switching is disabled |
 | Race compiler error | Install a C compiler and enable CGO |
 | `git … failed` during capture | Confirm a committed `HEAD`, supported files and a locally available base; diagnostics omit raw Git stderr because it can quote source |
-| Symlink, submodule or size error | These fail by design; see [how it works](how-it-works.md#capture) |
-
+| Symlinked parent, submodule or size error | These fail by design; see [how it works](how-it-works.md#capture) |
 | Docs check fails | Fix or remove the missing local link destination |

@@ -1,9 +1,0 @@
-{
-  "language": "go",
-  "expected": [
-    {
-      "path": "lookup/find.go",
-      "line": 34
-    }
-  ]
-}

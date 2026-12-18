@@ -1,9 +1,0 @@
-{
-  "language": "go",
-  "expected": [
-    {
-      "path": "page/page.go",
-      "line": 9
-    }
-  ]
-}

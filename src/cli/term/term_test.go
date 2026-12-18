@@ -2,6 +2,7 @@ package term
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -36,14 +37,16 @@ func TestTerminalOutputUsesMarksAndColorOnlyWhenAsked(t *testing.T) {
 	}
 }
 
-func TestNoColorAndDumbTerminalsAreHonored(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
-	if New(&bytes.Buffer{}).color {
-		t.Fatal("NO_COLOR ignored")
+func TestNonTerminalDeviceUsesPlainOutput(t *testing.T) {
+	t.Setenv("TERM", "xterm")
+	t.Setenv("NO_COLOR", "")
+	file, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A non-file writer is never treated as a terminal.
-	if New(&bytes.Buffer{}).tty {
-		t.Fatal("a buffer is not a terminal")
+	defer file.Close()
+	if out := New(file); out.tty || out.Colored() {
+		t.Fatal("unexpected terminal formatting for the null device")
 	}
 }
 
@@ -52,6 +55,28 @@ func TestPromptLeavesTheCursorAfterTheQuestion(t *testing.T) {
 	With(&out, false, false).Prompt("Model name:")
 	if out.String() != "  > Model name: " {
 		t.Fatalf("got %q", out.String())
+	}
+}
+
+func TestCallbackPromptMasksTheURLWithoutChangingIt(t *testing.T) {
+	in, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	const address = "http://127.0.0.1:1455/auth/callback?code=private-code&state=private-state"
+	_, err = write.WriteString(address + "\r")
+	write.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	got, err := readCallback(t.Context(), in, &out)
+	if err != nil || got != address {
+		t.Fatalf("callback was not received intact: %v", err)
+	}
+	if !strings.Contains(out.String(), "Paste callback URL: #") || strings.Contains(out.String(), "private-") {
+		t.Fatal("expected a visible paste prompt with masked input")
 	}
 }
 

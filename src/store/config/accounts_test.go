@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,6 +45,9 @@ func TestCorruptStoreCannotBeOverwritten(t *testing.T) {
 	path := filepath.Join(dir, "auth.json")
 	for _, raw := range []string{
 		`{"openai":`,
+		`{"openai":{"api_key":"one","api_key":"two"}}`,
+		`{"openai":{"api_key":"one","custom":true}}`,
+		`{"openai":{"api_key":"one","type":"api","key":"two"}}`,
 		`{"openai":{"type":"api","key":"one","key":"two"}}`,
 		`{"openai":{"type":"api","key":"one","refresh":"two"}}`,
 		`{"openai":{"type":"other","key":"one"}}`,
@@ -56,6 +60,33 @@ func TestCorruptStoreCannotBeOverwritten(t *testing.T) {
 		}
 		if data, err := os.ReadFile(path); err != nil || string(data) != raw {
 			t.Fatal("damaged original file")
+		}
+	}
+}
+
+func TestNormalizeMixedAccounts(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DIFFUSE_HOME", dir)
+	path := filepath.Join(dir, "auth.json")
+	const input = `{"openai":{"type":"api","key":"fixture"},"anthropic":{"api_key":"second"}}`
+	if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := readAccounts(path)
+	if err != nil || saved["openai"].Key != "fixture" {
+		t.Fatal("lost old credential")
+	}
+	for range 2 {
+		if err := MigrateKeys(); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		var result map[string]map[string]string
+		if err != nil || json.Unmarshal(data, &result) != nil || len(result) != 2 || len(result["openai"]) != 1 || result["openai"]["api_key"] != "fixture" || result["anthropic"]["api_key"] != "second" {
+			t.Fatal("migration changed or lost a credential")
 		}
 	}
 }

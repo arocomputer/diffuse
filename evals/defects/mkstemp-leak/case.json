@@ -1,9 +1,0 @@
-{
-  "language": "python",
-  "expected": [
-    {
-      "path": "editor/drafts.py",
-      "line": 32
-    }
-  ]
-}

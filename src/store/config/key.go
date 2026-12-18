@@ -26,6 +26,9 @@ func (s Settings) KeyPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if s.Provider == ChatGPT {
+		return filepath.Join(dir, "chatgpt.key"), nil
+	}
 	return filepath.Join(dir, "auth.json"), nil
 }
 
@@ -45,7 +48,8 @@ func privateHome(path string) error {
 	return nil
 }
 
-func validKey(key string) bool {
+// ValidKey checks a single header value before sending or saving it.
+func ValidKey(key string) bool {
 	if len(key) == 0 || len(key) > maxKeyBytes {
 		return false
 	}
@@ -69,6 +73,9 @@ func (s Settings) LoginPath() (string, error) {
 	path, err = writablePath(path)
 	if err != nil {
 		return "", err
+	}
+	if s.Provider == ChatGPT {
+		return path, nil
 	}
 	if _, err := os.Lstat(legacyPath(path, s.Provider)); err == nil {
 		return "", migrateFirst
@@ -131,7 +138,7 @@ func ignoredKey(root, dir, name string) bool {
 
 // SaveKey updates only the selected preset, leaving the reviewer unchanged.
 func (s Settings) SaveKey(key string) error {
-	if !validKey(key) {
+	if !ValidKey(key) {
 		return errors.New("expected one nonempty API key without spaces or control characters")
 	}
 	return s.updateKey(key)
@@ -143,6 +150,9 @@ func (s Settings) ForgetKey() error {
 }
 
 func (s Settings) updateKey(key string) error {
+	if s.Provider == ChatGPT {
+		return errors.New("ChatGPT requires browser sign-in")
+	}
 	path, err := s.LoginPath()
 	if err != nil {
 		return err
@@ -151,17 +161,20 @@ func (s Settings) updateKey(key string) error {
 		if key == "" {
 			delete(saved, s.Provider)
 		} else {
-			saved[s.Provider] = account{Type: "api", Key: key}
+			saved[s.Provider] = account{Key: key}
 		}
 		return nil
 	})
 }
 
 // Credential returns the effective key and a safe description for doctor.
-// An explicit environment value always takes precedence over local storage.
+// API key environment variables take precedence over saved API keys.
 func (s Settings) Credential() (key, source string, err error) {
+	if s.Provider == ChatGPT {
+		return s.planCredential()
+	}
 	if key = os.Getenv(s.APIKeyEnv); key != "" {
-		if s.Provider == "opencode-go" && !validKey(key) {
+		if s.Provider == "opencode-go" && !ValidKey(key) {
 			return "", "", fmt.Errorf("invalid %s value. Unset it to use a saved key", s.APIKeyEnv)
 		}
 		return key, s.APIKeyEnv + " is set", nil
@@ -186,5 +199,5 @@ func (s Settings) Credential() (key, source string, err error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", "", err
 	}
-	return "", missing + "; run 'diffuse auth login' to save a key", nil
+	return "", missing + "; run 'diffuse login " + s.Provider + "' to save a key", nil
 }

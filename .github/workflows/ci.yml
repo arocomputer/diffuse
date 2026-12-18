@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -33,7 +32,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false # Keep the build independent of a restored module cache.
+          cache: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -49,6 +48,7 @@ jobs:
           fi
 
   lint:
+    name: Lint workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -59,12 +59,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Lint workflows and shell
-        run: |
-          GOTOOLCHAIN=local go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          ./x workflows
+      - uses: arocomputer/actions/lint@cb6d76b1d87cd5696ba6000c11447ec8326dcb15 # lint/v1.0.0
+      - run: ./x shell
+      - run: ./x unused
 
   security:
+    name: Scan for secrets
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -78,24 +78,16 @@ jobs:
           cache: false
       - name: Install Go advisory scanner
         run: GOTOOLCHAIN=local go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-      - name: Install pinned secret scanner
-        env:
-          GITLEAKS_VERSION: 8.30.1
-          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-        run: |
-          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          curl --fail --silent --show-error --location \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}" \
-            --output "$RUNNER_TEMP/$archive"
-          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
-          mkdir "$RUNNER_TEMP/scanner"
-          tar -C "$RUNNER_TEMP/scanner" -xzf "$RUNNER_TEMP/$archive" gitleaks
+      - uses: arocomputer/actions/secrets@2b58de01625ed6c3776539f328146a61cac66450 # secrets/v1.0.0
+        with:
+          allow: .github/secrets.allow
       - name: Scan advisories, source and reachable history
-        run: PATH="$RUNNER_TEMP/scanner:$PATH" ./x security
+        run: |
+          test -x "$RUNNER_TEMP/gitleaks/gitleaks"
+          PATH="$RUNNER_TEMP/gitleaks:$PATH" ./x security
 
   gate:
-    # The branch protection rule requires this exact check name; renaming it means
-    # changing that server-side setting first.
+    # The main ruleset (.github/rulesets/main.json) requires the exact check name v2-ci.
     name: v2-ci
     if: always()
     needs: [test, lint, security]

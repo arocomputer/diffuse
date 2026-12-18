@@ -12,6 +12,9 @@ Everything before "investigate" is deterministic and makes no model call, which 
 
 Capture reads Git without modifying your index or object database, in an allowlisted
 environment with no hooks, filters, filesystem monitors, lazy fetches or external diffs.
+For each committed tree, one `git cat-file --batch` process streams blobs in
+listing order. Capture checks each object ID, type and size before allocating
+the file and rejects incomplete or unexpected output.
 
 - **Committed work (default).** Reads every file from committed objects, never the index
   or worktree, so staged, unstaged and untracked edits cannot leak into either the
@@ -20,13 +23,13 @@ environment with no hooks, filters, filesystem monitors, lazy fetches or externa
   you. With no `--base`, exactly one locally recorded remote `HEAD` must exist; ambiguity
   needs an explicit base. Nothing is fetched and no branch name is guessed.
 - **`--working`.** An exact base (default `HEAD`) against staged, unstaged and new
-  non-ignored files. Ignored files stay out.
-- **Limits.** 2,000 files per side, 4 MiB per file or Git output, 64 MiB of captured
-  bytes, one minute. Over-limit input fails; it is never truncated. Symlinks,
-  submodules, sparse and skip-worktree entries and conflicts fail rather than being
-  guessed at. Deletion-only changes have anchors on the base revision.
-  Changed binary files are withheld (below). Renames appear as a removal and an
-  addition.
+  non-ignored files. The owner execute bit determines the Git mode of a regular file.
+- **Limits.** Capture allows 2,000 files per side, 64 MiB in total and one
+  minute to finish. Each file, tree listing, index listing and patch has a
+  4 MiB limit. Over-limit input fails. Capture also fails on symlinked
+  parent directories, submodules, sparse and skip-worktree entries and conflicts.
+  Deletion-only changes have anchors on the base revision. Renames appear as a
+  removal and an addition.
 - Capture is not an atomic filesystem transaction: it fails on per-file changes and
   `HEAD`/index movement it observes, but stop writers during capture when cross-file
   consistency matters. It targets Linux/POSIX.
@@ -41,8 +44,11 @@ fields. A match binds data; it is not a signature or proof of correctness.
 Before any provider sees source, both revisions are filtered by a policy the operator
 controls, never the repository:
 
+- symlinks on either revision, even with `--allow-path`. Capture uses the
+  link text for identity without opening the destination.
 - `.env` and `.env.*`, credential filenames such as `auth.json`, private-key files, and common agent
-  instruction and configuration paths;
+  instruction and configuration paths, including private `.diffuse/` data outside
+  the rules files,
 - content with private-key markers or selected GitHub and AWS credential formats;
 - a changed file that is binary (not valid UTF-8, or holding a NUL byte) on either
   revision. The reviewer cannot inspect both versions as text. The file is listed
@@ -70,46 +76,83 @@ root takes priority, then directory rules in path order. The combined limit is
 with a diagnostic. Disclosure applies to both revisions before the reviewer
 receives any guidance. A change to a rules file appears as ordinary source and
 cannot replace the guidance for its own review.
+Local runs also accept [personal rules and scoped decisions](usage.md#personal-rules-and-feedback).
+The review ID includes these inputs, previous findings, verification mode,
+the selected site and the video URL when set.
 
 ## Investigation
 
-The first message includes the admitted file list, exclusions, operator instructions,
-base guidance, prior findings and changed line ranges by path. Each range belongs
-to `added` on head or `removed` on base. Whole unified diffs with three lines of
-context fit into a 32 KiB preview in path order. The `diff_truncated` list names
-omitted patches. Preview text alone earns no coverage.
+The review brief lists admitted changes with their Git modes on each revision,
+the number of withheld changes, operator instructions, base guidance, prior
+findings and changed line ranges. Each range belongs to `added` on head or
+`removed` on base. The local report retains the full exclusions.
 
-The reviewer has five core tools over the same frozen source. Repeat PR reviews
-can also receive `recheck`.
+The first request includes up to 32 KiB of numbered patch rows. For up to
+200 changed lines, the initial diff includes context and newline markers
+like a named `diff`. For larger changes, it fits up to 1,600 changed rows
+in the same space. A plus sign marks a head line and a minus sign marks a
+base line. Use a named diff to check context or final newlines. Only complete
+rows delivered to the provider count as evidence. The initial inspection
+costs no tool call. The list of other readable head files appears only once.
+
+Once the reviewer has seen all admitted changes and answered any rechecks,
+Diffuse can send up to 3 KiB of Go navigation hints for that turn. It
+parses admitted head files in changed Go directories, starting with changed
+files (256 KiB per file, 2 MiB total). Hints can identify changed functions,
+returns, switch cases, direct callers and tests. Up to three pairs show
+an assignment on a changed line alongside an `if` condition in another file
+that uses the same variable and field names. Diffuse skips multiple
+matching writes. Unrelated types can share names, and aliases or different
+variable names can hide a connection. Hints grant no coverage or citation
+credit. Independent verification receives no hints.
+
+The reviewer has five core tools over the same frozen source. Local and PR reviews
+can also receive `recheck`. The optional [browser tool](browser.md) uses a
+separate live test site. It grants no evidence toward changed-line coverage.
 
 - `diff(path, start, count)` pages through a file's patch, including omitted
   patches. Start at row 1 and follow the returned `start`. Each row shows base
   and head line numbers and a change marker. A dash in a number column means
   the line is absent on that side. Hunk separators and missing-newline
-  markers do not count as source rows.
+  markers do not count as source rows. With an empty path and `start=1`,
+  the tool returns unread additions and removals across files in patch
+  order. Repeating this call in a batch yields successive pages. Use a
+  named path to see surrounding context, newline markers or earlier rows.
 - `read(side, path, start, count)` reads numbered lines on `base` or `head`.
   Both `read` and `diff` return up to 200 rows and 64 KiB of source per call.
+  Reads copy only the requested rows. Searches scan the captured bytes and
+  copy only matching windows into the result.
   If one row exceeds the limit, skipping it leaves that row unreviewed.
-- `search(side, query, path_prefix, mode, context, offset)` matches text in
-  path order. Use `literal`, `regex` (Go syntax) or `symbol`. Symbol mode
+- `search(side, query, path_prefix, mode, context, offset)` matches admitted text in
+  path order. A search miss cannot rule out a definition in a withheld file. Use `literal`, `regex` (Go syntax) or `symbol`. Symbol mode
   matches identifier tokens in Go, skipping comments and strings. Other files
   use word boundaries. Use `references` with a query such as `lib/math.go#Sum` or
-  `metrics.py#average` to narrow the results to a function and its direct
-  users. Go lookup uses parsed scopes, package names, imports and the closest
-  admitted `go.mod`. Python lookup recognizes simple imports and aliases.
-  Treat these as candidates. Build tags, dynamic dispatch, Python shadowing
-  and indirect imports can lead to misses or unrelated matches.
+  `metrics.py#average` to find uses of a function. Go lookup uses parsed scopes,
+  package names, imports and the closest admitted `go.mod`. It also follows one
+  local binding such as `lookup := position` or `var lookup = position` to
+  calls like `lookup(items, key)`. It stops at a reassignment or address-taking
+  in source order. Search also follows a single-return Go forwarding function
+  in the declaration file. Use `file.go#Type.Method` for method declarations,
+  interface members and same-named selectors. Verify the receiver manually.
+  Python lookup recognizes simple imports and aliases. TypeScript and TSX
+  lookup follows named relative imports, including aliases and `.js` specifiers.
+  It uses lexical matching and cannot resolve arbitrary re-exports or shadowing.
+  Check each candidate against the caller. The search cannot resolve control
+  flow, build tags, dynamic dispatch, Python shadowing or indirect imports.
   Start with offset 0. A page holds up to 50 matching lines, 200 lines in all
   and 64 KiB of paths and source. Continue at the returned offset. Context 0
-  finds locations only. Context 1–8 merges overlapping windows and marks matches
-  with `>`. Complete window lines count as reads. Previews clipped at 1 KiB
+  finds locations only. Context 1–8 merges overlapping windows, prints the path
+  once per file and marks matches with `>`. A bare `@@` separates nonadjacent
+  windows. Complete window lines count as reads. Previews clipped at 1 KiB
   require a separate read before they can serve as evidence.
 - `report(side, path, line, title, body, severity, evidence, support)` records
   a finding on an inspected addition or removal. The quote must match the
   nonblank line ignoring surrounding whitespace. Diffuse saves the original
-  text. For a claim about another file, cite a previously inspected head line
-  in `support` using its path and line. Otherwise use `null`. The citation is
-  checked and appended to the explanation. A quote mismatch returns the
+  text. For a claim about another file, cite an inspected nonblank head line
+  in `support` where the caller passes the input or uses the result.
+  Otherwise use `null`. A Go citation requires a parseable file and an
+  expression starting on that physical line inside a function body or a
+  value initializer. Diffuse appends the checked citation to the explanation. A quote mismatch returns the
   captured line as a JSON string for retry. A same-file citation is refused
   with a reminder to use `null`. Duplicate fingerprints are refused.
 - `recheck(index, status, path, line, evidence, reason)` is available when
@@ -121,41 +164,88 @@ can also receive `recheck`.
   admitted addition and removal has been inspected. Empty or mode-only changes
   require a read of the file, on base if deleted. A refusal lists the first
   missing lines by path and side. Use `partial` with a reason for incomplete
-  work. Withheld changes automatically make the result partial. The count
-  must match accepted new reports, including reports accepted earlier in the
-  same batch. Rechecks are separate. This check cannot verify the accuracy of
-  a free-text title or summary.
+  work. Withheld changes automatically make the result partial. When multiple
+  files are withheld, the reason gives their count and the coverage section
+  lists the paths. The finding count must match accepted new reports,
+  including reports accepted earlier in the same batch. Rechecks are separate.
+  This check cannot verify the accuracy of a free-text title or summary.
 
-The worker keeps a 192 KiB budget for source tool output. It preserves the
-entire latest batch even if that batch alone exceeds the budget. It replaces
-older source results with explicit reread notices, keeping the calls, result
-IDs, refusals and decisions intact. The Go session retains measured coverage.
-The full request byte limit still applies.
+The worker keeps the brief and numbered diff stable across requests so a
+provider can reuse their prefix. The file list and changing progress reminders
+follow that prefix. On the Messages protocol, the cache marker precedes
+these temporary blocks. Cache hits depend on the provider.
 
-A turn can batch inspections. Decisions must wait for the results in a later
-turn. After a prose-only response, the reviewer gets one reminder with
-coverage and the accepted count. Chat Completions also requires a tool call
-on the next turn. A second prose-only reply ends the loop. Reports are processed before the single allowed finish. A refused report
-blocks finishing that turn and the reviewer can retry or abandon it. Near the
-request or tool limit, the reviewer receives the remaining budget and coverage
-counts. Interruption retains confirmed findings in a partial report if any
-changed lines or changes without hunks were inspected. Otherwise the run fails.
+The initial diff and visible source results share a 64 KiB history budget.
+The worker keeps the latest batch even when it alone exceeds that budget.
+It can keep earlier pages that fit after shortening overlapping reads,
+provided the original tool results also fit in 64 KiB. Otherwise it keeps
+the initial diff if it fits alongside the latest batch and replaces older
+tool results with reread notices as needed.
+Calls, result IDs, refusals and decisions remain intact. A `read` can
+refer back to complete lines still visible in the initial diff, a search,
+a diff or another read on the same file and revision.
+It restores the text if the earlier copy leaves the history. Go retains
+measured coverage. The full request byte limit still applies.
+
+A turn can execute up to eight calls. In a batch of reads, searches or
+diffs, extra calls receive individual refusals and count against the tool
+budget. Oversized batches that mix in decisions or browser actions, or
+exceed the remaining tool budget, stop the review before execution.
+When a validated batch contains five or more independent reads and
+searches, Diffuse runs up to four at once.
+Smaller batches run serially to avoid scheduling overhead. Diffuse records evidence and
+returns results in call order. Diff pages, browser calls and decisions run
+serially. Decisions based on new tool results must wait until a later turn.
+Multi-file reviews get current coverage and remaining
+time, request and tool budgets on each turn. The harness recommends unread
+pages and tracks outstanding rechecks. Repeated line counts include reads,
+diffs and search context on the same revision. Once the reviewer has seen
+all admitted changes and answered all rechecks, two further inspection
+batches prompt a decision. If both of the last two source batches reread
+at least as many lines as they added and the latest added no new lines,
+the next turn offers only decision tools. Both batches must include actual
+overlap. Browser reviews retain their full tool set.
+The reviewer should finish partial if a material question remains. If it
+repeats the last batch exactly after gaining no evidence, Diffuse stops
+with a partial result.
+The harness asks for a final decision with two
+average turns left or 20% of the time budget left (up to one minute for the
+percentage rule), whichever comes first. Only the current reminder is sent.
+The provider may still run past the deadline.
+
+After a prose-only response, the reviewer gets one reminder with coverage
+and the accepted count. Chat Completions also requires a tool call on the
+next turn. A second prose-only reply ends the loop. Reports are processed
+before the single allowed finish. A refused report blocks finishing that
+turn and the reviewer can retry or abandon it.
+
+On interruption, coverage includes only the initial diff and tool results
+sent in requests that got a provider reply or response bytes.
+The run retains confirmed findings in a partial report if any changes were
+inspected. Otherwise it fails.
 
 The [review instructions](../src/harness/brief.md) define what to investigate.
 No tool runs repository code or contacts an external service. Protocol limits
-are 2 MiB per request, 1 MiB per response, 8 MiB received, eight calls per
-completion, 8 KiB of tool arguments and JSON depth 64.
+are 2 MiB per request, 1 MiB per response, 8 MiB received, eight tool
+executions per completion, 8 KiB of tool arguments and JSON depth 64.
 
 ### Provider worker
 
-Go starts one Bun process per review in a fresh temporary directory. The embedded
-[worker](../src/harness/worker.ts) uses [Aro AI](https://github.com/arocomputer/ai)
+Go starts one Bun process per model session in a fresh temporary directory. The embedded
+[worker](../src/harness/worker.ts) uses [Ai](https://github.com/arocomputer/ai)
 to enforce the request and response byte budgets, request the configured output
-limit and stream replies. Go checks the cumulative byte budget. The worker
+limit where supported and stream replies. Go checks the cumulative byte budget. The worker
 reports the provider model ID and distinguishes zero usage from missing counts.
-Its environment excludes GitHub and provider credentials.
-The selected API key, admitted brief and tool definitions arrive on private
-stdin. Go sends tool results on later turns. Only complete batches can reach
+For animated terminal reviews, the worker can also return a short preview of
+the public assistant text from a completed turn. Reasoning blocks stay out
+of the preview. This adds no provider requests or prompt tokens. Diffuse
+does not save the preview in review history or tool logs.
+
+The worker environment excludes GitHub and provider credentials.
+The selected API key or short-lived ChatGPT access token, admitted brief and
+tool definitions arrive on private stdin. A separate Bun process handles
+[ChatGPT sign-in](configuration.md#chatgpt-subscription), renewal and revocation.
+Only that process receives the renewable token from Go. Go sends tool results on later turns. Only complete batches can reach
 the Go tools. Across all three protocols, Go checks every call ID, name and
 JSON argument object before running the first tool in a batch. A refusal,
 duplicate ID or broken stream discards the pending batch, even a proposed
@@ -164,6 +254,11 @@ duplicate ID or broken stream discards the pending batch, even a proposed
 Trust the installed Bun executable. The process boundary alone provides no
 filesystem sandbox. All three protocols use the same Go tools over
 captured source. None provides a shell.
+
+When [verification](usage.md#rechecking-and-verifying) is enabled, the second
+session receives up to 32 KiB of candidate findings and must reassess them
+with fresh citations. A failed or incomplete second pass retains the findings
+and makes the review partial. Both sessions contribute to the usage totals.
 
 ## The report contract
 
@@ -194,7 +289,7 @@ Exact duplicates are rejected; semantic duplicates are not reconciled.
 | `partial` | A reason is required; findings in covered locations are allowed |
 | `failed`, `cancelled` | A reason is required; no publishable findings |
 
-Coverage reflects complete lines returned by inspection tools. Partly inspected files
+Coverage reflects complete lines delivered in the initial diff or by inspection tools. Partly inspected files
 are listed separately in `partial_files` and cannot count toward completion. It cannot prove understanding. Passing
 validation does not show a defect is real. The validator assumes a trusted capture path;
 untrusted network input would need bounded decoding and authentication first.
@@ -229,8 +324,12 @@ automatic repairs or retries, so a failed request is never silently resent.
 ## Security model in one paragraph
 
 Diffuse trusts the operator's config and the capture path; it distrusts repository
-content and model output. Repository content cannot configure execution,
-is never executed by Diffuse, and reaches the model only after the withholding rules; root and
-directory guidance comes from the base revision and cannot change those rules either. Model output reaches a human or GitHub only after validation, with terminal control
-characters escaped and GitHub mentions, images and HTML comments neutralized. Reporting
-vulnerabilities: [SECURITY.md](../SECURITY.md).
+content and model output. Repository content cannot configure execution.
+The source tools read captured data without running the checkout. The browser
+can execute pages served by a separately selected site. Its observations and
+videos are outside source filtering. For repository inputs, root and
+directory guidance comes from the base revision and cannot change those rules either.
+Live updates are unverified. The CLI escapes terminal control characters in
+both live updates and results. Diffuse validates reports before publishing and
+neutralizes GitHub mentions, images and HTML comments. See [SECURITY.md](../SECURITY.md)
+to report a vulnerability.

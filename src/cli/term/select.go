@@ -2,233 +2,171 @@ package term
 
 import (
 	"errors"
-	"fmt"
 	"os"
+	"slices"
 	"strings"
-	"time"
+	"unicode"
+	"unicode/utf8"
 
-	"golang.org/x/sys/unix"
+	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
 )
 
-// Choice is one entry of a Select. Detail is quiet text after the label; Note is a short
-// highlighted fact such as "key found".
 type Choice struct {
 	Label, Detail, Note string
 }
 
-// ErrCancelled is returned when the person backs out with Esc or Ctrl-C.
-var ErrCancelled = errors.New("cancelled")
-
-// ErrNotInteractive is returned when a Select is attempted without a real terminal.
-var ErrNotInteractive = errors.New("not an interactive terminal")
-
-type key int
-
-const (
-	keyNone key = iota
-	keyUp
-	keyDown
-	keyEnter
-	keyCancel
+var (
+	ErrCancelled      = errors.New("cancelled")
+	ErrNotInteractive = errors.New("not an interactive terminal")
 )
 
-// parseKeys turns a chunk of raw terminal input into keys. Arrow keys arrive as
-// ESC [ A/B (or ESC O A/B in application mode); a lone ESC is Esc. j and k also move,
-// Enter or Space chooses, and Ctrl-C, Ctrl-D, q and Esc cancel.
-func parseKeys(b []byte) []key {
-	var keys []key
-	for i := 0; i < len(b); i++ {
-		switch c := b[i]; {
-		case c == 0x1b:
-			if i+2 < len(b) && (b[i+1] == '[' || b[i+1] == 'O') {
-				switch b[i+2] {
-				case 'A':
-					keys = append(keys, keyUp)
-				case 'B':
-					keys = append(keys, keyDown)
-				}
-				i += 2
-				// Skip any remaining parameter bytes of a longer sequence.
-				for i+1 < len(b) && b[i+1] >= 0x30 && b[i+1] <= 0x3f {
-					i++
-				}
-				continue
-			}
-			keys = append(keys, keyCancel)
-		case c == '\r' || c == '\n' || c == ' ':
-			keys = append(keys, keyEnter)
-		case c == 0x03 || c == 0x04 || c == 'q':
-			keys = append(keys, keyCancel)
-		case c == 'k' || c == 'K':
-			keys = append(keys, keyUp)
-		case c == 'j' || c == 'J':
-			keys = append(keys, keyDown)
-		}
-	}
-	return keys
+// Select requires terminal input and output. On confirmation it returns the
+// original choice index. Esc and Ctrl-C return ErrCancelled.
+func (t *Term) Select(title string, choices []Choice, selected int, in *os.File) (int, error) {
+	return t.choose(title, choices, selected, false, nil, in)
 }
 
-// Select shows a titled list on a terminal and returns the index chosen with the arrow
-// keys and Enter. The block is redrawn in place and, once chosen, collapses to a single
-// check-marked line, so a finished setup reads as a short record of what was decided.
-// It needs a terminal on both ends; callers handle ErrNotInteractive by asking for a
-// flag instead.
-func (t *Term) Select(title string, choices []Choice, selected int, in *os.File) (int, error) {
+// Search filters labels as you type. A non-nil checked slice enables
+// multi-select and is updated only on confirmation.
+func (t *Term) Search(title string, choices []Choice, selected int, checked []bool, in *os.File) (int, error) {
+	return t.choose(title, choices, selected, true, checked, in)
+}
+
+func (t *Term) choose(title string, choices []Choice, selected int, search bool, checked []bool, in *os.File) (int, error) {
 	if !t.tty || in == nil || !term.IsTerminal(int(in.Fd())) {
 		return 0, ErrNotInteractive
 	}
-	if len(choices) == 0 || selected < 0 || selected >= len(choices) {
-		return 0, errors.New("nothing to choose from")
+	if selected < 0 || selected >= len(choices) || checked != nil && len(checked) != len(choices) {
+		return 0, ErrCancelled
 	}
-	state, err := term.MakeRaw(int(in.Fd()))
-	if err != nil {
-		return 0, ErrNotInteractive
+	m := newMenu(t, title, choices, selected, search, checked)
+	if _, err := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(t.out)).Run(); err != nil {
+		return 0, err
 	}
-	defer term.Restore(int(in.Fd()), state)
-	width := 80
-	if w, _, err := term.GetSize(int(in.Fd())); err == nil && w > 20 {
-		width = w
+	if !m.confirmed {
+		return 0, ErrCancelled
 	}
-	return t.selectLoop(title, choices, selected, width, func() ([]key, error) {
-		buf := make([]byte, 0, 64)
-		chunk := make([]byte, 32)
-		for {
-			n, err := in.Read(chunk)
-			if err != nil {
-				return nil, err
-			}
-			buf = append(buf, chunk[:n]...)
-			// A key can arrive in pieces (over SSH, or across a read boundary). Give an
-			// unfinished escape sequence a moment to complete before treating it as Esc.
-			if !incomplete(buf) || len(buf) > 48 || !waitReadable(int(in.Fd()), escapeWait) {
-				return parseKeys(buf), nil
-			}
-		}
-	})
+	copy(checked, m.checked)
+	return m.matches[m.matchCursor], nil
 }
 
-// escapeWait is how long a lone ESC waits for the rest of an arrow key.
-const escapeWait = 100 * time.Millisecond
-
-// waitReadable reports whether the descriptor has input within d.
-func waitReadable(fd int, d time.Duration) bool {
-	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-	n, err := unix.Poll(fds, int(d.Milliseconds()))
-	return err == nil && n > 0
+type menu struct {
+	term                 *Term
+	title                string
+	choices              []Choice
+	search               bool
+	checked              []bool
+	query                string
+	matches              []int
+	matchCursor, longest int
+	width, height        int
+	confirmed, cancelled bool
 }
 
-// incomplete reports whether b ends partway through an escape sequence: a bare ESC, or
-// ESC [ / ESC O with no final byte yet.
-func incomplete(b []byte) bool {
-	i := len(b) - 1
-	for i >= 0 && b[i] != 0x1b {
-		i--
-	}
-	if i < 0 {
-		return false
-	}
-	tail := b[i:]
-	switch {
-	case len(tail) == 1:
-		return true
-	case tail[1] != '[' && tail[1] != 'O':
-		return false
-	case len(tail) == 2:
-		return true
-	}
-	last := tail[len(tail)-1]
-	return last >= 0x20 && last <= 0x3f // parameter or intermediate byte: more is coming
-}
-
-// selectLoop is Select without the terminal plumbing, so tests can script the keys.
-func (t *Term) selectLoop(title string, choices []Choice, selected, width int, next func() ([]key, error)) (int, error) {
-	drawn := 0
-	// A frame is one write that moves up and overwrites the old lines in place, erasing
-	// only what each line leaves behind, so a slow link never shows a blank list.
-	render := func() {
-		var frame strings.Builder
-		if drawn > 0 {
-			fmt.Fprintf(&frame, "\x1b[%dA", drawn)
-		}
-		lines := t.selectLines(title, choices, selected, width)
-		frame.WriteString("\r")
-		for _, line := range lines {
-			frame.WriteString(line + "\x1b[K\r\n")
-		}
-		frame.WriteString("\x1b[J") // clear anything left below a shorter frame
-		fmt.Fprint(t.out, frame.String())
-		drawn = len(lines)
-	}
-	fmt.Fprint(t.out, "\x1b[?25l") // hide the cursor while choosing
-	defer fmt.Fprint(t.out, "\x1b[?25h")
-	render()
-	for {
-		keys, err := next()
-		if err != nil {
-			return 0, ErrCancelled
-		}
-		for _, k := range keys {
-			switch k {
-			case keyUp:
-				selected = (selected + len(choices) - 1) % len(choices)
-			case keyDown:
-				selected = (selected + 1) % len(choices)
-			case keyCancel:
-				t.collapse(drawn, t.mark("warn"), title, "cancelled")
-				return 0, ErrCancelled
-			case keyEnter:
-				t.collapse(drawn, t.mark("ok"), title, choices[selected].Label)
-				return selected, nil
-			}
-		}
-		render()
-	}
-}
-
-// selectLines draws the title, the choices with the selected one marked, and the hint.
-func (t *Term) selectLines(title string, choices []Choice, selected, width int) []string {
-	longest := 0
+func newMenu(t *Term, title string, choices []Choice, selected int, search bool, checked []bool) *menu {
+	m := &menu{term: t, title: title, choices: choices, search: search, checked: slices.Clone(checked), width: 80, height: 24}
 	for _, c := range choices {
-		if n := len([]rune(c.Label)); n > longest {
-			longest = n
-		}
+		m.longest = max(m.longest, Cells(c.Label))
 	}
-	lines := []string{indent + t.Bold(title), ""}
-	for i, c := range choices {
-		pointer, label := " ", fmt.Sprintf("%-*s", longest, c.Label)
-		if i == selected {
-			pointer, label = t.mark("ask"), t.style(cyan, label)
-		}
-		line := indent + pointer + " " + label
-		if c.Detail != "" {
-			room := width - len([]rune(indent)) - 4 - longest - 2
-			line += "  " + t.Dim(truncate(c.Detail, room-len([]rune(c.Note))-2))
-		}
-		if c.Note != "" {
-			line += "  " + t.style(green, c.Note)
-		}
-		lines = append(lines, line)
-	}
-	return append(lines, "", indent+t.Dim("↑/↓ to move · Enter to choose · Esc to cancel"))
+	m.filter("")
+	m.matchCursor = selected
+	return m
 }
 
-// collapse erases the drawn block and leaves one summary line in its place.
-func (t *Term) collapse(drawn int, mark, title, result string) {
-	up := ""
-	if drawn > 0 {
-		up = fmt.Sprintf("\x1b[%dA", drawn)
+func (m *menu) filter(query string) {
+	m.query, m.matchCursor = query, 0
+	m.matches = m.matches[:0]
+	for i, c := range m.choices {
+		if query == "" || strings.Contains(strings.ToLower(c.Label), query) {
+			m.matches = append(m.matches, i)
+		}
 	}
-	fmt.Fprintf(t.out, "%s\r\x1b[J%s%s %s  %s\r\n", up, indent, mark, title, t.Dim(result))
 }
 
-func truncate(s string, room int) string {
-	runes := []rune(s)
-	if room < 8 || len(runes) <= room {
-		if room < 8 {
-			return ""
-		}
-		return s
+func (m *menu) Init() tea.Cmd { return nil }
+
+func (m *menu) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.cancelled || m.confirmed {
+		return m, tea.Quit
 	}
-	return string(runes[:room-1]) + "…"
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		if msg.Width > 0 && msg.Height > 0 {
+			m.width, m.height = msg.Width, msg.Height
+		}
+	case tea.PasteMsg:
+		m.typeQuery(msg.Content)
+	case tea.KeyPressMsg:
+		key := msg.String()
+		if !m.search {
+			switch key {
+			case "j", "J":
+				key = "down"
+			case "k", "K":
+				key = "up"
+			case "q":
+				key = "esc"
+			}
+		}
+		n := len(m.matches)
+		switch key {
+		case "esc":
+			if m.query != "" {
+				m.filter("")
+				break
+			}
+			fallthrough
+		case "ctrl+c", "ctrl+d":
+			m.cancelled = true
+			return m, tea.Quit
+		case "down", "up":
+			if n > 0 {
+				step := 1
+				if key == "up" {
+					step = -1
+				}
+				m.matchCursor = (m.matchCursor + n + step) % n
+			}
+		case "space":
+			if m.search {
+				if n > 0 && m.checked != nil {
+					i := m.matches[m.matchCursor]
+					m.checked[i] = !m.checked[i]
+				}
+				break
+			}
+			fallthrough
+		case "enter":
+			if n > 0 {
+				m.confirmed = true
+				return m, tea.Quit
+			}
+		case "backspace", "ctrl+h":
+			if m.query != "" {
+				_, size := utf8.DecodeLastRuneInString(m.query)
+				m.filter(m.query[:len(m.query)-size])
+			}
+		default:
+			m.typeQuery(msg.Text)
+		}
+	}
+	return m, nil
+}
+
+func (m *menu) typeQuery(text string) {
+	if !m.search || text == "" {
+		return
+	}
+	var query strings.Builder
+	query.WriteString(m.query)
+	for _, r := range text {
+		if query.Len() >= 220 {
+			break
+		}
+		if unicode.IsPrint(r) {
+			query.WriteRune(unicode.ToLower(r))
+		}
+	}
+	m.filter(query.String())
 }

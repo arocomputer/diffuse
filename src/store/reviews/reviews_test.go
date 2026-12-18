@@ -28,18 +28,6 @@ func result(outcome report.Outcome, findings int) engine.ReviewResult {
 	return r
 }
 
-func TestIDDependsOnInputAndProfile(t *testing.T) {
-	identity := report.ChangeIdentity{HeadSHA: "a", BaseSHA: "b", WorkspaceDigest: "c", DiffDigest: "d", ContextDigest: "e"}
-	first := ID(identity, "p1")
-	if first != ID(identity, "p1") || first == ID(identity, "p2") || len(first) != 16 {
-		t.Fatal("ID must be stable per profile and change with it")
-	}
-	identity.DiffDigest = "other"
-	if first == ID(identity, "p1") {
-		t.Fatal("ID ignored the diff")
-	}
-}
-
 func TestBeginFinishRoundTripAndPrivatePermissions(t *testing.T) {
 	s := store(t)
 	id := "0123456789abcdef"
@@ -51,7 +39,7 @@ func TestBeginFinishRoundTripAndPrivatePermissions(t *testing.T) {
 	if err != nil || record.State != Running || record.Effective() != Running {
 		t.Fatalf("running record: %+v %v", record, err)
 	}
-	if err := s.Finish(id, result(report.Completed, 2), now.Add(time.Minute)); err != nil {
+	if err := s.Finish(id, result(report.Completed, 2), "", now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	record, err = s.Get(id[:6])
@@ -85,7 +73,7 @@ func TestGetPrefixLatestListAndPrune(t *testing.T) {
 		if err := s.Begin(id, head, base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Finish(id, result(report.Completed, 0), base.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := s.Finish(id, result(report.Completed, 0), "", base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -113,7 +101,6 @@ func TestFinishKeepsOnlyTheNewestRecordsAutomatically(t *testing.T) {
 	s := store(t)
 	head := strings.Repeat("d", 40)
 	base := time.Unix(5000, 0).UTC()
-	// The oldest review is still running (this process is alive); it must outlive the trim.
 	running := "ffff000000000001"
 	if err := s.Begin(running, head, base.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
@@ -123,7 +110,7 @@ func TestFinishKeepsOnlyTheNewestRecordsAutomatically(t *testing.T) {
 		if err := s.Begin(id, head, base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Finish(id, result(report.Completed, 0), base.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := s.Finish(id, result(report.Completed, 0), "", base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -151,7 +138,7 @@ func TestUnknownSavedSeverityReadsAsUnrated(t *testing.T) {
 	if err := s.Begin(id, strings.Repeat("a", 40), time.Unix(1000, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Finish(id, saved, time.Unix(1060, 0)); err != nil {
+	if err := s.Finish(id, saved, "", time.Unix(1060, 0)); err != nil {
 		t.Fatal(err)
 	}
 	record, err := s.Get(id)
@@ -178,8 +165,6 @@ func TestCorruptAndUnrelatedFilesAreSkipped(t *testing.T) {
 	}
 }
 
-// The reviewer's own output is kept beside the record, private, and a new run of the
-// same review starts without the old one.
 func TestFinishKeepsTheLogBesideTheRecord(t *testing.T) {
 	s := store(t)
 	id := "0123456789abcdef"
@@ -189,7 +174,7 @@ func TestFinishKeepsTheLogBesideTheRecord(t *testing.T) {
 	}
 	r := result(report.Completed, 0)
 	r.Log = "$ agent\nexit: 0\n"
-	if err := s.Finish(id, r, now); err != nil {
+	if err := s.Finish(id, r, "", now); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(s.LogPath(id))
@@ -202,5 +187,38 @@ func TestFinishKeepsTheLogBesideTheRecord(t *testing.T) {
 	}
 	if _, err := os.Stat(s.LogPath(id)); !os.IsNotExist(err) {
 		t.Fatalf("stale log kept: %v", err)
+	}
+}
+
+func TestConcurrentReviewsHaveOneHistoryWriter(t *testing.T) {
+	s := store(t)
+	const id = "1234567890abcdef"
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-start
+			results <- s.Begin(id, "head", time.Now())
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if (a == nil) == (b == nil) {
+		t.Fatalf("expected exactly one writer, got %v and %v", a, b)
+	}
+	saved := result(report.Completed, 1)
+	saved.Log = "first log"
+	if err := s.Finish(id, saved, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(id, result(report.Failed, 0), "", time.Now()); err == nil {
+		t.Fatal("a second finish replaced the saved result")
+	}
+	record, err := s.Get(id)
+	if err != nil || record.State != Completed {
+		t.Fatalf("saved record: %v, %v", record, err)
+	}
+	if log, err := os.ReadFile(s.LogPath(id)); err != nil || string(log) != saved.Log {
+		t.Fatalf("saved log: %q, %v", log, err)
 	}
 }

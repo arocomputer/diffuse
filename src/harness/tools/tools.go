@@ -19,52 +19,49 @@ type Definition struct {
 	Schema      json.RawMessage
 }
 
-// Result is a tool's answer. IsError means the call was refused and Text says why and
-// what to do instead; the model is expected to correct and retry.
+// Result returns tool output or a refusal the reviewer can correct.
 type Result struct {
-	Text    string
-	IsError bool
+	Text         string
+	IsError      bool
+	Spans        []Event
+	MatchedFiles int
 }
 
-// maxArgumentBytes bounds one call's arguments.
 const maxArgumentBytes = 8192
 
-// listed bounds how many files or lines a refusal names.
-const listed = 20
+const maxListed = 20
 
 type fileSide struct{ path, side string }
 
-// Session tracks one frozen review. The harness dispatches calls serially.
+// Session tracks one frozen review. Only Inspect may run concurrently.
 type Session struct {
-	source     *capture.Source
-	request    report.Request
-	exclusions []capture.Exclusion
-	events     io.Writer
+	source  *capture.Source
+	request report.Request
+	events  io.Writer
 
-	changed  []string                    // changed, non-withheld files in request order
-	withheld map[string]bool             // changed files the reviewer must not see
-	deleted  map[string]bool             // changed files absent from head
-	lines    map[fileSide]map[int]string // anchors by path and revision
+	changed  []string
+	withheld map[string]bool
+	lines    map[fileSide]map[int]string
 
-	reads          map[fileSide]map[int]bool
-	findings       []report.Finding
-	rechecks       []report.Recheck
-	fingerprints   map[string]int // fingerprint to finding number
-	rejected       string         // the last report attempt, if rejected and unresolved
-	finished       bool
-	outcome        report.Outcome
-	reason         string
-	title, summary string
+	unique, repeated int
+	reads            map[fileSide]map[int]bool
+	findings         []report.Finding
+	rechecks         []report.Recheck
+	recordings       map[string][]byte
+	browserCalls     int
+	fingerprints     map[string]int
+	rejected         string
+	finished         bool
+	outcome          report.Outcome
+	reason           string
+	title, summary   string
 }
 
-// NewSession starts a review over source for request. exclusions name what was
-// withheld and why; events, when non-nil, receives one JSON line per accepted read,
-// finding and finish.
-func NewSession(source *capture.Source, request report.Request, exclusions []capture.Exclusion, events io.Writer) *Session {
+// NewSession tracks admitted evidence and optionally streams accepted events as JSON lines.
+func NewSession(source *capture.Source, request report.Request, events io.Writer) *Session {
 	s := &Session{
-		source: source, request: request, exclusions: exclusions, events: events,
+		source: source, request: request, events: events,
 		withheld:     make(map[string]bool),
-		deleted:      make(map[string]bool),
 		lines:        make(map[fileSide]map[int]string),
 		reads:        make(map[fileSide]map[int]bool),
 		fingerprints: make(map[string]int),
@@ -75,20 +72,11 @@ func NewSession(source *capture.Source, request report.Request, exclusions []cap
 	for _, name := range request.ExcludedFiles {
 		s.withheld[name] = true
 	}
-	head := map[string]bool{}
-	for _, entry := range source.Manifest() {
-		if entry.Side == "head" {
-			head[entry.Path] = true
-		}
-	}
 	for _, name := range request.ChangedFiles {
 		if s.withheld[name] {
 			continue
 		}
 		s.changed = append(s.changed, name)
-		if !head[name] {
-			s.deleted[name] = true
-		}
 	}
 	for _, line := range request.Lines {
 		key := fileSide{line.Path, line.Side()}
@@ -100,18 +88,20 @@ func NewSession(source *capture.Source, request report.Request, exclusions []cap
 	return s
 }
 
-// Definitions exposes recheck only when a PR already has findings.
-func Definitions(prior bool) []Definition {
+func Definitions(prior, browser bool) []Definition {
 	defs := []Definition{readDefinition, searchDefinition, diffDefinition, reportDefinition, finishDefinition}
 	if prior {
 		defs = append(defs, recheckDefinition)
+	}
+	if browser {
+		return withBrowser(defs)
 	}
 	return defs
 }
 
 var readDefinition = Definition{
 	Name:        "read",
-	Description: "Read lines of one captured file. side is base (before the change) or head (after); start is the first line and count how many (at most 200, and at most 64 KiB). Lines come back as number<TAB>text; a final line [truncated: continue at start=N] means more remains. Inspect all added lines on head and all deleted lines on base. Use diff to see both at once.",
+	Description: "Read an enclosing function or guard in one captured file. Start near the relevant line, typically 15-40 lines. For callers use search with context first. side is base (before the change) or head (after); start is the first line and count how many (at most 200, and at most 64 KiB). Lines come back as number<TAB>text; a final line [truncated: continue at start=N] means more remains. Inspect all added lines on head and all deleted lines on base. Use diff to see both at once.",
 	Schema:      json.RawMessage(`{"type":"object","properties":{"side":{"type":"string","enum":["base","head"]},"path":{"type":"string"},"start":{"type":"integer","minimum":1},"count":{"type":"integer","minimum":1,"maximum":200}},"required":["side","path","start","count"],"additionalProperties":false}`),
 }
 
@@ -141,28 +131,32 @@ func (s *Session) Call(ctx context.Context, name string, arguments []byte) Resul
 		return refuse("tool arguments exceed %d bytes", maxArgumentBytes)
 	}
 	switch name {
-	case "read":
-		return s.read(ctx, arguments)
+	case "browser":
+		return s.browser(ctx, arguments)
+	case "read", "search":
+		result := s.Inspect(ctx, name, arguments)
+		s.RecordInspection(result)
+		return result
 	case "diff":
 		return s.diff(ctx, arguments)
-	case "search":
-		return s.search(ctx, arguments)
 	case "recheck":
 		return s.recheck(arguments)
 	case "report":
+		if s.request.Verifying {
+			return refuse("use recheck to assess existing candidates")
+		}
 		return s.report(arguments)
 	case "finish":
 		return s.finish(arguments)
 	}
 	var names []string
-	for _, d := range Definitions(len(s.rechecks) > 0) {
+	for _, d := range s.Definitions() {
 		names = append(names, d.Name)
 	}
 	return refuse("unknown tool %q; the tools are %s", name, join(names))
 }
 
-// DeferDecision refuses a report or finish batched with an investigation.
-// A skipped report still requires a retry or explicit abandonment.
+// DeferDecision rejects decisions made before the same batch's inspection results are available.
 func (s *Session) DeferDecision(name string) Result {
 	if name == "report" {
 		s.reject("report batched with investigation")
@@ -185,13 +179,35 @@ func (s *Session) Withdraw() {
 func (s *Session) Report() report.Report {
 	out := report.Report{Identity: s.request.Identity, ReviewedFiles: []string{}, Findings: append([]report.Finding{}, s.findings...), Title: s.title, Summary: s.summary}
 	out.Rechecks = append([]report.Recheck(nil), s.rechecks...)
-	out.ReviewedFiles, out.PartialFiles, _ = s.coverage()
+	coverage := s.Coverage()
+	out.ReviewedFiles, out.PartialFiles = coverage.Reviewed, coverage.Partial
 	if s.finished {
 		out.Outcome, out.Reason = s.outcome, s.reason
 	} else {
 		out.Outcome, out.Reason = report.Partial, "the reviewer did not finish"
 	}
 	return out
+}
+
+// Inspect reads only frozen source. Apply its evidence in call order with RecordInspection.
+func (s *Session) Inspect(ctx context.Context, name string, arguments []byte) Result {
+	if len(arguments) > maxArgumentBytes {
+		return refuse("tool arguments exceed %d bytes", maxArgumentBytes)
+	}
+	switch name {
+	case "search":
+		return s.search(ctx, arguments)
+	case "read":
+		return s.read(ctx, arguments)
+	}
+	return refuse("expected read or search")
+}
+
+// RecordInspection publishes evidence and log entries after parallel work has joined.
+func (s *Session) RecordInspection(result Result) {
+	for _, span := range result.Spans {
+		s.record(span)
+	}
 }
 
 func (s *Session) read(ctx context.Context, arguments []byte) Result {
@@ -215,9 +231,8 @@ func (s *Session) read(ctx context.Context, arguments []byte) Result {
 	} else if args.Start != 1 {
 		return Result{Text: "[end of file]"}
 	}
-	s.record(event)
 	if len(result.Lines) == 0 {
-		return Result{Text: "[end of file]"}
+		return Result{Text: "[end of file]", Spans: []Event{event}}
 	}
 	var text strings.Builder
 	for _, line := range result.Lines {
@@ -226,10 +241,9 @@ func (s *Session) read(ctx context.Context, arguments []byte) Result {
 	if result.Truncated {
 		fmt.Fprintf(&text, "[truncated: continue at start=%d]", event.End+1)
 	}
-	return Result{Text: strings.TrimSuffix(text.String(), "\n")}
+	return Result{Text: strings.TrimSuffix(text.String(), "\n"), Spans: []Event{event}}
 }
 
-// finish refuses unresolved reports and prevents clean completion with missing coverage.
 func (s *Session) finish(arguments []byte) Result {
 	var args struct {
 		Outcome     string `json:"outcome"`
@@ -270,8 +284,7 @@ func (s *Session) finish(arguments []byte) Result {
 				break
 			}
 		}
-		_, _, unread := s.coverage()
-		if len(unread) > 0 {
+		if unread := s.Coverage().missing; len(unread) > 0 {
 			problems = append(problems, fmt.Sprintf("completed requires every changed file read; still unread: %s. Read them, or finish partial with a reason", list(unread)))
 		}
 	}
@@ -293,26 +306,21 @@ func (s *Session) finish(arguments []byte) Result {
 	return Result{Text: fmt.Sprintf("finished: partial (%s)", reason)}
 }
 
-// withheldReason is the partial reason for withheld changed files, stated without
-// quoting their content.
 func (s *Session) withheldReason() string {
 	names := s.request.ExcludedFiles
-	verb := "was"
-	if len(names) > 1 {
-		verb = "were"
+	if len(names) == 1 {
+		return names[0] + " was excluded and was not reviewed."
 	}
-	return fmt.Sprintf("%s %s excluded and %s not reviewed.", join(names), verb, verb)
+	return fmt.Sprintf("%d changed files were excluded from review.", len(names))
 }
 
-// list names at most twenty items, then how many more there are.
 func list(items []string) string {
-	if len(items) <= listed {
+	if len(items) <= maxListed {
 		return strings.Join(items, ", ")
 	}
-	return fmt.Sprintf("%s and %d more", strings.Join(items[:listed], ", "), len(items)-listed)
+	return fmt.Sprintf("%s and %d more", strings.Join(items[:maxListed], ", "), len(items)-maxListed)
 }
 
-// join writes names as prose: "a", "a and b", "a, b and c".
 func join(names []string) string {
 	if len(names) <= 1 {
 		return strings.Join(names, "")

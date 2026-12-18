@@ -21,6 +21,7 @@ var workerSource string
 
 // turn is one complete reply from the worker. Missing counts differ from zero usage.
 type turn struct {
+	Message  string
 	Model    string
 	Calls    []call
 	Usage    struct{ Input, Output *int64 }
@@ -40,15 +41,20 @@ type worker struct {
 }
 
 type workerStep struct {
+	Decide   bool           `json:"decide,omitempty"`
 	Start    *workerStart   `json:"start,omitempty"`
 	Results  []workerResult `json:"results,omitempty"`
 	Reminder string         `json:"reminder,omitempty"`
 }
 
 type workerStart struct {
+	Activity      bool               `json:"activity,omitempty"`
+	Subscription  bool               `json:"subscription,omitempty"`
 	Protocol      string             `json:"protocol"`
 	System        string             `json:"system"`
 	User          string             `json:"user"`
+	DiffSpans     []tools.Event      `json:"diffSpans,omitempty"`
+	Diff          string             `json:"diff,omitempty"`
 	Model         string             `json:"model"`
 	Key           string             `json:"key"`
 	Endpoint      string             `json:"endpoint"`
@@ -60,18 +66,41 @@ type workerStart struct {
 }
 
 type workerResult struct {
-	ID     string `json:"id"`
-	Output string `json:"output"`
-	Source bool   `json:"source,omitempty"`
+	Spans  []tools.Event `json:"spans,omitempty"`
+	ID     string        `json:"id"`
+	Output string        `json:"output"`
+	Source bool          `json:"source,omitempty"`
 }
 
-// startWorker keeps credentials off argv, out of the environment and away from the tools.
+// startWorker sends credentials over stdin and runs the embedded worker in an isolated directory.
 func (c *Client) startWorker(ctx context.Context, system, user string, definitions []tools.Definition) (*worker, error) {
+	key := c.config.APIKey
+	if c.config.subscription {
+		var err error
+		key, err = planKey(ctx, c.config.Timeout)
+		if err != nil {
+			return nil, err
+		}
+	}
+	w, err := launch(ctx, c.bun)
+	if err != nil {
+		return nil, err
+	}
+	w.step.Start = &workerStart{
+		Activity:     c.show != nil,
+		Subscription: c.config.subscription, Protocol: c.config.Protocol, System: system, User: user, Definitions: definitions,
+		Model: c.config.Model, Key: key, Endpoint: c.config.Endpoint,
+		Effort: c.profile.ReasoningEffort, MaxTokens: c.config.MaxCompletionTokens, RequestLimit: maxRequestBytes, ResponseLimit: maxResponseBytes,
+	}
+	return w, nil
+}
+
+func launch(ctx context.Context, bun string) (*worker, error) {
 	dir, err := os.MkdirTemp("", "diffuse-worker-")
 	if err != nil {
 		return nil, errors.New("Cannot prepare provider worker")
 	}
-	cmd := exec.CommandContext(ctx, c.bun, "--no-install", "--no-env-file", "--eval", workerSource)
+	cmd := exec.CommandContext(ctx, bun, "--no-install", "--no-env-file", "--eval", workerSource)
 	cmd.Dir = dir
 	cmd.Env = []string{"HOME=" + dir, "TMPDIR=" + dir, "DO_NOT_TRACK=1"}
 	in, err := cmd.StdinPipe()
@@ -92,11 +121,6 @@ func (c *Client) startWorker(ctx context.Context, system, user string, definitio
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(nil, maxResponseBytes)
 	w := &worker{cmd: cmd, input: in, output: scanner}
-	w.step.Start = &workerStart{
-		Protocol: c.config.Protocol, System: system, User: user, Definitions: definitions,
-		Model: c.config.Model, Key: c.config.APIKey, Endpoint: c.config.Endpoint,
-		Effort: c.profile.ReasoningEffort, MaxTokens: c.config.MaxCompletionTokens, RequestLimit: maxRequestBytes, ResponseLimit: maxResponseBytes,
-	}
 	return w, nil
 }
 
@@ -107,7 +131,7 @@ func (w *worker) close() {
 	os.RemoveAll(w.cmd.Dir)
 }
 
-// next accepts only complete replies. Never include worker stderr or raw output in reports.
+// next rejects incomplete replies and keeps raw worker output out of reports.
 func (w *worker) next(ctx context.Context, stats *engine.Stats) (turn, error) {
 	stats.Requests++
 	if err := json.NewEncoder(w.input).Encode(w.step); err != nil || !w.output.Scan() {

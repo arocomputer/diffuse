@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -24,7 +23,6 @@ func TestViewOrdersFindingsAndMeasuresCoverageAgainstTheChange(t *testing.T) {
 	if view.Count(report.P0) != 1 || view.Count(report.P1) != 0 || view.Count(report.P2) != 2 || view.Count("") != 2 {
 		t.Fatal("counts", view)
 	}
-	// Only the withheld changed file counts against coverage; a withheld context file does not.
 	if view.Reviewed != 2 || view.Changed != 4 || len(view.Withheld) != 1 || view.Withheld[0].Path != ".env" {
 		t.Fatalf("coverage = %+v", view)
 	}
@@ -41,8 +39,6 @@ func TestViewOfAnOlderRecordWithoutChangedFilesStillLoads(t *testing.T) {
 	}
 }
 
-// A clean tree with an excluded unchanged file is a change with no changed file, not
-// an old record: saved and loaded again, it still shows nothing as withheld.
 func TestSavedEmptyChangeIsNotMistakenForAnOlderRecord(t *testing.T) {
 	result := ReviewResult{ChangedFiles: []string{}, Exclusions: []capture.Exclusion{{Path: ".env", Reason: "sensitive path"}}}
 	data, err := json.Marshal(result)
@@ -55,19 +51,5 @@ func TestSavedEmptyChangeIsNotMistakenForAnOlderRecord(t *testing.T) {
 	}
 	if view := NewView(loaded); len(view.Withheld) != 0 || view.Changed != 0 {
 		t.Fatalf("view = %+v", view)
-	}
-}
-
-func TestReviewRecordsTheCapturedChangedFiles(t *testing.T) {
-	directory := preparationFixture(t)
-	reviewer := &stubInvestigator{report: func(request report.Request) report.Report {
-		return report.Report{Identity: request.Identity, Outcome: report.Partial, Reason: "withheld", ReviewedFiles: []string{"code.go"}}
-	}}
-	result, err := Review(context.Background(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}}, reviewer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.ChangedFiles) != 2 || len(result.Exclusions) != 1 {
-		t.Fatalf("changed %v, exclusions %v", result.ChangedFiles, result.Exclusions)
 	}
 }

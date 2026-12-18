@@ -4,11 +4,8 @@ V2 is under active development. See the [README](README.md) for what exists and 
 does not, and [development](docs/development.md) for the build, test and release process.
 
 **License.** Diffuse is licensed under the [Apache License 2.0](LICENSE). By submitting
-a contribution you agree it is licensed under those terms (Apache-2.0 section 5), and
-you certify the [Developer Certificate of Origin](https://developercertificate.org/):
-sign off every commit with `git commit -s`, which adds a `Signed-off-by:` line with
-your real name and email. Do not contribute code you did not write or are not allowed
-to license this way, and do not copy or translate code from the `v1` branch, which has
+a contribution you agree it is licensed under those terms (Apache-2.0 section 5). Do
+not contribute code you did not write or are not allowed to license this way, and do not copy or translate code from the `v1` branch, which has
 a different license. Direct licensing questions to **legal@aro.computer** and general
 inquiries to **contact@aro.computer**. Report vulnerabilities only through the private
 security channel described below.
@@ -59,6 +56,7 @@ See [development](docs/development.md) for commands and audit-tool setup.
 
 ```sh
 ./x check
+./x unused      # downloads pinned Go analyzers on first use
 go build .
 ./x audit       # additional installed tools; uses advisory network access
 ```
@@ -73,7 +71,8 @@ title such as `fix: reject ambiguous capture inputs`. State the problem, solutio
 validation, and known limitations. Link the issue when there is one. Explain
 checks you could not run; a green unit suite is not a real review.
 
-Branch protection requires PRs and the `v2-ci` gate, up-to-date branches, resolved
+The [main ruleset](.github/rulesets/main.json) requires PRs, [all three required checks](docs/development.md#ci),
+up-to-date branches, resolved
 conversations, and linear history. Do not use admin bypasses, force pushes, or
 direct pushes to protected branches. Maintainers should stage only their own
 explicit paths and must not commit on someone's behalf without authorization.
@@ -82,6 +81,6 @@ explicit paths and must not commit on someone's behalf without authorization.
 
 Include the revision, OS/architecture, command, minimal synthetic reproduction,
 and sanitized output. **Do not attach `.env`, credentials, complete capture
-manifests, private code, or evaluation answers without reviewing them.** Capture
+manifests or private code without reviewing them.** Capture
 manifests contain source excerpts. Use [the security policy](SECURITY.md) for
 vulnerabilities, not a public issue.

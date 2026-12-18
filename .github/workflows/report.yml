@@ -1,7 +1,6 @@
 name: Report
 
-# Keeps one issue open while a workflow below is failing on main, and closes it once
-# that workflow passes again. Add a workflow here when it should be watched.
+# Track failing default-branch workflows in one issue per workflow.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- runs trusted default-branch code and reads only run metadata
     workflows: [CI]

@@ -1,5 +1,3 @@
-// Validation: the final authority on whether a report may be shown.
-
 package report
 
 import (
@@ -17,9 +15,7 @@ func ValidTitle(text string, limit int) bool {
 		!strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' })
 }
 
-// Validate checks revision, coverage and evidence against trusted diff input.
-// It rejects the entire report on invalid data; no silent filtering or model scoring.
-// Declared coverage is not independent proof that an agent actually read the files.
+// Validate rejects the entire report if its identity, coverage or evidence conflicts with the captured request.
 func Validate(request Request, report Report) error {
 	identity := request.Identity
 	if !validSHA(identity.HeadSHA) || !validSHA(identity.BaseSHA) ||
@@ -101,12 +97,18 @@ func Validate(request Request, report Report) error {
 		if report.Outcome == Partial && check == (Recheck{Previous: check.Previous, Status: "unverified"}) {
 			continue
 		}
-		if (check.Status != "fixed" && check.Status != "persists") || !validPath(check.Path) || excluded[check.Path] || check.Line < 1 || strings.TrimSpace(check.Evidence) == "" || strings.TrimSpace(check.Reason) == "" || len(check.Reason) > 500 {
+		validStatus := check.Status == "fixed" || check.Status == "persists" || check.Status == "regressed" && strings.HasPrefix(check.Previous, FixedPrefix)
+		if !validStatus || !validPath(check.Path) || excluded[check.Path] || check.Line < 1 || strings.TrimSpace(check.Evidence) == "" || strings.TrimSpace(check.Reason) == "" || len(check.Reason) > 500 {
 			return fmt.Errorf("invalid prior finding assessment")
 		}
 	}
 	seenFindings := make(map[Finding]bool)
 	for _, finding := range report.Findings {
+		if finding.Recording != "" || finding.VideoBase != "" {
+			if request.Site == "" || CheckSite(request.Site, request.VideoBase) != nil || !recordingName.MatchString(finding.Recording) || finding.VideoBase != request.VideoBase {
+				return fmt.Errorf("invalid browser recording")
+			}
+		}
 		if seenFindings[finding] {
 			return fmt.Errorf("duplicate finding")
 		}
@@ -133,7 +135,6 @@ func Validate(request Request, report Report) error {
 	return nil
 }
 
-// validSHA accepts canonical full-length SHA-1 or SHA-256 Git object IDs.
 func validSHA(value string) bool {
 	if (len(value) != 40 && len(value) != 64) || value != strings.ToLower(value) {
 		return false
@@ -142,12 +143,10 @@ func validSHA(value string) bool {
 	return err == nil
 }
 
-// validDigest accepts a canonical SHA-256 content digest, distinct from Git IDs.
 func validDigest(value string) bool {
 	return len(value) == 64 && validSHA(value)
 }
 
-// validPath accepts only canonical, repository-relative slash paths on every host OS.
 func validPath(value string) bool {
 	return value != "" && value != "." && value != ".." &&
 		!path.IsAbs(value) && !strings.HasPrefix(value, "../") &&

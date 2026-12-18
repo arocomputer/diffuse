@@ -1,6 +1,3 @@
-// The pull request's one summary comment, created or edited in place, and the Markdown
-// helpers every body shares.
-
 package github
 
 import (
@@ -14,12 +11,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine"
 )
 
-// publishSummary creates the pull request's one summary comment or edits it in place,
-// carrying the count of reviews published so far forward. The newest trusted summary
-// (last in list order) is the one edited. A summary GitHub refuses to edit (another
-// identity wrote it under the same login, or the token lost the right) is left alone
-// and a new one is created, so the run still publishes; being newer, that successor
-// is the one every later run edits, so the old one is not retried and multiplied.
 func (c *client) publishSummary(ctx context.Context, result engine.ReviewResult, view engine.View) error {
 	comments, err := c.list(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number))
 	if err != nil {
@@ -32,22 +23,29 @@ func (c *client) publishSummary(ctx context.Context, result engine.ReviewResult,
 		}
 	}
 	repo := c.target.repositoryURL()
+	reviews := 0
 	if newest != nil {
-		reviews := 0
 		if match := reviewsMarker.FindStringSubmatch(newest.Body); match != nil {
 			reviews, _ = strconv.Atoi(match[1])
 		}
 		status, err := c.send(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", c.target.Repo, newest.ID), map[string]any{"body": renderSummary(result, view, repo, reviews+1)})
-		if err == nil || status < 400 {
+		if status != http.StatusForbidden && status != http.StatusNotFound {
 			return err
 		}
 	}
-	_, err = c.post(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number), map[string]any{"body": renderSummary(result, view, repo, 1)})
+	_, err = c.post(ctx, fmt.Sprintf("/repos/%s/issues/%d/comments", c.target.Repo, c.target.Number), map[string]any{"body": renderSummary(result, view, repo, reviews+1)})
 	return err
 }
 
-// repositoryURL maps the configured REST endpoint to its GitHub web origin.
-// Enterprise Server serves its REST API under /api/v3 on the same host.
+// PullRequestURL links only a review of the exact PR head.
+func (t Target) PullRequestURL(head string) string {
+	if t.Number < 1 || head != t.HeadSHA || !commitSHA.MatchString(head) {
+		return ""
+	}
+	return fmt.Sprintf("%s/pull/%d", t.repositoryURL(), t.Number)
+}
+
+// Enterprise Server serves the REST API and web UI on the same host.
 func (t Target) repositoryURL() string {
 	endpoint, err := url.Parse(t.API)
 	if err != nil || endpoint.Host == "" {
@@ -59,7 +57,6 @@ func (t Target) repositoryURL() string {
 	return endpoint.Scheme + "://" + endpoint.Host + "/" + t.Repo
 }
 
-// renderSummary adds publication metadata outside the reusable Markdown body.
 func renderSummary(result engine.ReviewResult, view engine.View, repo string, reviews int) string {
 	body := markdown(result, view, repo)
 	footer := fmt.Sprintf("<sub>Review %d · `%.8s`</sub>\n\n%s<!-- diffuse:reviews:%d -->", reviews, result.Report.Identity.HeadSHA, summaryMarker, reviews)
@@ -77,7 +74,6 @@ func truncate(body, marker string) string {
 	return body + marker
 }
 
-// cell makes text safe inside a Markdown table cell.
 func cell(text string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "|", "\\|"), "\n", " ")
 }
@@ -87,7 +83,6 @@ func firstLine(text string) string {
 	return line
 }
 
-// count is "1 issue", "2 issues", "3 new issues".
 func count(n int, noun string) string {
 	if n == 1 {
 		return "1 " + noun
@@ -95,16 +90,14 @@ func count(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
-// safe makes model-written text harmless in GitHub Markdown: no mentions, no remote
-// images or media (Markdown or raw HTML tags, in any case), no HTML comments (which
-// could forge a marker).
+// safe neutralizes mentions, embedded media and forged markers in untrusted Markdown.
 func safe(text string, limit int) string {
 	if len(text) > limit {
 		text = text[:limit] + "…"
 	}
-	text = strings.ReplaceAll(text, "@", "@​")
-	text = strings.ReplaceAll(text, "![", "!​[")
-	text = strings.ReplaceAll(text, "<!--", "<​!--")
-	text = remoteTag.ReplaceAllString(text, "<​$1")
+	text = strings.ReplaceAll(text, "@", "@\u200b")
+	text = strings.ReplaceAll(text, "![", "!\u200b[")
+	text = strings.ReplaceAll(text, "<!--", "<\u200b!--")
+	text = remoteTag.ReplaceAllString(text, "<\u200b$1")
 	return strings.ToValidUTF8(text, "�")
 }

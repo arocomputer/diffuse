@@ -8,24 +8,17 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// View is the one shape every renderer (terminal, GitHub, JSON consumers) shows of a
-// result: findings in display order, counts per severity and coverage measured against
-// the captured change. Renderers differ in presentation, never in facts.
+// View orders findings and measures coverage against the captured change.
 type View struct {
 	// Findings ordered by severity (P0, P1, P2, unrated), then path and line.
 	Findings []report.Finding
-	// Reviewed counts fully inspected files. Partial counts other files
-	// with some changed lines inspected. Changed includes withheld paths.
+	// Reviewed counts fully inspected files. Partial counts files inspected in part.
 	Reviewed, Partial, Changed int
-	// Withheld lists changed files kept from the reviewer, with reasons. For a result
-	// saved before changed_files existed (nil, not empty) it lists every exclusion,
-	// since the two cannot be told apart.
-	Withheld []capture.Exclusion
-	// Verification summarizes the optional second pass in older saved reviews.
+	// Withheld includes all exclusions for records predating changed_files.
+	Withheld     []capture.Exclusion
 	Verification string
 }
 
-// NewView derives the shared view from a result.
 func NewView(result ReviewResult) View {
 	view := View{Findings: append([]report.Finding(nil), result.Report.Findings...), Reviewed: len(result.Report.ReviewedFiles), Partial: len(result.Report.PartialFiles), Changed: len(result.ChangedFiles)}
 	sort.SliceStable(view.Findings, func(i, j int) bool {

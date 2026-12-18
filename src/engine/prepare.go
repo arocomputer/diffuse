@@ -1,9 +1,4 @@
-// Package engine is the review workflow and what renderers read: Prepare captures a
-// change (package capture), withholds what must not leave the machine and pins the
-// change's identity; Review runs an Investigator over it and accepts its report only
-// after package report validates it; View is the one shape every renderer shows. It
-// imports only its two subpackages and must not touch the user's index, run repository
-// hooks or decide what is true itself.
+// Package engine prepares a captured change, runs a review and validates the result.
 package engine
 
 import (
@@ -17,38 +12,40 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// Preparation selects local input and operator disclosure rules.
 type Preparation struct {
-	Capture    capture.Options
-	Disclosure capture.Policy
-	// Instructions is optional operator guidance, at most MaxInstructions bytes.
-	Instructions string
-	// Reported is what earlier runs already posted on the pull request, one
-	// "path:line title" entry each without control characters, at most MaxReported
-	// bytes in all. It becomes the request's data field of the same name, apart from
-	// the instructions, so the reviewer avoids repeating a finding without ever
-	// taking comment text as guidance.
+	Capture         capture.Options
+	Disclosure      capture.Policy
+	Instructions    string
+	LocalRules      string
+	Feedback        []report.Feedback
+	Site, VideoBase string
+	Verify          bool
+	// Reported contains untrusted findings from a prior review.
 	Reported []string
 }
 
-// MaxInstructions bounds operator guidance so it cannot crowd out the change;
-// MaxReported bounds the list of findings already on the pull request the same way.
+// MaxInstructions and MaxReported bound operator guidance and prior findings in bytes.
 const (
 	MaxInstructions = 4000
 	MaxReported     = 4 << 10
 )
 
-// Prepared owns frozen admitted context held in memory; it holds no files.
+// Prepared holds the admitted snapshot and exclusions for one review.
 type Prepared struct {
 	snapshot   capture.Snapshot
 	exclusions []capture.Exclusion
 }
 
-// Prepare captures and filters source without invoking any agent.
-// Both local and future server workflows must pass through this boundary.
+// Prepare captures the change and applies disclosure policy before any provider call.
 func Prepare(ctx context.Context, directory string, options Preparation) (*Prepared, error) {
 	if len(options.Instructions) > MaxInstructions || strings.ContainsRune(options.Instructions, 0) || !utf8.ValidString(options.Instructions) {
 		return nil, fmt.Errorf("instructions must be valid text of at most %d bytes", MaxInstructions)
+	}
+	if err := report.CheckSite(options.Site, options.VideoBase); err != nil {
+		return nil, err
+	}
+	if err := capture.CheckGuidance(options.LocalRules); err != nil {
+		return nil, err
 	}
 	size := 0
 	for _, entry := range options.Reported {
@@ -68,6 +65,23 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	admitted.Request.LocalRules = strings.TrimSpace(options.LocalRules)
+	admitted.Request.Site, admitted.Request.VideoBase = options.Site, options.VideoBase
+	admitted.Request.Verify = options.Verify
+	remaining := MaxInstructions
+	for _, note := range options.Feedback {
+		if !note.Valid() || capture.CheckGuidance(note.Reason) != nil {
+			return nil, fmt.Errorf("invalid local feedback")
+		}
+		if _, ok := admitted.Diffs[note.Path]; !ok {
+			continue
+		}
+		remaining -= len(note.Path) + len(note.Reason)
+		if remaining < 0 {
+			break
+		}
+		admitted.Request.Feedback = append(admitted.Request.Feedback, note)
+	}
 	admitted.Request.Instructions = strings.TrimSpace(options.Instructions)
 	admitted.Request.Reported = append([]string(nil), options.Reported...)
 	return &Prepared{snapshot: admitted, exclusions: exclusions}, nil
@@ -80,6 +94,7 @@ func (p *Prepared) Request() report.Request {
 	r.ExcludedFiles = append([]string(nil), r.ExcludedFiles...)
 	r.Lines = append([]report.ChangedLine(nil), r.Lines...)
 	r.ScopedGuidance = append([]report.DirectoryGuide(nil), r.ScopedGuidance...)
+	r.Feedback = append([]report.Feedback(nil), r.Feedback...)
 	r.Reported = append([]string(nil), r.Reported...)
 	return r
 }
@@ -96,7 +111,6 @@ func (p *Prepared) Exclusions() []capture.Exclusion {
 // not used, or is empty when it was used or absent.
 func (p *Prepared) GuidanceIgnored() string { return p.snapshot.GuidanceIgnored }
 
-// SkippedGuides lists unusable directory advice for the operator.
 func (p *Prepared) SkippedGuides() []capture.Exclusion {
 	return append([]capture.Exclusion(nil), p.snapshot.SkippedGuides...)
 }
@@ -120,8 +134,8 @@ func (p *Prepared) Validate(rep report.Report) error {
 		if ref == (report.Citation{}) {
 			continue
 		}
-		if _, ok := p.snapshot.Files[ref.Path].Line(ref.Line); !ok {
-			return fmt.Errorf("supporting line is absent from admitted head")
+		if !p.snapshot.Files[ref.Path].CallerLine(ref.Path, ref.Line) {
+			return fmt.Errorf("supporting line is absent or lacks caller code on admitted head")
 		}
 	}
 	return nil

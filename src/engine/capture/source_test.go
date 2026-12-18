@@ -50,7 +50,7 @@ func TestSearchIsLiteralDeterministicAndExplicitlyBounded(t *testing.T) {
 }
 
 func TestOverlongLinesDoNotBlockPaginationOrHideLaterMatches(t *testing.T) {
-	long := strings.Repeat("x", maxToolBytes+1)
+	long := strings.Repeat("x", MaxToolBytes+1)
 	source := NewSource(Snapshot{Files: map[string]File{"a": {Content: []byte("before\n" + long + "\nxafter\n")}}})
 	ctx := context.Background()
 	window, err := source.Read(ctx, "head", "a", 1, 3)

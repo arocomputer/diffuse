@@ -13,12 +13,14 @@ import (
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-// Run handles one management command: args[0] names it and the rest are its arguments.
+// Run dispatches management commands with the command name in args[0].
 func Run(args []string, stdout, stderr io.Writer) int {
 	rest := args[1:]
 	switch args[0] {
-	case "auth":
-		return auth(rest, stdout, stderr)
+	case "settings":
+		return settings(rest, stdout, stderr)
+	case "login", "logout":
+		return account(args[0], rest, stdout, stderr)
 	case "setup":
 		return setup(rest, stdout, stderr)
 	case "doctor":
@@ -34,7 +36,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-// setup validates a provider before replacing the local configuration.
 func setup(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("setup", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -64,7 +65,7 @@ func setup(args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "diffuse setup: pass --provider ("+providerIDs()+" or custom)")
 			return 2
 		}
-		t.Heading("diffuse setup")
+		t.Header("setup")
 		var err error
 		if profile, err = chooseProvider(terminalPicker(t), ask, *model); err != nil {
 			fmt.Fprintln(stderr, "diffuse setup:", err)
@@ -89,27 +90,40 @@ func setup(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse setup:", err)
 		return 2
 	}
+	label := "Ready"
 	if resolved.NeedsKey() {
 		key, source, err := resolved.Credential()
+		if t.Interactive() && (key == "" || err != nil) {
+			label = "Configured"
+		}
 		if err != nil {
 			t.Warn("Cannot read saved key", err.Error())
+		} else if key == "" && resolved.Provider == config.ChatGPT {
+			t.Warn(source, "")
 		} else if key == "" {
 			t.Warn(source, "export "+resolved.APIKeyEnv+" to use an environment key")
 		} else {
 			t.OK(source, "")
 		}
 	}
+	t.OK(label, reviewerLabel(t, resolved))
 	t.Blank()
-	t.OK("Ready", ReviewerName(resolved))
-	t.Blank()
-	t.Say("%s", t.Bold("Next"))
-	t.Say("  %s  %s", t.Code("diffuse review --dry-run"), t.Dim("see what a review would send, and to whom"))
-	t.Say("  %s            %s", t.Code("diffuse review"), t.Dim("review your changes"))
+	t.Say("%s  %s", t.Code("diffuse review --dry-run"), t.Dim("Preview files and destination"))
 	t.Blank()
 	return 0
 }
 
-// providerIDs lists the presets accepted by setup.
+func reviewerLabel(t *term.Term, s config.Settings) string {
+	if !t.Interactive() {
+		return ReviewerName(s)
+	}
+	label := s.Provider + "/" + term.Text(s.Model)
+	if s.Provider == config.Custom {
+		label += " · " + term.Text(s.Endpoint)
+	}
+	return label
+}
+
 func providerIDs() string {
 	var ids []string
 	for _, p := range config.All() {

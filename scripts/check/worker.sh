@@ -8,7 +8,9 @@ fi
 ./node_modules/.bin/tsc
 bun -e '
   const pkg = await Bun.file("node_modules/@arocomputer/ai/package.json").json()
-  if (pkg.license !== "Apache-2.0" || pkg.version !== "0.1.0" || Object.keys(pkg.dependencies ?? {}).length)
+  const version = (await Bun.file("scripts/release/sbom/ai.version").text()).trim()
+  if (pkg.name !== "@arocomputer/ai" || pkg.license !== "Apache-2.0" || pkg.version !== version ||
+      Object.keys(pkg.dependencies ?? {}).length || Object.keys(pkg.optionalDependencies ?? {}).length)
     throw Error("Review AI dependencies, NOTICE and the SBOM before upgrading")
 '
 library=node_modules/@arocomputer/ai

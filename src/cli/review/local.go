@@ -1,0 +1,109 @@
+package review
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/capture"
+	"github.com/arocomputer/diffuse/src/engine/report"
+	"github.com/arocomputer/diffuse/src/store/home"
+	"github.com/arocomputer/diffuse/src/store/reviews"
+)
+
+func localStore(ctx context.Context) (*reviews.Store, error) {
+	root, _, err := capture.Locate(ctx, ".")
+	if err != nil {
+		return nil, err
+	}
+	return reviews.Open(root)
+}
+
+func (o options) local(ctx context.Context, input *engine.Preparation) error {
+	if o.publish || o.noLocal {
+		return nil
+	}
+	dir, err := home.Dir()
+	if err != nil {
+		return err
+	}
+	data, err := home.ReadFile(filepath.Join(dir, "rules.md"), capture.MaxGuidanceBytes)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("cannot read personal rules: %w", err)
+	}
+	input.LocalRules = string(data)
+	store, err := localStore(ctx)
+	if err != nil {
+		return err
+	}
+	if input.Feedback, err = store.Feedback(); err != nil {
+		return err
+	}
+	if o.recheck == "" {
+		return nil
+	}
+	record, err := store.Get(o.recheck)
+	if err != nil {
+		return err
+	}
+	if record.Result == nil {
+		return fmt.Errorf("review has no result")
+	}
+	for _, f := range record.Result.Report.Findings {
+		entry := fmt.Sprintf("%s:%d%s %s", f.Path, f.Line, f.SideLabel(), f.Title)
+		input.Reported = append(input.Reported, entry)
+	}
+	for _, check := range record.Result.Report.Rechecks {
+		entry := strings.TrimPrefix(check.Previous, report.FixedPrefix)
+		if check.Status == "fixed" || check.Status == "unverified" && strings.HasPrefix(check.Previous, report.FixedPrefix) {
+			entry = report.FixedPrefix + entry
+		}
+		input.Reported = append(input.Reported, entry)
+	}
+	if len(input.Reported) == 0 {
+		return fmt.Errorf("review has no findings to recheck")
+	}
+	return nil
+}
+
+func feedback(args []string, out, stderr io.Writer) int {
+	if !(len(args) == 3 && args[2] == "clear" || len(args) == 4 && (args[2] == "accept" || args[2] == "dismiss")) {
+		fmt.Fprintln(stderr, "Usage: diffuse review feedback ID NUMBER {accept|dismiss} 'reason'  or  diffuse review feedback ID NUMBER clear")
+		return 2
+	}
+	index, err := strconv.Atoi(args[1])
+	if err != nil || index < 1 {
+		return 2
+	}
+	store, err := localStore(context.Background())
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 3
+	}
+	record, err := store.Get(args[0])
+	if err != nil || record.Result == nil || index > len(record.Result.Report.Findings) {
+		fmt.Fprintln(stderr, "No matching saved review and finding number")
+		return 2
+	}
+	var reason string
+	if len(args) == 4 {
+		reason = strings.TrimSpace(args[3])
+		if err := capture.CheckGuidance(reason); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+	}
+	f := engine.NewView(*record.Result).Findings[index-1]
+	if err := store.SetFeedback(f, args[2], reason); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 3
+	}
+	fmt.Fprintf(out, "Updated local feedback for finding %d on review %s.\n", index, record.ID)
+	return 0
+}

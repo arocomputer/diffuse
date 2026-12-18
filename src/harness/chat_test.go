@@ -15,16 +15,15 @@ import (
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
+	"github.com/arocomputer/diffuse/src/harness/tools"
 )
 
-// reviewInput supplies a frozen disclosed change, not evaluator labels or a model call.
 func reviewInput() (report.Request, *capture.Source) {
 	r := report.Request{Identity: report.ChangeIdentity{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), WorkspaceDigest: strings.Repeat("c", 64), DiffDigest: strings.Repeat("d", 64), ContextDigest: strings.Repeat("e", 64)}, ChangedFiles: []string{"code.go"}, Lines: []report.ChangedLine{{Path: "code.go", Line: 1, Text: "after"}}}
 	s := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Mode: "100644", Content: []byte("after\n")}}, Diffs: map[string]string{"code.go": "--- /dev/null\n+++ b/code.go\n@@ -0,0 +1 @@\n+after\n"}})
 	return r, s
 }
 
-// The scripted model's calls.
 const (
 	readHead   = `{"side":"head","path":"code.go","start":1,"count":200}`
 	searchHead = `{"side":"head","query":"after","path_prefix":""}`
@@ -36,7 +35,6 @@ func reportArgs(evidence string) string {
 	return `{"side":"head","path":"code.go","line":1,"title":"Example defect","body":"Example failure conditions","severity":"P1","evidence":"` + evidence + `","support":null}`
 }
 
-// chatTurn is a Chat Completions reply asking for calls, with usage.
 func chatTurn(calls ...call) string {
 	list := make([]map[string]any, len(calls))
 	for i, c := range calls {
@@ -46,21 +44,23 @@ func chatTurn(calls ...call) string {
 	return "data: " + string(data) + "\n\ndata: [DONE]\n\n"
 }
 
-// chatText is a Chat Completions reply that stops with text.
 func chatText(text string) string {
 	data, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "delta": map[string]any{"role": "assistant", "content": text}}}})
 	return "data: " + string(data) + "\n\ndata: [DONE]\n\n"
 }
 
-// replay serves scripted SSE turns on loopback and records the worker's requests.
 func replay(t *testing.T, config Config, turns ...string) (engine.Result, [][]byte) {
 	t.Helper()
 	request, source := reviewInput()
 	return replayInput(t, config, request, source, turns...)
 }
 
-// replayInput accepts a custom captured change for context and evidence tests.
 func replayInput(t *testing.T, config Config, request report.Request, source *capture.Source, turns ...string) (engine.Result, [][]byte) {
+	t.Helper()
+	return replayActivity(t, config, request, source, nil, turns...)
+}
+
+func replayActivity(t *testing.T, config Config, request report.Request, source *capture.Source, show func(Activity), turns ...string) (engine.Result, [][]byte) {
 	t.Helper()
 	var bodies [][]byte
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +94,7 @@ func replayInput(t *testing.T, config Config, request report.Request, source *ca
 		server.Close()
 		t.Fatal(err)
 	}
-	result := client.Run(t.Context(), request, source, nil)
+	result := client.WithActivity(show).Run(t.Context(), request, source)
 	server.Close()
 	if err := report.Validate(request, result.Report); err != nil {
 		t.Fatal(err)
@@ -102,7 +102,6 @@ func replayInput(t *testing.T, config Config, request report.Request, source *ca
 	return result, bodies
 }
 
-// chatMessages decodes the transcript sent to the next provider turn.
 func chatMessages(t *testing.T, body []byte) []struct{ Role, Content string } {
 	t.Helper()
 	var req struct {
@@ -116,23 +115,92 @@ func chatMessages(t *testing.T, body []byte) []struct{ Role, Content string } {
 
 func TestOldSourceLeavesContextWithoutLosingCoverage(t *testing.T) {
 	request, _ := reviewInput()
-	data := "after\n" + strings.Repeat("x", 51000) + "\n"
-	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Content: []byte(data)}}})
+	data := "after\n" + strings.Repeat("x", 51000) + "\n" + strings.Repeat("y", 51000) + "\n"
+	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Content: []byte(data)}},
+		Diffs: map[string]string{"code.go": "@@ -0,0 +1 @@\n+after\n"}})
+	const large = `{"side":"head","path":"code.go","start":2,"count":1}`
 	r, bodies := replayInput(t, Config{}, request, source,
-		chatTurn(call{"1", "read", readHead}),
-		chatTurn(call{"2", "read", readHead}, call{"3", "read", readHead}, call{"4", "read", readHead}),
+		chatTurn(call{"1", "read", `{"side":"head","path":"code.go","start":1,"count":1}`}),
+		chatTurn(call{"2", "read", large}, call{"3", "read", strings.Replace(large, `"start":2`, `"start":3`, 1)}),
 		chatTurn(call{"5", "report", reportArgs("after")}, call{"6", "finish", finishOne}))
 	if !r.Concluded || len(bodies) != 3 || len(r.Report.Findings) != 1 {
 		t.Fatalf("review: %+v", r)
 	}
 	last := chatMessages(t, bodies[2])
-	if len(last) != 8 || !strings.Contains(last[3].Content, "Older source omitted") {
+	if len(last) < 7 || strings.Contains(last[1].Content, "+after") || !strings.Contains(last[3].Content, "Older source omitted") {
 		t.Fatal("earliest result was not compacted")
 	}
-	for _, item := range last[5:] {
+	for _, item := range last[5:7] {
 		if item.Role != "tool" || len(item.Content) < 51000 {
 			t.Fatal("latest batch lost source")
 		}
+	}
+}
+
+func TestParallelInspectionsApplyEvidenceInCallOrder(t *testing.T) {
+	request, _ := reviewInput()
+	request.Lines = append(request.Lines, report.ChangedLine{Path: "code.go", Line: 2, Text: "second"})
+	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Content: []byte("after\nsecond\n")}}})
+	var log strings.Builder
+	session := tools.NewSession(source, request, &log)
+	batch := turn{Calls: []call{
+		{"1", "read", `{"side":"head","path":"code.go","start":1,"count":1}`},
+		{"2", "diff", `{"path":"","start":1,"count":1}`},
+		{"3", "search", `{"side":"head","query":"second","context":1}`},
+		{"4", "read", `{"side":"head","path":"code.go","start":2,"count":1}`},
+		{"5", "search", searchHead},
+		{"6", "read", `{"side":"head","path":"missing","start":1,"count":1}`},
+	}}
+	results, err := batch.dispatch(t.Context(), session, nil)
+	if err != nil || len(results) != 6 || results[1].ID != "2" || !strings.Contains(results[1].Output, "+second") ||
+		!strings.HasPrefix(results[5].Output, "error:") || session.Coverage().Repeated != 3 {
+		t.Fatal(results, err)
+	}
+	events := json.NewDecoder(strings.NewReader(log.String()))
+	for _, want := range []string{"read", "diff", "search", "read"} {
+		var event tools.Event
+		if events.Decode(&event) != nil || event.Type != want {
+			t.Fatal(log.String())
+		}
+	}
+}
+
+func TestOverlappingReadsKeepThePrefixAndRestoreEvictedLines(t *testing.T) {
+	request, _ := reviewInput()
+	shared := strings.Repeat("ü", 50)
+	source := capture.NewSource(capture.Snapshot{
+		BaseFiles: map[string]capture.File{"code.go": {Content: []byte("before\n" + shared + "\n")}},
+		Files:     map[string]capture.File{"code.go": {Content: []byte("after\n" + shared + "\nmore\n" + strings.Repeat("x", 65300))}},
+	})
+	const base = `{"side":"base","path":"code.go","start":1,"count":2}`
+	const first = `{"side":"head","path":"code.go","start":1,"count":2}`
+	const next = `{"side":"head","path":"code.go","start":2,"count":2}`
+	const big = `{"side":"head","path":"code.go","start":4,"count":1}`
+	r, bodies := replayInput(t, Config{}, request, source,
+		chatTurn(call{"1", "read", base}, call{"2", "read", first}),
+		chatTurn(call{"3", "read", next}),
+		chatTurn(call{"4", "read", big}),
+		chatTurn(call{"5", "finish", finishDone}))
+	if !r.Concluded || len(bodies) != 4 {
+		t.Fatal(r.Report)
+	}
+	previous := chatMessages(t, bodies[1])
+	middle := chatMessages(t, bodies[2])
+	if !strings.Contains(middle[3].Content, shared) || !strings.Contains(middle[4].Content, shared) || previous[4] != middle[4] ||
+		strings.Contains(middle[6].Content, shared) || !strings.Contains(middle[6].Content, "Lines 2-2") ||
+		!strings.HasSuffix(middle[6].Content, "3\tmore\n[truncated: continue at start=4]") {
+		t.Fatal("overlap changed another side, previous output or continuation")
+	}
+	last := chatMessages(t, bodies[3])
+	if !strings.Contains(last[4].Content, "Older source omitted") || !strings.Contains(last[6].Content, shared) {
+		t.Fatal("overlap pointed to evicted source")
+	}
+}
+
+func TestInitialDiffCanSupportAFirstTurnDecision(t *testing.T) {
+	r, bodies := replay(t, Config{MaxRequests: 1}, chatTurn(call{"1", "report", reportArgs("after")}, call{"2", "finish", finishOne}))
+	if !r.Concluded || len(bodies) != 1 || r.Report.Outcome != report.Completed || len(r.Report.Findings) != 1 || r.Stats.ToolCalls != 2 {
+		t.Fatal(r.Report)
 	}
 }
 
@@ -195,13 +263,21 @@ func TestRefusedReportWithdrawsEveryFinishInItsTurn(t *testing.T) {
 	}
 }
 
-// A second finish must not override a partial verdict in the same response.
 func TestConflictingFinishesLeaveTheReviewOpen(t *testing.T) {
 	r, _ := replay(t, Config{MaxRequests: 2},
 		chatTurn(call{"1", "read", readHead}),
 		chatTurn(call{"2", "finish", `{"new_findings":0,"outcome":"partial","reason":"need context","title":"Update the example behavior","summary":"Still investigating."}`}, call{"3", "finish", finishDone}))
 	if r.Concluded || r.Report.Outcome != report.Partial || r.Report.Summary != "" || strings.Contains(r.Log, `"type":"finish"`) {
 		t.Fatalf("conflicting finishes: %+v", r)
+	}
+}
+
+func TestDeadlineReservesTimeForFinishWithRequestsStillAvailable(t *testing.T) {
+	req, source := reviewInput()
+	coverage := tools.NewSession(source, req, nil).Coverage()
+	notice := budgetNotice(coverage, 20, 80, 15, 15*time.Second, 20*time.Second)
+	if !strings.Contains(notice, "finish now") || strings.Contains(notice, "Call diff") || strings.Contains(notice, "reread") {
+		t.Fatal(notice)
 	}
 }
 
@@ -264,7 +340,7 @@ func TestInvalidBatchNeverExecutesItsFirstCall(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, _ := replay(t, Config{}, chatTurn(first, last))
-			if r.Report.Outcome != report.Failed || r.Stats.ToolCalls != 0 {
+			if r.Report.Outcome != report.Partial || r.Concluded || r.Stats.ToolCalls != 0 || strings.Contains(r.Log, `"type":"read"`) {
 				t.Fatalf("review: %+v", r)
 			}
 		})
@@ -274,11 +350,11 @@ func TestInvalidBatchNeverExecutesItsFirstCall(t *testing.T) {
 func TestReviewBudgets(t *testing.T) {
 	read := chatTurn(call{"1", "read", readHead})
 	r, _ := replay(t, Config{MaxRequests: 1}, read)
-	if r.Report.Outcome != report.Partial || !strings.Contains(r.Report.Reason, "budget") || r.Stats.Requests != 1 {
+	if r.Report.Outcome != report.Partial || r.Concluded || !strings.Contains(r.Report.Reason, "budget") || r.Stats.Requests != 1 {
 		t.Fatal(r.Report)
 	}
 	r, _ = replay(t, Config{MaxToolCalls: 1}, chatTurn(call{"1", "read", readHead}, call{"2", "search", searchHead}))
-	if r.Report.Outcome != report.Failed || r.Stats.ToolCalls != 0 {
+	if r.Report.Outcome != report.Partial || r.Concluded || r.Stats.ToolCalls != 0 || strings.Contains(r.Log, `"type":"read"`) {
 		t.Fatal(r.Report)
 	}
 }
@@ -290,7 +366,7 @@ func TestOversizedInputFailsBeforeDisclosure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := client.Run(t.Context(), request, source, nil)
+	r := client.Run(t.Context(), request, source)
 	if r.Report.Outcome != report.Failed || r.Stats.Requests != 0 {
 		t.Fatal(r.Report)
 	}
@@ -310,7 +386,7 @@ func TestProviderRedirectsAndErrorsStayPrivate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result := client.Run(t.Context(), request, source, nil)
+		result := client.Run(t.Context(), request, source)
 		server.Close()
 		data, _ := json.Marshal(result)
 		if calls.Load() != 1 || result.Report.Outcome != report.Failed || strings.Contains(string(data)+result.Log, "private response") || strings.Contains(string(data)+result.Log, "fake-key") {
@@ -339,8 +415,167 @@ func TestCancellationStopsWorkerDuringStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	request, source := reviewInput()
-	r := client.Run(ctx, request, source, nil)
+	r := client.Run(ctx, request, source)
 	if r.Report.Outcome != report.Cancelled {
 		t.Fatal(r.Report)
+	}
+}
+
+func TestUnreadPagesShareOneTurnAndOnlyCurrentProgressIsReplayed(t *testing.T) {
+	req, source := reviewInput()
+	req.ChangedFiles = append(req.ChangedFiles, "gone.go", "withheld.txt")
+	req.ExcludedFiles = []string{"withheld.txt"}
+	req.Lines = append(req.Lines, report.ChangedLine{Path: "gone.go", Line: 1, Removed: true, Text: "old"}, report.ChangedLine{Path: "gone.go", Line: 2, Removed: true, Text: "other"})
+	const page = `{"path":"","start":1,"count":1}`
+	result, bodies := replayInput(t, Config{}, req, source,
+		chatTurn(call{"1", "diff", page}, call{"2", "diff", page}),
+		chatTurn(call{"3", "read", readHead}),
+		chatTurn(call{"4", "finish", finishDone}))
+	if !result.Concluded || result.Report.Outcome != report.Partial || len(result.Report.ReviewedFiles) != 2 {
+		t.Fatal(result.Report)
+	}
+	first := chatMessages(t, bodies[0])[1].Content
+	if !strings.Contains(first, "+after") || strings.Contains(first, "withheld.txt") || !strings.Contains(string(bodies[0]), "2 unread changed lines") {
+		t.Fatal(first)
+	}
+	second := chatMessages(t, bodies[1])
+	if second[1].Content != first || !strings.Contains(second[3].Content, "-old") || !strings.Contains(second[4].Content, "-other") {
+		t.Fatal(second)
+	}
+	last := string(bodies[2])
+	if strings.Count(last, "Remaining budget") != 1 || !strings.Contains(last, "2 of 2 admitted") || strings.Contains(last, "2 unread changed lines") {
+		t.Fatal("stale coverage reminder")
+	}
+}
+
+func TestFinalInspectionWithoutAnotherRequestEarnsNoCoverage(t *testing.T) {
+	req, source := reviewInput()
+	req.ChangedFiles = append(req.ChangedFiles, "gone.go")
+	req.Lines = append(req.Lines, report.ChangedLine{Path: "gone.go", Line: 1, Removed: true, Text: "old"})
+	result, _ := replayInput(t, Config{MaxRequests: 2}, req, source,
+		chatTurn(call{"1", "read", readHead}),
+		chatTurn(call{"2", "diff", `{"path":"","start":1,"count":200}`}))
+	if result.Report.Outcome != report.Partial || len(result.Report.ReviewedFiles) != 1 || result.Report.ReviewedFiles[0] != "code.go" {
+		t.Fatal(result.Report)
+	}
+}
+
+func TestRepeatedInspectionLoopStopsPartial(t *testing.T) {
+	result, bodies := replay(t, Config{}, chatTurn(call{"1", "read", readHead}), chatTurn(call{"2", "read", readHead}), chatTurn(call{"3", "read", readHead}))
+	if result.Concluded || result.Report.Outcome != report.Partial || len(bodies) != 3 || result.Stats.ToolCalls != 2 || !strings.Contains(result.Report.Reason, "Repeated inspection") {
+		t.Fatal(result)
+	}
+	var closing struct {
+		Tools []struct{ Function struct{ Name string } }
+	}
+	if err := json.Unmarshal(bodies[2], &closing); err != nil {
+		t.Fatal(err)
+	}
+	if len(closing.Tools) != 2 || closing.Tools[0].Function.Name != "report" || closing.Tools[1].Function.Name != "finish" {
+		t.Fatalf("unexpected tools after repeated reads: %v", closing.Tools)
+	}
+}
+
+func TestReadsReuseVisibleDiffAndSearchLinesOnTheSameSide(t *testing.T) {
+	req, _ := reviewInput()
+	added := strings.Repeat("a", 80)
+	match := strings.Repeat("b", 80)
+	req.Lines[0].Text = added
+	source := capture.NewSource(capture.Snapshot{
+		Files: map[string]capture.File{"code.go": {Content: []byte(added + "\n" + match + "\nlast\n")}},
+		Diffs: map[string]string{"code.go": "@@ -0,0 +1 @@\n+" + added + "\n"},
+	})
+	r, bodies := replayInput(t, Config{}, req, source,
+		chatTurn(call{"1", "search", `{"side":"head","mode":"literal","query":"last","path_prefix":"","context":1,"offset":0}`}),
+		chatTurn(call{"2", "read", readHead}), chatTurn(call{"3", "finish", finishDone}))
+	if !r.Concluded || len(bodies) != 3 {
+		t.Fatal(r.Report)
+	}
+	messages := chatMessages(t, bodies[2])
+	if !strings.Contains(messages[1].Content, added) || !strings.Contains(messages[3].Content, match) || !strings.Contains(messages[5].Content, "Lines 1-3 shown above") {
+		t.Fatal("failed to reuse evidence across inspections")
+	}
+}
+
+func TestExtraInspectionIsRefusedWithoutLosingTheBatch(t *testing.T) {
+	var calls []call
+	for _, id := range strings.Fields("a b c d e f g h i") {
+		calls = append(calls, call{id, "read", readHead})
+	}
+	r, bodies := replay(t, Config{}, chatTurn(calls...), chatTurn(call{"j", "finish", finishDone}))
+	if !r.Concluded || len(bodies) != 2 || strings.Count(r.Log, `"type":"read"`) != 8 || r.Stats.ToolCalls != 10 {
+		t.Fatal(r)
+	}
+	messages := chatMessages(t, bodies[1])
+	if !strings.Contains(messages[11].Content, "Inspection skipped") {
+		t.Fatal("missing refusal for ninth call")
+	}
+}
+
+func TestFreshEvidenceKeepsInspectionsAvailable(t *testing.T) {
+	req, _ := reviewInput()
+	src := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Content: []byte("after\nnext\n")}}, Diffs: map[string]string{"code.go": "@@ -0,0 +1 @@\n+after\n"}})
+	r, bodies := replayInput(t, Config{}, req, src, chatTurn(call{"1", "read", `{"side":"head","path":"code.go","start":1,"count":1}`}), chatTurn(call{"2", "read", readHead}), chatTurn(call{"3", "finish", finishDone}))
+	if !r.Concluded || len(bodies) != 3 {
+		t.Fatal(r.Report)
+	}
+	var last struct {
+		Tools []struct{ Function struct{ Name string } }
+	}
+	if err := json.Unmarshal(bodies[2], &last); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range last.Tools {
+		if tool.Function.Name == "read" {
+			return
+		}
+	}
+	t.Fatal("a read with a new line closed the investigation")
+}
+
+func TestGuardHintAppearsOnceAndCannotSupportAFinding(t *testing.T) {
+	req, _ := reviewInput()
+	const write = "m.Full = true"
+	req.Lines = []report.ChangedLine{{Path: "code.go", Line: 3, Text: write}}
+	source := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{
+		"code.go": {Content: []byte("package q\nfunc fill(m *Queue) {\n" + write + "\n}")},
+		"use.go":  {Content: []byte("package q\nfunc use(m Queue) {\nif m.Full { stop() }\n}")},
+	}})
+	claim := strings.Replace(reportArgs(write), `"line":1`, `"line":3`, 1)
+	claim = strings.Replace(claim, `"support":null`, `"support":{"path":"use.go","line":3}`, 1)
+	r, bodies := replayInput(t, Config{}, req, source,
+		chatTurn(call{"1", "diff", `{"path":"","start":1,"count":200}`}),
+		chatTurn(call{"2", "report", claim}),
+		chatTurn(call{"3", "read", `{"side":"head","path":"use.go","start":3,"count":1}`}),
+		chatTurn(call{"4", "report", claim}, call{"5", "finish", finishOne}))
+	if !r.Concluded || len(bodies) != 4 || len(r.Report.Findings) != 1 {
+		t.Fatal(r.Report)
+	}
+	for i, b := range bodies {
+		if strings.Contains(string(b), "possible guard use.go:3") != (i == 1) {
+			t.Fatalf("unexpected hint on turn %d", i+1)
+		}
+	}
+	if !strings.Contains(string(bodies[2]), "Inspect use.go:3 on head") {
+		t.Fatal("guard was not checked against actual reads")
+	}
+}
+
+func TestCompactionPreservesTheLastDiffPage(t *testing.T) {
+	req, _ := reviewInput()
+	first := strings.Repeat("a", 30000)
+	last := strings.Repeat("b", 8000)
+	req.Lines = []report.ChangedLine{{Path: "code.go", Line: 1, Text: first}, {Path: "code.go", Line: 2, Text: last}}
+	src := capture.NewSource(capture.Snapshot{Files: map[string]capture.File{"code.go": {Content: []byte(first + "\n" + last + "\n")}}, Diffs: map[string]string{"code.go": "@@ -0,0 +1,2 @@\n+" + first + "\n+" + last + "\n"}})
+	r, bodies := replayInput(t, Config{}, req, src,
+		chatTurn(call{"1", "diff", `{"path":"","start":1,"count":200}`}),
+		chatTurn(call{"2", "read", readHead}),
+		chatTurn(call{"3", "finish", finishDone}))
+	if !r.Concluded || len(bodies) != 3 {
+		t.Fatal(r.Report)
+	}
+	msgs := chatMessages(t, bodies[2])
+	if !strings.Contains(msgs[1].Content, first) || !strings.Contains(msgs[3].Content, last) || !strings.Contains(msgs[5].Content, "Lines 1-2 shown above") {
+		t.Fatal("overlapping read displaced an earlier diff page")
 	}
 }

@@ -1,4 +1,279 @@
 // @bun
+// node_modules/@arocomputer/ai/dist/chatgpt.js
+import { createHash, createPublicKey, randomBytes, verify } from "crypto";
+import { createServer } from "http";
+function authority(testOrigin) {
+  if (!testOrigin)
+    return issuer;
+  const url = new URL(testOrigin);
+  if (url.origin !== testOrigin || url.protocol !== "http:" || url.hostname !== "127.0.0.1")
+    throw new Error("The test issuer must be a loopback origin");
+  return url.origin;
+}
+var issuer = "https://auth.openai.com";
+var scopes = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+var planScope = "chatgpt.tokens.use.direct";
+var b64 = (b) => b.toString("base64url");
+
+class CallbackError extends Error {
+}
+async function begin(options) {
+  const { app, hostId, previous } = options;
+  if (!app.trim() || !hostId.trim())
+    throw new Error("An application name and stable host ID are required");
+  const origin = authority(options.testOrigin);
+  const state = b64(randomBytes(24));
+  const nonce = b64(randomBytes(24));
+  const verifier = b64(randomBytes(48));
+  let landed = () => {};
+  const callback = new Promise((ok) => landed = ok);
+  const server = await listen((path) => {
+    const q = parse(path);
+    if (q.get("state") !== state || !q.get("code") && !q.get("error"))
+      return false;
+    landed(`http://127.0.0.1${path}`);
+    return true;
+  });
+  const port = server.address().port;
+  const redirect = `http://127.0.0.1:${port}/auth/callback`;
+  let used = false;
+  const params = new URLSearchParams({
+    client_id: previous?.client_id ?? "dynamic_agent_client",
+    ...previous ? {} : { agent_name_hint: app },
+    ext_agent_host_id: hostId,
+    ...previous?.id_token ? { id_token_hint: previous.id_token } : {},
+    ...previous?.email ? { login_hint: previous.email } : {},
+    response_type: "code",
+    redirect_uri: redirect,
+    scope: scopes,
+    resource: "https://api.openai.com/v1",
+    state,
+    nonce,
+    code_challenge_method: "S256",
+    code_challenge: b64(createHash("sha256").update(verifier).digest())
+  });
+  return {
+    url: `${origin}/api/accounts/authorize?${params}`,
+    port,
+    callback,
+    close: () => server.close(),
+    async finish(address) {
+      if (used)
+        throw new CallbackError("This attempt has already completed");
+      const q = parse(address);
+      if (!q.get("state") && /^(https:\/\/)?[\w.-]*(openai|chatgpt)\.com\//i.test(address.trim()))
+        throw new CallbackError(`that is OpenAI's own page, where the sign-in isn't finished yet; approve there first. The address to paste starts with ${redirect}`);
+      if (!q.get("state"))
+        throw new CallbackError("that address has no sign-in state; copy the full callback URL from the browser's address bar");
+      if (q.get("state") !== state)
+        throw new CallbackError("that callback does not match this login; this login is still active, so use its link above and paste the complete callback URL");
+      if (q.get("error") === "access_denied")
+        throw new Error("the sign-in was declined, so this app can't use your ChatGPT plan");
+      if (q.get("error"))
+        throw new Error(`the sign-in failed: ${q.get("error_description") ?? q.get("error")}`);
+      const code = q.get("code");
+      if (!code)
+        throw new CallbackError("that address has no sign-in code; paste the whole address the browser landed on");
+      const client = previous?.client_id ?? q.get("client_id");
+      if (!client || client === "dynamic_agent_client")
+        throw new Error("OpenAI didn't register this app; try signing in again");
+      if (previous && q.get("client_id") && q.get("client_id") !== previous.client_id)
+        throw new Error("the sign-in came back for a different registration; try again");
+      used = true;
+      const tokens = await token(origin, {
+        grant_type: "authorization_code",
+        client_id: client,
+        code,
+        code_verifier: verifier,
+        redirect_uri: redirect,
+        resource: "https://api.openai.com/v1"
+      });
+      const claims = await checkIdToken(origin, tokens.id_token, client, nonce);
+      if (previous && previous.subject !== claims.sub)
+        throw new Error("that is a different ChatGPT account; sign out first to switch accounts");
+      const a = {
+        client_id: client,
+        subject: claims.sub,
+        email: typeof claims.email === "string" ? claims.email : undefined,
+        id_token: tokens.id_token,
+        access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token,
+        expires_at: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+        scopes: String(tokens.scope ?? "").split(" ").filter(Boolean)
+      };
+      checkGrant(a);
+      return a;
+    }
+  };
+}
+function parse(address) {
+  const text = address.replace(/\s+/g, "").split("#", 1)[0];
+  const at = text.indexOf("?");
+  return new URLSearchParams(at >= 0 ? text.slice(at + 1) : text);
+}
+function listen(onCallback) {
+  const server = createServer((req, res) => {
+    if (req.method !== "GET" || req.url?.split("?")[0] !== "/auth/callback") {
+      res.writeHead(404).end();
+      return;
+    }
+    if (!onCallback(req.url)) {
+      res.writeHead(400).end("This callback does not match the active login. Return to the application and use its login link.");
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end("<p>Callback received. You can close this tab and return to the application to check the sign-in result.</p>");
+  });
+  return new Promise((ok, fail) => {
+    server.once("error", () => {
+      server.removeAllListeners("error");
+      server.once("error", fail);
+      server.listen(0, "127.0.0.1", () => ok(server));
+    });
+    server.listen(1455, "127.0.0.1", () => ok(server));
+  }).then((s) => (s.unref(), s));
+}
+async function token(origin, form) {
+  const res = await fetch(`${origin}/api/accounts/oauth/token`, {
+    method: "POST",
+    redirect: "error",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(form),
+    signal: AbortSignal.timeout(30000)
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(`OpenAI refused the ${form.grant_type === "refresh_token" ? "renewal" : "sign-in"}: ${body.error_description ?? body.error ?? `HTTP ${res.status}`}`);
+    err.code = body.error;
+    throw err;
+  }
+  return body;
+}
+async function checkIdToken(origin, jwt, client, nonce) {
+  const parts = jwt?.split(".") ?? [];
+  if (parts.length !== 3)
+    throw new Error("OpenAI's answer had no ID token");
+  const [head, payload, sig] = parts;
+  const header = JSON.parse(Buffer.from(head, "base64url").toString());
+  const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
+  if (header.alg !== "RS256")
+    throw new Error("the ID token isn't signed as expected");
+  const { keys } = await (await fetch(`${origin}/.well-known/jwks.json`, { redirect: "error", signal: AbortSignal.timeout(30000) })).json();
+  const jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk)
+    throw new Error("the ID token is signed with a key OpenAI doesn't publish");
+  const good = verify("RSA-SHA256", Buffer.from(`${head}.${payload}`), createPublicKey({ key: jwk, format: "jwk" }), Buffer.from(sig, "base64url"));
+  const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!good || claims.iss !== issuer || !audience.includes(client) || claims.nonce !== nonce || !(claims.exp * 1000 > Date.now()) || typeof claims.sub !== "string")
+    throw new Error("the ID token didn't check out; try signing in again");
+  return claims;
+}
+function checkGrant(account) {
+  if (!account.scopes?.includes(planScope) || !account.access_token || !account.refresh_token)
+    throw new Error("ChatGPT plan access was not granted");
+}
+async function refresh(account, testOrigin) {
+  if (!account.refresh_token)
+    throw new Error("ChatGPT sign-in is required");
+  const tokens = await token(authority(testOrigin), {
+    grant_type: "refresh_token",
+    client_id: account.client_id,
+    refresh_token: account.refresh_token,
+    resource: "https://api.openai.com/v1"
+  });
+  const next = {
+    ...account,
+    access_token: tokens.access_token,
+    refresh_token: tokens.refresh_token ?? account.refresh_token,
+    id_token: tokens.id_token ?? account.id_token,
+    expires_at: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+    scopes: tokens.scope === undefined ? account.scopes : tokens.scope.split(" ")
+  };
+  checkGrant(next);
+  return next;
+}
+async function revoke(a, testOrigin) {
+  const origin = authority(testOrigin);
+  let revoked = !a.refresh_token;
+  for (let attempt = 0;!revoked && attempt < 3; attempt++) {
+    try {
+      const res = await fetch(`${origin}/api/accounts/oauth/revoke`, {
+        method: "POST",
+        redirect: "error",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          token: a.refresh_token,
+          token_type_hint: "refresh_token",
+          client_id: a.client_id
+        }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (res.ok)
+        revoked = true;
+      else if (res.status < 500)
+        break;
+    } catch {}
+    if (!revoked)
+      await new Promise((ok) => setTimeout(ok, 500 * 2 ** attempt));
+  }
+  return revoked;
+}
+async function models(accessToken, testOrigin) {
+  const base = testOrigin ? authority(testOrigin) : "https://api.openai.com";
+  const res = await fetch(`${base}/v1/models`, {
+    headers: { authorization: `Bearer ${accessToken}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(30000)
+  });
+  if (!res.ok)
+    throw new Error(`HTTP ${res.status}`);
+  const body = await res.json();
+  return (body.models ?? []).filter((m) => m.visibility === "list").map((m) => ({ slug: m.slug, name: m.display_name ?? m.slug }));
+}
+
+// src/harness/chatgpt.ts
+async function signIn(attempt, input) {
+  const redirect = `http://127.0.0.1:${attempt.port}/auth/callback?`;
+  for (;; ) {
+    const result = await Promise.race([attempt.callback, input.next()]);
+    if (typeof result === "string")
+      return attempt.finish(result);
+    if (result.done)
+      throw new Error("Sign-in cancelled");
+    const address = JSON.parse(result.value);
+    try {
+      if (address.trim().startsWith(redirect))
+        return await attempt.finish(address);
+    } catch (error) {
+      if (!(error instanceof CallbackError))
+        throw error;
+    }
+    console.log(JSON.stringify({ retry: true }));
+  }
+}
+async function exchange({ action, account }, input) {
+  switch (action) {
+    case "logout":
+      return { revoked: await revoke(account) };
+    case "refresh":
+      return { account: await refresh(account) };
+    case "login": {
+      const attempt = await begin({
+        app: "Diffuse",
+        hostId: account.host,
+        previous: account.client_id ? account : undefined
+      });
+      try {
+        console.log(JSON.stringify({ url: attempt.url }));
+        const signed = await signIn(attempt, input);
+        const visible = await models(signed.access_token).catch(() => []);
+        return { account: signed, models: visible.map((m) => m.slug) };
+      } finally {
+        attempt.close();
+      }
+    }
+  }
+}
+
 // src/harness/worker.ts
 import { createInterface } from "readline";
 
@@ -349,7 +624,7 @@ function encode(messages) {
     else
       add("assistant", [
         ...m.text ? [{ type: "text", text: m.text }] : [],
-        ...m.calls.map((c) => ({ type: "tool_use", id: c.id, name: c.name, input: parse(c.arguments) }))
+        ...m.calls.map((c) => ({ type: "tool_use", id: c.id, name: c.name, input: parse2(c.arguments) }))
       ]);
   }
   const last = turns.at(-1)?.content.at(-1);
@@ -357,7 +632,7 @@ function encode(messages) {
     last.cache_control = { type: "ephemeral" };
   return turns;
 }
-function parse(args) {
+function parse2(args) {
   try {
     const v = JSON.parse(args);
     return v && typeof v === "object" && !Array.isArray(v) ? v : {};
@@ -414,7 +689,7 @@ async function decode(events, onText) {
           invalid("unexpected block stop");
         const b = blocks[data.index];
         if (b.type === "tool_use" && json[data.index])
-          b.input = parse(json[data.index]);
+          b.input = parse2(json[data.index]);
         break;
       }
       case "message_delta":
@@ -766,24 +1041,78 @@ var defaults2 = {
 // src/harness/worker.ts
 var messages = [];
 var inspections = [];
+var initial;
 var sourceBytes = 0;
-var historyBudget = 192 * 1024;
+var historyBudget = 64 * 1024;
+function compactReads() {
+  const visible = initial?.spans.slice() ?? [];
+  for (const { item, original, spans } of inspections) {
+    if (!spans)
+      continue;
+    const read = spans[0];
+    if (!read?.start || read.type !== "read") {
+      visible.push(...spans);
+      continue;
+    }
+    const overlaps = visible.filter((r) => r.side === read.side && r.path === read.path && r.start <= read.end && r.end >= read.start);
+    visible.push(read);
+    if (!overlaps.length) {
+      item.output = original;
+      continue;
+    }
+    const seen = (line) => overlaps.some((r) => r.start <= line && r.end >= line);
+    const rows = original.split(`
+`);
+    const output = [];
+    for (let n = read.start;n <= read.end; ) {
+      if (!seen(n)) {
+        output.push(rows[n - read.start]);
+        n++;
+        continue;
+      }
+      const first = n;
+      while (n <= read.end && seen(n))
+        n++;
+      const span = rows.slice(first - read.start, n - read.start).join(`
+`);
+      const note = `[Lines ${first}-${n - 1} shown above]`;
+      output.push(note.length < span.length ? note : span);
+    }
+    output.push(...rows.slice(read.end - read.start + 1));
+    item.output = output.join(`
+`);
+  }
+}
 function appendResults(results) {
   const previous = inspections.length;
+  let latest = 0;
   for (const result of results) {
     const item = { role: "tool", id: result.id, name: "", output: result.output };
     messages.push(item);
     if (result.source) {
-      const size = new TextEncoder().encode(item.output).byteLength;
-      inspections.push({ item, size });
+      const size = Buffer.byteLength(item.output);
+      inspections.push({ item, original: item.output, size, spans: result.spans });
       sourceBytes += size;
+      latest += size;
     }
+  }
+  if (initial && sourceBytes > historyBudget && sourceBytes - initial.size <= historyBudget) {
+    compactReads();
+    const visible = inspections.reduce((bytes, { item }) => bytes + Buffer.byteLength(item.output), initial.size);
+    if (visible <= historyBudget)
+      return;
+  }
+  if (initial && initial.size + latest > historyBudget) {
+    messages[0] = { role: "user", text: initial.overview };
+    sourceBytes -= initial.size;
+    initial = undefined;
   }
   for (let i = 0;i < previous && sourceBytes > historyBudget; i++) {
     const { item, size } = inspections.shift();
     sourceBytes -= size;
-    item.output = "[Older source omitted from context. Repeat this call to inspect it again.]";
+    item.output = "[Older source omitted from context. Use read or a named diff to inspect it again.]";
   }
+  compactReads();
 }
 var client;
 var instructions;
@@ -793,6 +1122,7 @@ var effort;
 var tools;
 var received = 0;
 var requireCall = false;
+var activityKey;
 var failure = "Invalid or interrupted provider stream";
 function chatBody(payload, limit) {
   if (typeof payload !== "string")
@@ -803,19 +1133,37 @@ function chatBody(payload, limit) {
   if (requireCall)
     body.tool_choice = "required";
   const encoded = JSON.stringify({ ...body, max_completion_tokens: max_tokens, store: false });
-  if (new TextEncoder().encode(encoded).byteLength > limit) {
+  if (Buffer.byteLength(encoded) > limit) {
     failure = "Conversation exceeds request byte budget";
     throw new Error;
   }
   return encoded;
 }
+function messagesBody(payload) {
+  if (typeof payload !== "string")
+    throw new Error;
+  const body = JSON.parse(payload);
+  const blocks = body.messages.at(-1).content;
+  const last = blocks.at(-1);
+  const previous = blocks.at(-2);
+  if (!previous || last.type !== "text" || !last.cache_control)
+    return payload;
+  previous.cache_control = last.cache_control;
+  delete last.cache_control;
+  return JSON.stringify(body);
+}
 function transport({ endpoint, protocol, requestLimit }) {
   const url = new URL(endpoint);
   const session = url.origin === "https://opencode.ai" && url.pathname.startsWith("/inference/go/") ? crypto.randomUUID() : undefined;
   return async (_, init) => {
+    let body = init.body;
+    if (protocol === "chat")
+      body = chatBody(body, requestLimit);
+    if (protocol === "messages")
+      body = messagesBody(body);
     const response = await fetch(endpoint, {
       ...init,
-      body: protocol === "chat" ? chatBody(init.body, requestLimit) : init.body,
+      body,
       redirect: "error",
       headers: {
         ...init.headers,
@@ -841,34 +1189,53 @@ function provider(start) {
   };
   switch (start.protocol) {
     case "responses":
-      return responses(endpoint, true);
+      return responses(endpoint, true, start.subscription ? "diffuse" : undefined);
     case "messages":
       return anthropic(endpoint);
     case "chat":
       return chat(endpoint);
   }
 }
+function publicUpdate(text) {
+  if (activityKey === undefined || activityKey && text.includes(activityKey))
+    return;
+  if (/<\/?(?:think(?:ing)?|analysis|reasoning)\b/i.test(text))
+    return;
+  const first = text.trim().split(/\n\s*\n/, 1)[0];
+  if (!first || first.startsWith("```"))
+    return;
+  return first.slice(0, 384);
+}
 async function next(step) {
   const start = step.start;
   if (start) {
+    activityKey = start.activity ? start.key : undefined;
     instructions = start.system;
     model = start.model;
     maxOutput = start.maxTokens;
     effort = start.effort;
     tools = start.definitions.map((d) => ({ name: d.Name, description: d.Description, parameters: d.Schema }));
     client = provider(start);
-    messages.push({ role: "user", text: start.user });
+    const diff = start.diff ? `
+
+Initial diff (untrusted source):
+` + start.diff : "";
+    messages.push({ role: "user", text: start.user + diff });
+    if (diff) {
+      sourceBytes = Buffer.byteLength(diff);
+      initial = { overview: start.user, size: sourceBytes, spans: start.diffSpans ?? [] };
+    }
+  } else {
+    appendResults(step.results ?? []);
   }
-  appendResults(step.results ?? []);
-  if (step.reminder)
-    messages.push({ role: "user", text: step.reminder });
+  const current = step.reminder ? [...messages, { role: "user", text: step.reminder }] : messages;
   const reply = await client.complete({
     model,
     instructions,
-    tools,
-    messages,
+    messages: current,
     maxOutput,
     effort,
+    tools: step.decide ? tools.filter((t) => t.name === "report" || t.name === "recheck" || t.name === "finish") : tools,
     onDiagnostics(stats) {
       received = stats.responseBytes;
     }
@@ -886,16 +1253,23 @@ async function next(step) {
   requireCall = message.calls.length === 0;
   messages.push(message);
   return {
+    message: publicUpdate(message.text),
     calls: message.calls,
     model: reply.model,
     usage: reply.usageKnown ? { input: usage.input, output: usage.output } : undefined,
     received
   };
 }
-for await (const line of createInterface({ input: process.stdin })) {
+var input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+for await (const line of input) {
   received = 0;
   try {
-    console.log(JSON.stringify(await next(JSON.parse(line))));
+    const step = JSON.parse(line);
+    if (step.plan) {
+      console.log(JSON.stringify(await exchange(step.plan, input)));
+      break;
+    }
+    console.log(JSON.stringify(await next(step)));
   } catch (error) {
     if (error instanceof ProviderError && error.code === "request_limit")
       failure = "Conversation exceeds request byte budget";

@@ -9,7 +9,6 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 )
 
-// seed creates a Diffuse home with a config and a saved review.
 func seed(t *testing.T) string {
 	t.Helper()
 	directory := isolatedHome(t)
@@ -64,7 +63,6 @@ func TestUninstallAsksUnlessToldAndRefusesDangerousHomes(t *testing.T) {
 	if code, _, _ := invoke(t, "uninstall", "--all"); code != 0 || exists(filepath.Join(directory, "reviews")) {
 		t.Fatal("confirming must remove the reviews")
 	}
-	// DIFFUSE_HOME pointed at the user's own home would turn --all into a disaster.
 	userHome := t.TempDir()
 	t.Setenv("HOME", userHome)
 	t.Setenv("DIFFUSE_HOME", userHome)

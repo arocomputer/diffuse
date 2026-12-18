@@ -11,54 +11,29 @@ import (
 	"github.com/arocomputer/diffuse/src/store/reviews"
 )
 
-// history is the repository's review store as seen by one `review` run. Saving is
-// best effort: a history failure is reported but never blocks or fails a review.
-type history struct {
-	store  *reviews.Store
-	stderr io.Writer
-	active bool
-}
-
-func openHistory(ctx context.Context, stderr io.Writer) *history {
-	h := &history{stderr: stderr}
+func beginHistory(ctx context.Context, stderr io.Writer, id, head string) *reviews.Store {
 	root, _, err := capture.Locate(ctx, ".")
+	var store *reviews.Store
 	if err == nil {
-		h.store, err = reviews.Open(root)
+		store, err = reviews.Open(root)
+	}
+	if err == nil {
+		err = store.Begin(id, head, time.Now().UTC())
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse review: history unavailable, result will not be saved:", err)
-		h.store = nil
+		return nil
 	}
-	return h
+	return store
 }
 
-func (h *history) begin(id, head string) bool {
-	if h.store == nil {
-		return false
-	}
-	if err := h.store.Begin(id, head, time.Now().UTC()); err != nil {
-		fmt.Fprintln(h.stderr, "diffuse review: cannot save history:", err)
-		return false
-	}
-	h.active = true
-	return true
-}
-
-func (h *history) finish(id string, result engine.ReviewResult) {
-	if h.active && h.store != nil {
-		if err := h.store.Finish(id, result, time.Now().UTC()); err != nil {
-			fmt.Fprintln(h.stderr, "diffuse review: cannot save result:", err)
-			h.active = false
-		}
-	}
-}
-
-func (h *history) recording() bool { return h.active }
-
-// logPath is where the run's reviewer output was saved, or "" when nothing was.
-func (h *history) logPath(id string, result engine.ReviewResult) string {
-	if !h.active || result.Log == "" {
+func finishHistory(store *reviews.Store, stderr io.Writer, id string, result engine.ReviewResult, pullRequestURL string) string {
+	if store == nil {
 		return ""
 	}
-	return h.store.LogPath(id)
+	if err := store.Finish(id, result, pullRequestURL, time.Now().UTC()); err != nil {
+		fmt.Fprintln(stderr, "diffuse review: cannot save result:", err)
+		return ""
+	}
+	return id
 }

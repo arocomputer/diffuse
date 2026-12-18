@@ -1,7 +1,3 @@
-// The review that carries new findings: one inline comment per finding, or every
-// finding folded into the review body when GitHub rejects a line; and the reading of
-// those back, so a later run can tell the reviewer what was already reported.
-
 package github
 
 import (
@@ -22,13 +18,7 @@ type comment struct {
 	Body string `json:"body"`
 }
 
-// renderReview builds the review that carries new findings: a one-line body and an
-// inline comment per finding, or, when inBody is set, the findings folded into the
-// body for the fallback path. Each finding ends with its hidden fingerprint marker.
-func renderReview(findings []report.Finding, inBody bool) (string, []comment) {
-	if inBody {
-		return foldFindings(findings), nil
-	}
+func inlineComments(findings []report.Finding) []comment {
 	var comments []comment
 	for _, finding := range findings {
 		side := "RIGHT"
@@ -37,15 +27,10 @@ func renderReview(findings []report.Finding, inBody bool) (string, []comment) {
 		}
 		comments = append(comments, comment{Path: finding.Path, Line: finding.Line, Side: side, Body: renderFinding(finding, maxFindingBytes)})
 	}
-	return count(len(findings), "new issue") + ".", comments
+	return comments
 }
 
-// foldFindings is the fallback review body with every finding in it. When the body
-// would pass GitHub's limit it shortens each finding's explanation evenly, never a
-// title, location or marker, so every fingerprint survives and a later run still sees
-// the finding as posted. Only a run with well over a hundred new findings cannot fit
-// even then; GitHub then rejects the body and publication fails openly.
-func foldFindings(findings []report.Finding) string {
+func foldFindings(findings []report.Finding) []string {
 	fold := func(limit int) string {
 		var body strings.Builder
 		body.WriteString(count(len(findings), "new issue") + ".")
@@ -56,24 +41,32 @@ func foldFindings(findings []report.Finding) string {
 	}
 	body := fold(maxFindingBytes)
 	if len(body) <= maxBodyBytes {
-		return body
+		return []string{body}
 	}
-	// Share what the fixed parts leave evenly, then back off for the bytes that
-	// neutralizing the text adds.
-	limit := max((maxBodyBytes-len(fold(0)))/len(findings), 0)
+	fixed := len(fold(0))
+	if fixed > maxBodyBytes && len(findings) > 1 {
+		mid := len(findings) / 2
+		return append(foldFindings(findings[:mid]), foldFindings(findings[mid:])...)
+	}
+	// Escaping mentions and media can expand the text past GitHub's limit.
+	limit := max((maxBodyBytes-fixed)/len(findings), 0)
 	for body = fold(limit); len(body) > maxBodyBytes && limit > 0; body = fold(limit) {
 		limit = limit * 3 / 4
 	}
-	return body
+	return []string{body}
 }
 
-// renderFinding is one inline comment: the severity label and title, the body cut at
-// bodyLimit bytes, then the hidden fingerprint marker that a later run looks for.
+func recordingLink(f report.Finding) string {
+	if link := f.VideoLink(); link != "" {
+		return "\n\n[Watch reproduction](" + link + ")"
+	}
+	return ""
+}
+
 func renderFinding(finding report.Finding, bodyLimit int) string {
-	return fmt.Sprintf("%s\n\n%s\n\n<!-- diffuse:finding:%s -->", findingTitle(finding), safe(finding.Body, bodyLimit), report.Fingerprint(finding))
+	return fmt.Sprintf("%s\n\n%s\n\n<!-- diffuse:finding:%s -->", findingTitle(finding), safe(finding.Body, bodyLimit)+recordingLink(finding), report.Fingerprint(finding))
 }
 
-// findingTitle is shared by standalone reports and inline comments.
 func findingTitle(finding report.Finding) string {
 	title := "**" + prose(firstLine(finding.Title)) + "**"
 	if label := severityLabel(finding.Severity); label != "" {
@@ -82,13 +75,11 @@ func findingTitle(finding report.Finding) string {
 	return title
 }
 
-// severityLabel is the Markdown badge for a severity: text and an emoji, never an image.
 func severityLabel(severity report.Severity) string {
 	return map[report.Severity]string{report.P0: "🔴 **P0**", report.P1: "🟠 **P1**", report.P2: "🟡 **P2**"}[severity]
 }
 
-// Posted is a finding already on the pull request, as the publisher's own bot wrote it:
-// where it was anchored and its title as posted.
+// Posted identifies a finding previously published by the configured bot.
 type Posted struct {
 	Removed bool
 	Path    string
@@ -96,16 +87,9 @@ type Posted struct {
 	Title   string
 }
 
-// foldedLocation opens one finding in a folded review body: its `path:line` line.
 var foldedLocation = regexp.MustCompile("^`(.+):([0-9]+)`( \\(base\\))?$")
 
-// Reported lists the findings the publisher's own bot already posted on the pull
-// request, newest first by the time the comment or review was posted, inline and
-// folded merged together (the findings of one folded body keep its order): the inline
-// comments carrying a finding marker and the findings folded into its review bodies.
-// It reads only; `review --publish` gives the list to the reviewer so it can
-// reassess them without posting duplicates, with the fingerprint check at publish time as the safety net.
-// The listing limits of list apply.
+// Reported returns the bot's inline and folded findings in reverse posting order.
 func Reported(ctx context.Context, t Target) ([]Posted, error) {
 	if t.BotLogin == "" {
 		t.BotLogin = DefaultBotLogin
@@ -148,8 +132,6 @@ func Reported(ctx context.Context, t Target) ([]Posted, error) {
 	return posted, nil
 }
 
-// postedTitle reads a finding's title back from the first line renderFinding wrote:
-// the badge and separator before it, and the bold marks around it, are dropped.
 func postedTitle(body string) string {
 	title := firstLine(body)
 	if _, rest, found := strings.Cut(title, "** · "); found {
@@ -158,9 +140,6 @@ func postedTitle(body string) string {
 	return strings.TrimSpace(strings.Trim(title, "*"))
 }
 
-// folded reads the findings back from a review body foldFindings wrote: each opens
-// with its `path:line` line after a rule, then its rendered finding. A body without a
-// finding marker, such as the one-line body of an inline review, yields nothing.
 func folded(body string) []Posted {
 	if !findingMarker.MatchString(body) {
 		return nil

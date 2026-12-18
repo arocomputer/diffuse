@@ -10,7 +10,7 @@ import (
 
 var recheckDefinition = Definition{
 	Name:        "recheck",
-	Description: "Assess one earlier PR comment by its 1-based index in already_reported. Quote a previously inspected head line and explain why the trigger is fixed or persists. If uncertain, leave it unchecked and finish partial.",
+	Description: "Assess one earlier finding by its 1-based index in already_reported. Quote a previously inspected head line and explain why the trigger is fixed or persists. If uncertain, leave it unchecked and finish partial.",
 	Schema: json.RawMessage(`{
         "type":"object",
         "properties":{
@@ -26,7 +26,6 @@ var recheckDefinition = Definition{
     }`),
 }
 
-// recheck records a fresh assessment without changing the original GitHub thread.
 func (s *Session) recheck(arguments []byte) Result {
 	var a struct {
 		Index, Line                    int
@@ -54,6 +53,9 @@ func (s *Session) recheck(arguments []byte) Result {
 	line, ok := s.source.HeadLine(a.Path, a.Line)
 	if !ok || strings.TrimSpace(line) == "" || strings.TrimSpace(a.Evidence) != strings.TrimSpace(line) {
 		return refuse("quote the inspected nonblank head line")
+	}
+	if a.Status == "persists" && strings.HasPrefix(prior.Previous, report.FixedPrefix) {
+		a.Status = "regressed"
 	}
 	*prior = report.Recheck{Previous: prior.Previous, Status: a.Status, Path: a.Path, Line: a.Line, Evidence: line, Reason: a.Reason}
 	s.write(Event{Type: "recheck", Recheck: prior})

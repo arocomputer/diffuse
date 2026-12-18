@@ -10,16 +10,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
-	"github.com/arocomputer/diffuse/src/publish/github"
 	"github.com/arocomputer/diffuse/src/store/reviews"
 )
 
-// parseInterspersed parses flags that may appear before or after positional
-// arguments, returning the positionals in order. The standard parser stops at the
-// first non-flag, which would turn `show --format json ID` into a wrong ID.
+// parseInterspersed accepts flags on either side of the review ID, unlike flag.Parse.
 func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 	var positional []string
 	for {
@@ -34,12 +30,11 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-// stateExit maps the state of a review that has no result yet to an exit code.
 func stateExit(state reviews.State) int {
 	switch state {
 	case reviews.Running:
 		return 3
-	default: // failed without a result, cancelled, interrupted
+	default:
 		return 4
 	}
 }
@@ -61,8 +56,6 @@ func summarize(r reviews.Record) summary {
 	return s
 }
 
-// show reopens a saved review from the local history: the newest for HEAD, or the
-// one named by an ID or a unique ID prefix. It reads only local history.
 func show(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("review show", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -71,7 +64,7 @@ func show(args []string, stdout, stderr io.Writer) int {
 		flags.PrintDefaults()
 	}
 	format := flags.String("format", "text", "output format: text, markdown or json")
-	all := flags.Bool("all", false, "include unconfirmed findings from older reviews")
+	all := flags.Bool("all", false, "include unconfirmed findings")
 	positional, err := parseInterspersed(flags, args)
 	if err != nil {
 		if err == flag.ErrHelp {
@@ -123,19 +116,12 @@ func show(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if *format == "markdown" {
-		if _, err := fmt.Fprintln(stdout, github.Markdown(*record.Result)); err != nil {
-			return 3
-		}
-		return 0
-	}
 	identity := record.Result.Report.Identity
-	view := reviewView{Scope: fmt.Sprintf("%.8s…%.8s", identity.BaseSHA, identity.HeadSHA), Reviewer: headerReviewer(record.Result.Profile), ID: record.ID, All: *all}
+	view := reviewView{PullRequestURL: record.PullRequestURL, Scope: fmt.Sprintf("%.8s…%.8s", identity.BaseSHA, identity.HeadSHA), ID: record.ID, All: *all}
 	if _, err := os.Stat(history.LogPath(record.ID)); err == nil {
 		view.Log = history.LogPath(record.ID)
 	}
-	t := term.New(stdout)
-	if err := renderReview(stdout, t, renderWidth(t.Width()), view, *record.Result); err != nil {
+	if err := writeReview(stdout, *format, view, *record.Result); err != nil {
 		return 3
 	}
 	return 0

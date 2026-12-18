@@ -1,9 +1,0 @@
-{
-  "language": "python",
-  "expected": [
-    {
-      "path": "payments/retry.py",
-      "line": 21
-    }
-  ]
-}

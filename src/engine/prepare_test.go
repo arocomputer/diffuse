@@ -12,7 +12,6 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// preparationFixture creates remote-free dirty input, including a withheld secret.
 func preparationFixture(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
@@ -97,18 +96,34 @@ func TestSupportingLineMustExistOnAdmittedHead(t *testing.T) {
 	if prepared.Validate(rep) == nil {
 		t.Fatal("accepted an absent caller")
 	}
-	prepared.snapshot.Files["caller.go"] = capture.File{Content: []byte("call()\n")}
+	prepared.snapshot.Files["caller.go"] = capture.File{Content: []byte(" \t\n")}
+	if prepared.Validate(rep) == nil {
+		t.Fatal("accepted a blank line as evidence of a caller")
+	}
+	prepared.snapshot.Files["caller.go"] = capture.File{Content: []byte(`package p
+import "fmt"
+//line generated.go:110
+func run() {
+// call()
+fmt.Println(call())
+}
+`)}
+	for _, line := range []int{1, 2, 4, 5, 7} {
+		rep.Findings[0].Support.Line = line
+		if prepared.Validate(rep) == nil {
+			t.Fatalf("accepted caller citation on line %d", line)
+		}
+	}
+	rep.Findings[0].Support.Line = 6
 	if err := prepared.Validate(rep); err != nil {
 		t.Fatal(err)
 	}
-	rep.Findings[0].Support.Line++
+	rep.Findings[0].Support.Line = 8
 	if prepared.Validate(rep) == nil {
 		t.Fatal("trailing newline counted as another source line")
 	}
 }
 
-// The already-reported list is request data beside the instructions, never part of
-// them, and only clean entries within the size limit are accepted.
 func TestReportedListIsDataBesideTheInstructions(t *testing.T) {
 	directory := preparationFixture(t)
 	prepared, err := Prepare(context.Background(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}, Instructions: "focus", Reported: []string{"code.go:1 Old defect"}})

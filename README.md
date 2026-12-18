@@ -6,7 +6,7 @@ source and reports concrete regressions on the changed lines. You choose the
 model endpoint. The CLI needs no Diffuse service and sends no telemetry.
 
 **Pre-release.** Offline tests exercise streamed reviews and GitHub publication.
-The [live evaluation](docs/evals.md) uses synthetic changes. Delivery to a real PR still needs verification.
+Delivery to a real PR still needs verification.
 
 ## Quick start
 
@@ -15,8 +15,8 @@ absolute directory on `PATH`. From a trusted checkout, run the following.
 
 ```sh
 go install .
-diffuse setup                          # choose a provider and model
-diffuse auth login                     # optional, save a hosted provider key locally
+diffuse login                          # choose a hosted provider and sign in
+diffuse settings                       # switch models, manage accounts and set a timeout
 diffuse doctor                         # check configuration without a model call
 diffuse review --dry-run --base main   # inspect the change and destination
 diffuse review --base main             # review committed work
@@ -25,10 +25,14 @@ diffuse review show                    # reopen the latest review for HEAD
 diffuse review show --format markdown  # render it as Markdown offline
 ```
 
-Run `diffuse auth login <provider>` for each account and `diffuse auth list`
-to see [saved providers](docs/configuration.md#save-a-provider-key).
-You can also export the variable named by setup. A loopback server can run
-without a key. All three [provider protocols](docs/configuration.md#provider-protocols)
+Open [settings](docs/configuration.md#reviewer-settings) and choose **Refresh models**
+to download the list of tool-capable models from models.dev. Search by provider
+or model ID. Reviews and offline checks never refresh this list.
+
+Use `diffuse login chatgpt` for a [ChatGPT subscription](docs/configuration.md#chatgpt-subscription)
+or `diffuse login openai` or `diffuse login anthropic` for an API key.
+Use `diffuse setup` for environment keys, model selection, local servers and custom URLs.
+A loopback server can run without a key. All three [provider protocols](docs/configuration.md#provider-protocols)
 require streaming and tool calls. The CLI embeds the TypeScript worker. The
 [CI job](docs/github.md) needs Bun and no package install in the reviewed source.
 
@@ -46,8 +50,7 @@ checks and [release verification](docs/development.md#releasing).
 | [src/harness](src/harness/) | Review loop, provider worker, prompt and inspection tools |
 | [src/publish](src/publish/) | Markdown, inline GitHub comments and check runs |
 | [src/store](src/store/) | Local settings and review history |
-| [evals](evals/) | Synthetic changes and expected findings |
-| [scripts](scripts/) | Checks, evaluation runner, provider catalogue and release tools |
+| [scripts](scripts/) | Checks, provider catalogue and release tools |
 
 Follow a review through the [source map](src/README.md).
 
@@ -58,14 +61,17 @@ Follow a review through the [source map](src/README.md).
 - **Anchored findings only.** A finding must quote an addition or removal
   verbatim, or the whole report is rejected. An incomplete review is never reported
   as clean.
-- **You choose where source goes.** Sensitive files (keys, `.env`, agent
-  configuration) are withheld by default, `--dry-run` shows the result, and nothing is
-  sent until you run `review`.
+- **You choose where source goes.** Symlinks are withheld. Sensitive files
+  (keys, `.env`, agent configuration) are withheld by default. Use `--dry-run`
+  to check the scope and destination before sending source.
 - **Read-only tools.** The model can read, search and diff admitted source,
-  report findings, recheck earlier PR comments and finish. It cannot run repository code.
+  report findings and recheck earlier issues. Use `--verify` to challenge new findings.
+- **Optional [browser reproduction](docs/browser.md).** Enable a disposable local site
+  with `--site` to let the reviewer investigate UI bugs and record evidence.
 - **The repository can brief the reviewer.** A committed `.diffuse/rules.md`, read
   from the base branch, tells every reviewer the conventions that matter
-  ([usage](docs/usage.md#repository-guidance)).
+  ([usage](docs/usage.md#repository-guidance)). Personal rules and
+  [feedback](docs/usage.md#personal-rules-and-feedback) can guide local runs.
 
 ## Documentation
 
@@ -76,13 +82,12 @@ Follow a review through the [source map](src/README.md).
 | [Review harness](docs/harness.md) | What a useful review should catch and how the tools work |
 | [How it works](docs/how-it-works.md) | Capture, disclosure, validation, limits, security model |
 | [Pull requests in CI](docs/github.md) | `review --publish` from a CI job |
-| [Evaluating quality](docs/evals.md) | `./x evals` and the shared corpus |
 | [Development](docs/development.md) | Build, test, CI, release process |
 | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Workflow and reporting |
 
 ## What is next
 
-The plan, in order and with what is built and what is not, is in [ROADMAP](ROADMAP.md).
+See the [roadmap](ROADMAP.md) for the remaining release work.
 
 ## License
 

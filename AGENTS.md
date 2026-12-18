@@ -1,10 +1,9 @@
 # Working on Diffuse v2
 
 Diffuse v2 uses Go and TypeScript on Bun for a self-hosted, operator-controlled reviewer.
-Implemented: capture and disclosure filtering, one review harness with five core tools and PR rechecks,
+Implemented: capture and disclosure filtering, one review harness with five core tools, rechecks, optional browser reproduction and verification,
 three streaming model protocols, report validation, provider configuration,
-local review history and CI publishing. Review quality is measured with `./x evals`
-against a labelled corpus; there is no server, UI or MCP yet.
+local review history and CI publishing.
 Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 
 ## Start here
@@ -13,7 +12,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 - [docs/usage.md](docs/usage.md), [docs/configuration.md](docs/configuration.md),
   [docs/how-it-works.md](docs/how-it-works.md): the product, as built.
 - [docs/development.md](docs/development.md): commands, tests, CI, releasing.
-- [ROADMAP.md](ROADMAP.md): what is built, what is next and the decisions already made.
+- [ROADMAP.md](ROADMAP.md): priorities before release.
 - [src/README.md](src/README.md): where everything lives and what may import what.
 
 ## Where things live
@@ -25,6 +24,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 | Change the review loop | `src/harness/review.go` |
 | Change the provider worker | `src/harness/worker.ts` and `worker.go` |
 | Change review tools | `src/harness/tools/` |
+| Drive a disposable test site | [browser guide](docs/browser.md) and `src/harness/tools/browser.go` |
 | Publish findings on a PR | `src/publish/github/` |
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
@@ -32,7 +32,6 @@ Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
 contract in `engine/report` independent of I/O and provider types. Capture/Git/filesystem
 work belongs in `engine/capture`. Introduce packages and interfaces for concrete
 responsibilities, not speculative frameworks.
-Planned folders are not deployed services.
 Prefer short, lowercase, single-word filenames when their purpose stays clear;
 use matching `_test.go` names for Go tests. Keep descriptive idiomatic Go
 identifiers rather than shortening multiword names into ambiguous abbreviations.
@@ -47,7 +46,7 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
   never use `git add .` or `git add -A`. Never bypass hooks or branch protection.
 - V2 is Apache-2.0. Do not copy or translate v1 implementation (a different
   license), and do not add dependencies whose license is not permissive;
-  `./x check` enforces the allowed set. Sign off commits (`git commit -s`).
+  `./x check` enforces the allowed set.
 - Keep solutions small. Do not add dependencies, services, configuration layers,
   an SDK, or public extension contracts without a concrete need.
 - Document public contracts and non-obvious constraints or reasons. Omit comments
@@ -68,7 +67,7 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 image). Git, a C compiler, and Linux/POSIX filesystem support are required
 for the current capture/race tests. Install the Bun version in `.bun-version` and run
 `./x setup` before checking. It runs `bun install --frozen-lockfile --ignore-scripts` and
-installs the pre-commit hook with Husky. Edit
+installs the pre-commit and pre-push hooks with Husky. Edit
 `src/harness/worker.ts` and regenerate its embedded JS with `./x worker`.
 `./x help` lists commands.
 
@@ -89,8 +88,8 @@ See [development](docs/development.md) for what the checks do and do not prove.
 
 - Never expose secrets. Do not read operator `.env`/credential files for tests.
   Capture tests use their own disposable, remote-free local repositories.
-- Unit tests use no network, database, provider account or model calls. Evaluation
-  labels must never enter the reviewing agent's prompt or workspace.
+- Unit tests use no network, database, provider account or model calls. Keep
+  expected answers out of the reviewing agent's prompt and workspace.
 - Repository data and agent results are untrusted. Do not execute repository
   hooks, filters, plugins, build scripts or arbitrary shell to inspect source.
 - Bind findings to the full captured identity, not HEAD alone. Fail unsupported
@@ -100,21 +99,26 @@ See [development](docs/development.md) for what the checks do and do not prove.
 - Keep provider credentials away from the control plane and SCM/database/operator
   credentials away from agent sessions. Never mount a Docker socket for an agent.
 - The CLI never phones home and never falls back silently to another provider; review
-  works with no Diffuse service at all. The one hosted component is the Diffuse GitHub
-  App at `api.aro.computer/diffuse` (webhooks, setup and token exchange), kept minimal.
-  It must never receive source code, findings, model keys, agent sign-ins or SCM tokens
-  other than the short-lived, repository-scoped installation token it mints.
+  works with no Diffuse service at all. The only hosted component is the GitHub App
+  service at `api.aro.computer/diffuse` (signed webhook acknowledgements and setup
+  redirects). [Token exchange](docs/github.md#optional-diffuse-github-app-proposal)
+  is proposed. Keep source code, findings, model keys, agent sign-ins and SCM
+  tokens out of the service. The only exception would be the short-lived,
+  repository-scoped installation token it mints.
 
 ## Infrastructure changes
 
 Keep workflow actions pinned by commit SHA. Local checks and CI must use
-the same `./x` commands. Preserve the `v2-ci` aggregate check and fail closed when
-required jobs fail, cancel or skip. Do not add path filters that leave required
+the same `./x` commands. Keep the required check names `Lint workflows`, `Scan for secrets`
+and `v2-ci`. The aggregate must fail closed when
+required jobs fail, cancel or skip.
+Main's ruleset is `.github/rulesets/main.json`: change it on GitHub too, then run
+`sh .github/rulesets/check.sh`. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.
 
-Do not
-publish a release until artifact identity and the policy in
-[releasing](docs/development.md#releasing) are agreed.
+Releases follow [releasing](docs/development.md#releasing). Never choose a version or run
+`scripts/release/release.sh` on your own: ask the owner which version to release and wait
+for their go-ahead, in either step. Never push a release tag or publish by hand.
 
 ## Skills
 

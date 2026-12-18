@@ -6,17 +6,15 @@ import (
 	"fmt"
 	"maps"
 	"sort"
-	"strings"
 	"unicode/utf8"
 )
 
-const maxToolBytes = 64 << 10
+// MaxToolBytes bounds source text returned by a single inspection.
+const MaxToolBytes = 64 << 10
 
-// clippedLineBytes bounds individual previews in a search window.
 const clippedLineBytes = 1 << 10
 
-// Source is an owned, read-only capability over admitted bytes, with no host paths.
-// Concurrent reads are safe; no filesystem, command or network tool is exposed.
+// Source provides concurrent read-only access to admitted bytes without host paths.
 type Source struct {
 	base, head map[string]File
 	diffs      map[string]string
@@ -26,6 +24,7 @@ type Source struct {
 type Entry struct {
 	Side  string `json:"side"`
 	Path  string `json:"path"`
+	Mode  string `json:"mode"`
 	Bytes int    `json:"bytes"`
 	Text  bool   `json:"text"`
 }
@@ -37,7 +36,6 @@ type SourceLine struct {
 	Text string `json:"text"`
 }
 
-// ReadResult indicates when a subsequent read is needed.
 type ReadResult struct {
 	Lines     []SourceLine `json:"lines"`
 	Truncated bool         `json:"truncated"`
@@ -56,35 +54,13 @@ func NewSource(snapshot Snapshot) *Source {
 	return &Source{base: clone(snapshot.BaseFiles), head: clone(snapshot.Files), diffs: maps.Clone(snapshot.Diffs)}
 }
 
-// Diff returns the unified diff of the admitted changed text files in path order. A
-// positive limit bounds it in bytes: each file's diff is included whole when it still
-// fits, and the paths of the diffs that did not are returned instead. Withheld files
-// were never admitted, so they never appear.
-func (s *Source) Diff(limit int) (string, []string) {
-	names := make([]string, 0, len(s.diffs))
-	for name := range s.diffs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var text strings.Builder
-	var omitted []string
-	for _, name := range names {
-		if limit > 0 && text.Len()+len(s.diffs[name]) > limit {
-			omitted = append(omitted, name)
-			continue
-		}
-		text.WriteString(s.diffs[name])
-	}
-	return text.String(), omitted
-}
-
 // Manifest returns deterministic admitted file metadata, not live checkout paths.
 func (s *Source) Manifest() []Entry {
 	var entries []Entry
 	for _, side := range []string{"base", "head"} {
 		files, _ := s.files(side)
 		for name, file := range files {
-			entries = append(entries, Entry{side, name, len(file.Content), textSource(file.Content)})
+			entries = append(entries, Entry{side, name, file.Mode, len(file.Content), textSource(file.Content)})
 		}
 	}
 	sort.Slice(entries, func(i, j int) bool {
@@ -113,7 +89,13 @@ func (f File) Line(n int) (string, bool) {
 	return "", false
 }
 
-// HeadLine looks up previously inspected evidence on the admitted head.
+// HasHead distinguishes a deletion from an empty or mode-only change.
+func (s *Source) HasHead(path string) bool {
+	_, ok := s.head[path]
+	return ok
+}
+
+// HeadLine returns a captured head line. The caller checks whether it was inspected.
 func (s *Source) HeadLine(path string, n int) (string, bool) { return s.head[path].Line(n) }
 
 // Read returns up to 200 numbered lines and 64 KiB of text from one admitted file.
@@ -136,25 +118,29 @@ func (s *Source) Read(ctx context.Context, side, name string, start, count int) 
 	if !textSource(file.Content) {
 		return ReadResult{}, fmt.Errorf("binary source is not readable as text")
 	}
-	lines := sourceLines(file.Content)
-	if start > len(lines)+1 {
-		return ReadResult{}, fmt.Errorf("start is beyond source")
-	}
 	result := ReadResult{Lines: []SourceLine{}}
-	used := 0
-	for i := start - 1; i < len(lines); i++ {
+	n, used := 0, 0
+	for raw := range bytes.Lines(file.Content) {
 		if err := ctx.Err(); err != nil {
 			return ReadResult{}, err
 		}
-		if len(result.Lines) == count || used+len(lines[i]) > maxToolBytes {
+		n++
+		if n < start {
+			continue
+		}
+		line := bytes.TrimSuffix(raw, []byte("\n"))
+		if len(result.Lines) == count || used+len(line) > MaxToolBytes {
 			if len(result.Lines) == 0 {
-				return ReadResult{}, fmt.Errorf("source line %d exceeds tool byte limit; continue at start=%d", i+1, i+2)
+				return ReadResult{}, fmt.Errorf("source line %d exceeds tool byte limit; continue at start=%d", n, n+1)
 			}
 			result.Truncated = true
 			break
 		}
-		result.Lines = append(result.Lines, SourceLine{name, i + 1, lines[i]})
-		used += len(lines[i])
+		result.Lines = append(result.Lines, SourceLine{name, n, string(line)})
+		used += len(line)
+	}
+	if start > n+1 {
+		return ReadResult{}, fmt.Errorf("start is beyond source")
 	}
 	return result, nil
 }
@@ -174,16 +160,7 @@ func (s *Source) files(side string) (map[string]File, error) {
 // textSource prevents lossy UTF-8 conversion or binary injection into tool output.
 func textSource(content []byte) bool { return utf8.Valid(content) && !bytes.ContainsRune(content, 0) }
 
-// sourceLines treats a terminal LF as a separator, not an additional empty line.
-func sourceLines(content []byte) []string {
-	if len(content) == 0 {
-		return nil
-	}
-	return strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
-}
-
-// clipLine keeps a valid UTF-8 prefix of at most clippedLineBytes.
-func clipLine(line string) string {
+func clipLine(line []byte) []byte {
 	n := clippedLineBytes
 	for n > 0 && !utf8.RuneStart(line[n]) {
 		n--

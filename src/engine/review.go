@@ -2,24 +2,17 @@ package engine
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// Investigator runs one bounded review. The engine validates the result against
-// the captured input before it can be saved or published.
+// Investigator runs a bounded review over admitted source.
 type Investigator interface {
-	Profile() Profile
-	Run(ctx context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) Result
+	Run(ctx context.Context, request report.Request, source *capture.Source) Result
 }
 
-// ReviewResult combines validated execution output, the captured changed files and all
-// visible exclusions, so coverage can be stated against the change rather than the
-// reviewer's claim alone. ChangedFiles is always written, empty for a change with no
-// changed file, and nil only in records saved before it existed.
-// No full source trees, provider transcript or credential is stored in this value.
+// ReviewResult records the captured scope separately from the reviewer's coverage.
 type ReviewResult struct {
 	Result
 	ChangedFiles []string            `json:"changed_files"`
@@ -27,29 +20,15 @@ type ReviewResult struct {
 	Verification *Verification       `json:"verification,omitempty"`
 }
 
-// Verification preserves the second-pass details in older saved reviews.
+// Verification records the independent assessment of each initial finding.
 type Verification struct {
+	Checks      []report.Recheck `json:"checks,omitempty"`
 	Unconfirmed []report.Finding `json:"unconfirmed"`
 	Summary     string           `json:"summary,omitempty"`
 	Failed      string           `json:"failed,omitempty"`
 }
 
-// Review executes the shared local workflow.
-// Preparation failures return errors; model failures have terminal reports.
-// The supplied investigator must be constructed from operator-owned configuration.
-func Review(ctx context.Context, directory string, preparation Preparation, client Investigator) (ReviewResult, error) {
-	if client == nil {
-		return ReviewResult{}, fmt.Errorf("an explicit model client is required")
-	}
-	prepared, err := Prepare(ctx, directory, preparation)
-	if err != nil {
-		return ReviewResult{}, err
-	}
-	return prepared.Review(ctx, client), nil
-}
-
-// Review investigates only cloned admitted bytes, never host paths, and accepts a
-// report only if it validates against the pinned input.
+// Review validates the investigator's report against the original captured change.
 func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult {
 	result := ReviewResult{ChangedFiles: append([]string{}, p.snapshot.Request.ChangedFiles...), Exclusions: p.Exclusions()}
 	fail := func(reason string) ReviewResult {
@@ -63,12 +42,15 @@ func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult
 	if client == nil {
 		return fail("An explicit model client is required")
 	}
-	result.Profile = client.Profile()
-	result.Result = client.Run(ctx, p.Request(), capture.NewSource(p.snapshot), result.Exclusions)
+	result.Result = client.Run(ctx, p.Request(), p.Source())
 	if err := p.Validate(result.Report); err != nil {
 		return fail("Review result failed report validation")
 	}
+	if p.snapshot.Request.Verify && result.Report.Outcome == report.Completed && len(result.Report.Findings) > 0 {
+		p.verify(ctx, client, &result)
+	}
 	if ctx.Err() != nil {
+		result.Verification = nil
 		return fail("Review cancelled")
 	}
 	return result

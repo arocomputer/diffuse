@@ -1,11 +1,27 @@
 # Reviewing pull requests in CI
 
-`diffuse review --publish` runs the review where your code already is, a CI job, and
-posts the result to the pull request. It needs no server, webhook, database or public
-endpoint: the job uses its own `GITHUB_TOKEN`, and your model key stays
-in your CI secrets. The hosted GitHub App's endpoints are live at
-`api.aro.computer/diffuse`, but the App is not registered yet, so it posts nothing; this
-workflow is the way to publish today.
+`diffuse review --publish` runs inside a CI job. The job sends admitted
+source to the team's chosen model provider and publishes directly to GitHub
+with its own `GITHUB_TOKEN`. The CLI needs no Diffuse service. Start with
+the [workflow](#workflow) on a trusted repository.
+
+## Connecting a team
+
+Use one reviewed workflow across repositories. Pin the Diffuse version,
+select a provider and give the job access to a repository or organization
+secret limited to participating repositories. Keep review guidance in
+`.diffuse/rules.md` on the base branch. A team that already runs a GitHub
+App can supply its installation token and set `DIFFUSE_BOT_LOGIN` to its
+bot login. Changing bot identity starts a separate comment history.
+
+Before enabling more repositories, exercise a disposable pull request with
+one known bug. Include `synchronize` in the workflow's event types for this
+test. Open a draft and confirm the job skips it. Mark it ready and check
+the author, inline location, summary and check run. Rerun on the same head
+and confirm no duplicate discussion appears. Push a fix and check that
+the same summary shows a reassessment. Push during a run and verify that
+the old run stops publishing. Also open a ready pull request to check
+the `opened` event. Check permissions and event filters if a run is absent.
 
 ## What it posts
 
@@ -28,7 +44,9 @@ workflow is the way to publish today.
   lines (for example a line outside the pull request diff), the findings are moved into
   the review body so none are lost; when that body would pass GitHub's size limit, each
   explanation is shortened evenly and every marker is kept, so the findings still count
-  as posted next time. No review is posted when nothing is new.
+  as posted next time. If the titles, locations, recording links and markers
+  alone exceed the limit, Diffuse splits the fallback across multiple reviews.
+  No review is posted when nothing is new.
 - One **check run** named `diffuse` with a one-line title such as
   `3 issues (1 P0) · 35 of 37 files reviewed`, prefixed "Partial review ·" when the
   review is partial. The check summary includes the standalone review. The conclusion
@@ -49,9 +67,10 @@ count toward the CLI exit code and keep the check neutral without generating a
 duplicate inline comment. Unverified entries require a partial review. These are
 model assessments. Diffuse leaves the original discussions open.
 
-The list is part of the review ID. If GitHub cannot be read at that point, the
-review runs without the list and one line on stderr says so. The recheck covers
-only entries included in the bounded list.
+The list is part of the review ID. If GitHub cannot return the list, the CLI
+warns on stderr and continues reviewing the change. If the lookup failed or
+the 4 KiB limit left out earlier findings, an otherwise completed review
+becomes partial. Its check stays neutral because reassessment is incomplete.
 
 Before posting, Diffuse lists every page of the pull request's existing review comments
 and reviews and skips every finding whose fingerprint marker is already there, so a
@@ -59,19 +78,22 @@ finding reported again despite the list is still never posted twice. Only a
 marker on a comment written by the publisher's own bot login counts (`github-actions[bot]`
 for the Actions token; set `DIFFUSE_BOT_LOGIN` to an App's `<slug>[bot]` when publishing
 with its token), so neither a person nor another bot can suppress a finding by pasting
-one; the same rule finds the summary comment: the newest one is edited, and one this
-login cannot edit is left alone and a new one created, which later runs edit in its
-place. The fingerprint ignores the
+one. The same rule finds the newest summary comment. If GitHub returns 403
+or 404 when editing it, Diffuse creates a successor and continues the review
+count. Other edit errors stop publication to avoid duplicate summaries.
+The fingerprint ignores the
 line number (see [how it works](how-it-works.md#the-report-contract)), so a re-run on
 the same head, or a later run after unrelated edits above the line, does not repeat an
 open finding. A pull request with more than 10,000 comments or reviews of one kind is
 refused rather than deduplicated against part of its history. There is no
 `@diffuse review` command and no thread replies yet.
 
-Check out the pull request head. Diffuse compares the reviewed commit with the
-job event or `DIFFUSE_GITHUB_SHA`, then asks GitHub for the current head immediately
-before each write, including retries. If the head changes, publication stops.
-Earlier writes remain visible. GitHub handles the head check and the write as
+Check out the pull request head. Publication requires committed source.
+The CLI rejects `--working --publish` because uncommitted edits have no PR
+commit to anchor them to. Before calling the model, Diffuse compares the
+captured commit with the job event or `DIFFUSE_GITHUB_SHA`. It also asks
+GitHub for the current head immediately before each write, including retries.
+If the head changes, publication stops. Earlier writes remain visible. GitHub handles the head check and the write as
 separate requests, so a push can still race a write.
 
 Model-written text has `@` mentions, Markdown images, raw `img`,
@@ -99,7 +121,7 @@ jobs:
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.27.5'
           cache: false
@@ -142,11 +164,15 @@ content as untrusted.
 
 ## Other CI systems
 
-Set `GITHUB_TOKEN`, `GITHUB_REPOSITORY` (`owner/name`), `DIFFUSE_GITHUB_PR` (the pull
-request number), `DIFFUSE_GITHUB_SHA` (its head commit) and optionally `GITHUB_API_URL`
-(GitHub Enterprise; must be HTTPS) and `DIFFUSE_BOT_LOGIN` (the login the token posts
-as, when it is not `github-actions[bot]`). The token needs permission to write pull
-request reviews and, optionally, checks. Without checks permission the review still posts.
+Set `GITHUB_REPOSITORY` (`owner/name`), `DIFFUSE_GITHUB_PR` (the pull request
+number) and `DIFFUSE_GITHUB_SHA` (its head commit). For GitHub Enterprise,
+also set `GITHUB_API_URL` to the HTTPS API endpoint. A committed review of
+that head displays the PR link in its terminal report without contacting GitHub.
+
+For `--publish`, also set `GITHUB_TOKEN` and, if the token posts as a user
+other than `github-actions[bot]`, `DIFFUSE_BOT_LOGIN`. The token needs permission
+to write pull request reviews and, optionally, checks. Without checks permission
+the review still posts.
 
 ## Limits
 
@@ -163,3 +189,50 @@ duplicate comment. A guard in the caller then earned a `fixed` assessment
 with the new caller location. The same summary was updated throughout.
 The checks were neutral, neutral and successful. This exercise does not
 test GitHub permissions, webhook delivery or real inline comment placement.
+
+## Browser recordings
+
+For an isolated test deployment, [browser review](browser.md) can add a
+**Watch reproduction** link to a finding, including when GitHub rejects
+the inline position and Diffuse falls back to the review body. Configure
+`--site` and `--video-url` explicitly. The latter must point to an HTTPS
+directory served by your own artifact infrastructure. Keep source, provider
+keys and repository credentials out of the test deployment. Diffuse does
+not start the build, upload recordings or give the browser the GitHub token.
+
+## Optional Diffuse GitHub App (proposal)
+
+The endpoints at `api.aro.computer/diffuse` currently provide a health check,
+verify and acknowledge signed webhook deliveries, and redirect setup and
+callback requests. They discard events and do not connect installations,
+issue tokens or start reviews. The workflow above works independently.
+
+A shared App is worth operating if teams need a dedicated bot identity
+without managing their own App key. Start with one trusted installation.
+Keep pull request events, scheduling and review execution in GitHub Actions.
+
+1. An administrator selects repositories when installing the App. Check the
+   installation and repository access with GitHub on each exchange. A setup
+   redirect alone proves nothing.
+2. A trusted reusable workflow pinned by commit rejects fork and draft
+   events before requesting a short-lived
+   [GitHub Actions OIDC identity](https://docs.github.com/en/actions/reference/security/oidc)
+   for the Diffuse audience. The service verifies the signature, issuer,
+   audience, expiry, repository and owner IDs, allowed event and immutable
+   workflow identity (`job_workflow_ref` and `job_workflow_sha`). Reject
+   replays and unapproved workflows. Never let the caller choose a different
+   repository or run untrusted code in the token-bearing job.
+3. The service holds the App signing key and mints an
+   [installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
+   restricted to the verified repository, with pull request write access
+   and optional check write access. Refuse broader grants. Return the token
+   only to the requesting job. The runner checks out source separately and
+   publishes directly to GitHub with the bot login.
+4. Reject new exchanges after suspension, removal or loss of repository
+   access. Test these paths and token expiry before a second installation.
+   Keep tokens out of logs and revoke them when the job ends.
+
+The token can write across the selected repository. Protect the workflow
+and the signing key accordingly. Keep source, findings, provider credentials
+and review history out of the service. Avoid pull request webhook subscriptions
+and a second event queue while Actions owns delivery.

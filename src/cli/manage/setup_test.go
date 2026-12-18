@@ -10,13 +10,10 @@ import (
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-// isolatedHome points configuration at an empty directory and clears overrides so a
-// developer's real ~/.diffuse or environment never changes a test.
 func isolatedHome(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
 	t.Setenv("DIFFUSE_HOME", directory)
-	// Tests never prompt, even when run from a terminal.
 	previous := term.Interactive
 	term.Interactive = func() bool { return false }
 	t.Cleanup(func() { term.Interactive = previous })
@@ -108,14 +105,12 @@ func TestHostedReviewersNeedTheirKeyAndALocalServerDoesNot(t *testing.T) {
 	if client, err := harness.Open(); err != nil || client.Profile().Model != "some-model" || client.Profile().Endpoint != "https://api.anthropic.com/v1/messages" {
 		t.Fatalf("anthropic: %+v %v", client, err)
 	}
-	// A hosted OpenAI-style provider chosen through setup needs its key too...
 	if code, _, _ := invoke(t, "setup", "--provider", "openai"); code != 0 {
 		t.Fatal("setup --provider openai failed")
 	}
 	if _, err := harness.Open(); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY is not set") {
 		t.Fatalf("a hosted provider without a key must fail early: %v", err)
 	}
-	// ...but a local server on a loopback address does not.
 	if code, _, _ := invoke(t, "setup", "--provider", "ollama", "--model", "qwen"); code != 0 {
 		t.Fatal("setup --provider ollama failed")
 	}

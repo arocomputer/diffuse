@@ -1,6 +1,4 @@
-// Package capture reads a change from local Git without touching the user's index or
-// running repository hooks, filters, text converters or external diff tools, and holds
-// the admitted source in memory for the review tools.
+// Package capture freezes local Git changes and filters source before review.
 package capture
 
 import (
@@ -28,49 +26,41 @@ import (
 const maxFileBytes = 4 << 20
 const maxTotalBytes = 64 << 20
 const maxFiles = 2000
+const symlinkMode = "120000"
 
-// File retains captured bytes and executable mode, not a live filesystem path.
+func supportedMode(mode string) bool {
+	return mode == "100644" || mode == "100755" || mode == symlinkMode
+}
+
+// File holds regular file bytes or the link text of a symlink, with its Git mode.
 type File struct {
 	Mode    string
 	Content []byte
 }
 
-// Snapshot owns in-memory source copies. Treat them as read-only; later edits to
-// the original working directory cannot change these values. Nothing is uploaded.
-// Diffs holds the unified diff of each changed text file by path, with three lines of
-// context; mode-only and binary changes have none. GuidanceIgnored says why the base
-// revision's GuidancePath was present but not used, or is empty.
+// Snapshot owns the captured bytes. Diffs omits symlinks, binary files and mode-only changes.
 type Snapshot struct {
 	Request         report.Request    `json:"request"`
 	Files           map[string]File   `json:"-"`
 	BaseFiles       map[string]File   `json:"-"`
 	Diffs           map[string]string `json:"-"`
 	GuidanceIgnored string            `json:"-"`
-	SkippedGuides   []Exclusion       `json:"-"` // Invalid or over-budget directory rules.
+	SkippedGuides   []Exclusion       `json:"-"`
 }
 
-// GuidancePath is the optional file a repository commits to brief its reviewers:
-// conventions, what to look at, what to leave alone. It is read from the base revision
-// only, so the change under review cannot alter it, and it is at most MaxGuidanceBytes
-// of valid UTF-8. It is advice to the reviewer, never configuration.
+// GuidancePath is read from the base revision so a patch cannot change its own review rules.
 const GuidancePath = ".diffuse/rules.md"
 
-// MaxGuidanceBytes bounds all guidance together so it cannot crowd out the change.
 const MaxGuidanceBytes = 8 << 10
 
-// Options selects working-tree or committed-branch input. Working-tree capture
-// defaults to HEAD as an exact base. Committed mode uses a unique merge-base,
-// discovering a single local remote HEAD only when no explicit base is supplied.
+// Options selects an exact base for working changes or a unique merge base for commits.
 type Options struct {
 	Base             string
 	IncludeUntracked bool
 	Committed        bool
 }
 
-// Capture reads a bounded local snapshot. Unsupported objects fail explicitly;
-// working-tree mode also rejects conflicted and sparse/skip-worktree indexes.
-// Committed mode never reads live source. Working-tree capture is not an atomic
-// filesystem transaction; detected concurrent edits fail.
+// Capture rejects unsupported or oversized input. Working-tree reads detect some concurrent edits but are not atomic.
 func Capture(ctx context.Context, directory string, options Options) (Snapshot, error) {
 	if options.Committed && options.IncludeUntracked {
 		return Snapshot{}, fmt.Errorf("committed capture cannot include untracked files")
@@ -133,7 +123,9 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	request := report.Request{ChangedFiles: []string{}, Lines: []report.ChangedLine{}}
 	snapshot := Snapshot{Files: files, BaseFiles: before, Diffs: map[string]string{}}
 	if file, ok := before[GuidancePath]; ok {
-		if snapshot.GuidanceIgnored = guidanceProblem(file.Content); snapshot.GuidanceIgnored == "" {
+		if file.Mode == symlinkMode {
+			snapshot.GuidanceIgnored = "symlink"
+		} else if snapshot.GuidanceIgnored = guidanceProblem(file.Content); snapshot.GuidanceIgnored == "" {
 			request.Guidance = string(file.Content)
 		}
 	}
@@ -152,14 +144,12 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	for _, name := range ordered {
 		a, aExists := before[name]
 		b, bExists := files[name]
-		if aExists == bExists && a.Mode == b.Mode && bytes.Equal(a.Content, b.Content) {
+		sameContent := bytes.Equal(a.Content, b.Content)
+		if aExists == bExists && a.Mode == b.Mode && sameContent {
 			continue
 		}
 		request.ChangedFiles = append(request.ChangedFiles, name)
-		if !utf8.Valid(a.Content) || !utf8.Valid(b.Content) || bytes.ContainsRune(a.Content, 0) || bytes.ContainsRune(b.Content, 0) {
-			continue
-		}
-		if bytes.Equal(a.Content, b.Content) {
+		if sameContent || a.Mode == symlinkMode || b.Mode == symlinkMode || !textSource(a.Content) || !textSource(b.Content) {
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(temp, "before"), a.Content, 0600); err != nil {
@@ -169,7 +159,7 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 			return Snapshot{}, err
 		}
 		differ := g
-		differ.directory = temp // Outside the reviewed repository and its local config.
+		differ.directory = temp
 		differ.isolated = true
 		patch, err := differ.diff()
 		if err != nil {
@@ -213,8 +203,6 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	return snapshot, nil
 }
 
-// guidanceProblem says why a guidance file cannot be used, or "" when it can: it must
-// be at most MaxGuidanceBytes of valid UTF-8 without NUL.
 func guidanceProblem(content []byte) string {
 	switch {
 	case len(content) > MaxGuidanceBytes:
@@ -225,8 +213,6 @@ func guidanceProblem(content []byte) string {
 	return ""
 }
 
-// working copies index-selected source from the confined worktree. It is never
-// called by committed mode, even for unchanged surrounding context files.
 func (g gitReader) working(includeUntracked bool, total *int) (map[string]File, []byte, error) {
 	listing, err := g.run(maxFileBytes, "ls-files", "--stage", "-v", "-z")
 	if err != nil {
@@ -275,7 +261,6 @@ func (g gitReader) working(includeUntracked bool, total *int) (map[string]File, 
 	return files, listing, nil
 }
 
-// readFile confines reads to the root and refuses symlink components/special files.
 func readFile(root *os.Root, name string) (File, bool, error) {
 	if !safePath(name) {
 		return File{}, false, fmt.Errorf("unsupported source path")
@@ -290,7 +275,14 @@ func readFile(root *os.Root, name string) (File, bool, error) {
 			return File{}, false, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return File{}, false, fmt.Errorf("source symlinks are not supported")
+			if i != len(parts)-1 {
+				return File{}, false, fmt.Errorf("source path traverses a symlink")
+			}
+			target, err := root.Readlink(name)
+			if err != nil {
+				return File{}, false, err
+			}
+			return File{Mode: symlinkMode, Content: []byte(target)}, true, nil
 		}
 		if i == len(parts)-1 && !info.Mode().IsRegular() {
 			return File{}, false, fmt.Errorf("source must be a regular file")
@@ -320,7 +312,8 @@ func readFile(root *os.Root, name string) (File, bool, error) {
 		return File{}, false, fmt.Errorf("source changed while being read; retry")
 	}
 	mode := "100644"
-	if first.Mode()&0111 != 0 {
+	// Git uses only the owner execute bit for regular files.
+	if first.Mode()&0100 != 0 {
 		mode = "100755"
 	}
 	return File{Mode: mode, Content: content}, true, nil
@@ -342,8 +335,8 @@ func indexPaths(data []byte) ([]string, error) {
 		}
 		header, name, ok := strings.Cut(string(entry), "\t")
 		fields := strings.Fields(header)
-		if !ok || len(fields) != 4 || (fields[0] != "H" && fields[0] != "h") || fields[3] != "0" || (fields[1] != "100644" && fields[1] != "100755") || !safePath(name) {
-			return nil, fmt.Errorf("unsupported index entry (skip-worktree, conflict, symlink, submodule or path)")
+		if !ok || len(fields) != 4 || (fields[0] != "H" && fields[0] != "h") || fields[3] != "0" || !supportedMode(fields[1]) || !safePath(name) {
+			return nil, fmt.Errorf("unsupported index entry (skip-worktree, conflict, submodule or path)")
 		}
 		paths = append(paths, name)
 	}
