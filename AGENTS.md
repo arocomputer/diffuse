@@ -109,7 +109,8 @@ See [development](docs/development.md) for what the checks do and do not prove.
 ## Infrastructure changes
 
 Keep workflow actions pinned by commit SHA. Local checks and CI must use
-the same `./x` commands. Preserve the `v2-ci` aggregate check and fail closed when
+the same `./x` commands. Keep the required check names `Lint workflows`, `Scan for secrets`
+and `v2-ci`. The aggregate must fail closed when
 required jobs fail, cancel or skip. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.
 

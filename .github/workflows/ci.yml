@@ -48,6 +48,7 @@ jobs:
           fi
 
   lint:
+    name: Lint workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -63,6 +64,7 @@ jobs:
       - run: ./x unused
 
   security:
+    name: Scan for secrets
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

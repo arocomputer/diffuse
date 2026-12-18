@@ -125,9 +125,9 @@ all refs using the default rules and reviewed fingerprints in `.github/secrets.a
 It reuses the pinned scanner for `./x security`, which checks the working tree and
 HEAD history with Diffuse’s additional rule and runs govulncheck.
 
-Any failure, cancellation or skipped job
-fails the gate. The aggregate keeps its name because the
-branch protection rule requires that exact string. Do not add path filters or a merge
+Any failure, cancellation or skipped job fails the gate. GitHub requires three
+exact check names for merges to `main`. Keep `Lint workflows` on the `lint` job,
+`Scan for secrets` on `security` and `v2-ci` on the aggregate. Do not add path filters or a merge
 queue that would leave it pending. External actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
 provider secret. Go and Bun setup caches are disabled for CI and release builds.
@@ -140,7 +140,7 @@ There is no container image.
 
 `main` is the default branch; `v1` is the preserved Python snapshot, and v2 contains no v1
 code. Work goes through a `<type>/<slug>` branch and a PR. The server enforces: required
-PR, the `v2-ci` check, resolved conversations, linear history, squash-only merges, no
+PR, the [required CI checks](#ci), resolved conversations, linear history, squash-only merges, no
 force pushes and no branch deletion, with the approval count currently zero. Settings
 live on the server and can drift; verify them before relying on them. No merge queue is
 configured.
