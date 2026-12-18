@@ -29,7 +29,7 @@ func TestPagedDiffRequiresEveryChangedLineOnItsOwnSide(t *testing.T) {
 		t.Fatal(partial)
 	}
 	accept(t, session, "diff", `{"path":"code.go","start":2,"count":1}`)
-	const finish = `{"outcome":"completed","title":"Update the example behavior","summary":"The guard changed.","reason":""}`
+	const finish = `{"new_findings":1,"outcome":"completed","title":"Update the example behavior","summary":"The guard changed.","reason":""}`
 	reject(t, session, "finish", finish, "code.go:20 (head)")
 	last := accept(t, session, "diff", `{"path":"code.go","start":3,"count":1}`)
 	if !strings.Contains(last, "No newline at end of file") {
@@ -52,5 +52,5 @@ func TestSearchPreviewsCannotStandInForFullLines(t *testing.T) {
 	reject(t, session, "report", finding, "read code.go:2")
 	accept(t, session, "search", `{"side":"head","query":"return","context":1}`)
 	accept(t, session, "report", finding)
-	reject(t, session, "finish", `{"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Subtraction."}`, "code.go:3 (head)")
+	reject(t, session, "finish", `{"new_findings":1,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Subtraction."}`, "code.go:3 (head)")
 }

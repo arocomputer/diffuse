@@ -1,6 +1,6 @@
   --working · gpt-5
 
-No issues found · 2 of 2 files reviewed
+No findings recorded · 2 of 2 files reviewed
 
 34s
 diffuse review show 0123456789abcdef

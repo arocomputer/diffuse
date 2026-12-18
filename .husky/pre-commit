@@ -1,0 +1,23 @@
+#!/bin/sh
+# Before each commit (Husky): stop a commit that adds a secret, as CI's secret
+# scan would after the push, so it never leaves this machine.
+if command -v gitleaks > /dev/null; then
+  gitleaks git --pre-commit --staged --redact --verbose --no-banner --log-level warn --ignore-gitleaks-allow --exit-code 1
+else
+  echo "pre-commit: Gitleaks isn't installed, so staged changes weren't scanned for secrets." >&2
+fi
+
+# Stop leftover merge conflict markers in staged files.
+markers=$(git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 -r git grep --cached -nE '^(<{7}|>{7})( |$)' -- || true)
+if [ -n "$markers" ]; then
+  printf '%s\npre-commit: resolve these merge conflict markers.\n' "$markers" >&2
+  exit 1
+fi
+
+# Stop Go files gofmt would change, checking what's staged.
+git diff --cached --name-only --diff-filter=ACMR -- '*.go' | while IFS= read -r path; do
+  if [ -n "$(git show ":$path" | gofmt -l)" ]; then
+    echo "pre-commit: run gofmt and restage $path" >&2
+    exit 1
+  fi
+done

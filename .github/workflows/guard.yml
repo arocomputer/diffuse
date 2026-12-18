@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: arocomputer/actions/lint@14ff3b4e8358b05582c0a540bcf21d06e5ce393f # v1.1.0
+      - uses: arocomputer/actions/lint@cb6d76b1d87cd5696ba6000c11447ec8326dcb15 # lint/v1.0.0
 
   secrets:
     name: Scan for secrets
@@ -37,6 +37,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: arocomputer/actions/secrets@14ff3b4e8358b05582c0a540bcf21d06e5ce393f # v1.1.0
+      - uses: arocomputer/actions/secrets@2b58de01625ed6c3776539f328146a61cac66450 # secrets/v1.0.0
         with:
           allow: .github/secrets.allow

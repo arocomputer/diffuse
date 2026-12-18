@@ -72,8 +72,9 @@ cancelled runs count as incomplete, never as clean), findings, matched, unmatche
 missed, requests, tool calls, elapsed time and token usage when known. JSON also retains the change title and
 description so you can check them against the patch. The summary gives
 precision (matched over all findings) and recall (matched over expected), each omitted
-when there is nothing to divide, and the number of clean-case runs that reported
-anything. Treat **unmatched** as noise only if your labels are complete.
+when there is nothing to divide. A clean case passes only if the review completed
+without findings (`clean_case_passes`). A partial clean case with no findings
+is inconclusive. Findings on clean cases still count as noise even in a partial review. Treat **unmatched** as noise only if your labels are complete.
 
 Failed and cancelled runs count toward time, requests and incomplete reviews.
 They contribute no quality scores. Partial runs score the findings they retained.

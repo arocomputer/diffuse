@@ -14,7 +14,7 @@ The root `main.go` delegates to `cli`. Follow a review from
 | `engine` | Prepare the change, validate the result and derive the view for renderers |
 | `engine/capture` | Git, frozen source, diffs, guidance and disclosure filtering |
 | `engine/report` | Pure change identity, finding, fingerprint and report contracts |
-| `store/config`, `store/home`, `store/reviews` | Operator settings, private file writes and local history |
+| `store/config`, `store/home`, `store/reviews` | Operator settings, saved provider keys, private file writes and local history |
 | `publish/github` | GitHub API, duplicate suppression, summaries, inline comments and checks |
 
 ## Boundaries

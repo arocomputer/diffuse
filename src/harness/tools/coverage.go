@@ -33,7 +33,7 @@ func (s *Session) extend(span *Event, path string, line int) {
 // Progress reports aggregate coverage without putting repository text into a reminder.
 func (s *Session) Progress() string {
 	complete, partial, _ := s.coverage()
-	return fmt.Sprintf("%d of %d admitted changed files fully inspected, %d partly inspected.", len(complete), len(s.changed), len(partial))
+	return fmt.Sprintf("%d of %d admitted changed files fully inspected, %d partly inspected. Accepted new findings: %d.", len(complete), len(s.changed), len(partial), len(s.findings))
 }
 
 // coverage requires every changed line, including removals inside replacements.

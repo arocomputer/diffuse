@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
@@ -14,11 +13,12 @@ import (
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-// Run handles one management command: args[0] names it (setup, doctor, update,
-// uninstall or paths) and the rest are its arguments. It never exits the process.
+// Run handles one management command: args[0] names it and the rest are its arguments.
 func Run(args []string, stdout, stderr io.Writer) int {
 	rest := args[1:]
 	switch args[0] {
+	case "auth":
+		return auth(rest, stdout, stderr)
 	case "setup":
 		return setup(rest, stdout, stderr)
 	case "doctor":
@@ -90,10 +90,13 @@ func setup(args []string, out, stderr io.Writer) int {
 		return 2
 	}
 	if resolved.NeedsKey() {
-		if os.Getenv(resolved.APIKeyEnv) == "" {
-			t.Warn(resolved.APIKeyEnv+" is not set", "export your API key before reviewing")
+		key, source, err := resolved.Credential()
+		if err != nil {
+			t.Warn("Cannot read saved key", err.Error())
+		} else if key == "" {
+			t.Warn(source, "export "+resolved.APIKeyEnv+" to use an environment key")
 		} else {
-			t.OK(resolved.APIKeyEnv+" found", "")
+			t.OK(source, "")
 		}
 	}
 	t.Blank()

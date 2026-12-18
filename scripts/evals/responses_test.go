@@ -71,10 +71,12 @@ func TestResponsesFollowsTheUnchangedCaller(t *testing.T) {
 						t.Errorf("missing function or caller in %q", results)
 						return
 					}
+					count := 0
 					if !strings.Contains(results[0], test.guard) {
+						count++
 						call("3", "report", test.report)
 					}
-					call("4", "finish", fmt.Sprintf(`{"outcome":"completed","reason":"","title":"Update the example behavior","summary":%q}`, test.summary))
+					call("4", "finish", fmt.Sprintf(`{"new_findings":%d,"outcome":"completed","reason":"","title":"Update the example behavior","summary":%q}`, count, test.summary))
 				default:
 					t.Errorf("unexpected tool results: %q", results)
 					return

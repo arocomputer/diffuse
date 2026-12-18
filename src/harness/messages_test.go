@@ -29,7 +29,7 @@ func TestMessagesReplaysSignedBlocksAndGroupsResults(t *testing.T) {
 	r, bodies := replay(t, Config{Protocol: Messages},
 		messagesTurn(call{"1", "read", readHead}, call{"2", "search", searchHead}),
 		messagesTurn(call{"3", "report", reportArgs("wrong")}),
-		messagesTurn(call{"4", "report", reportArgs("after")}, call{"5", "finish", finishDone}))
+		messagesTurn(call{"4", "report", reportArgs("after")}, call{"5", "finish", finishOne}))
 	if r.Report.Outcome != report.Completed || len(r.Report.Findings) != 1 || !r.Stats.UsageKnown || r.Stats.PromptTokens != 54 || r.Stats.CompletionTokens != 12 {
 		t.Fatalf("result: %+v", r)
 	}

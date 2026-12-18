@@ -2,10 +2,11 @@
 
 ```text
 diffuse setup        choose a provider and model
+diffuse auth         login, check OpenCode Go access or logout
 diffuse review       review your changes        (review show [ID] reopens a saved one)
 diffuse doctor       check the reviewer works, without calling a model
 diffuse update       update Diffuse. --check only reports Diffuse versions
-diffuse uninstall    remove reviews and config with --all. --dry-run shows it first
+diffuse uninstall    remove reviews, keys and config with --all. --dry-run shows it first
 diffuse paths        show where Diffuse keeps things, and how big they are
 diffuse completions  bash | zsh | fish
 diffuse version
@@ -15,7 +16,7 @@ On a terminal the first review offers setup. Choose a provider and supply a
 model if it lacks a default. For scripts use `diffuse setup --provider <id>`
 with optional `--model M`. A custom provider needs both `--model M` and
 `--endpoint URL`. Run `diffuse doctor` to check the setup without calling a
-model. See [configuration](configuration.md) for keys and upgrade instructions.
+model. Use [diffuse auth login](configuration.md#save-a-provider-key) to save a hosted provider key.
 
 ## Install after the first release (proposed)
 
@@ -85,10 +86,10 @@ Use the original package manager for its installations; no privilege escalation 
 
 ## Housekeeping
 
-`diffuse paths` lists the config and review history under `~/.diffuse`
+`diffuse paths` lists the config, saved keys and review history under `~/.diffuse`
 (or `DIFFUSE_HOME`) with their sizes. Preview deletion with
 `diffuse uninstall --dry-run`. Use `diffuse uninstall --all` to delete the
-config and saved reviews. The command asks for confirmation unless you pass
+config, saved keys and saved reviews. The command asks for confirmation unless you pass
 `--yes`. It leaves the program and any other files in the directory alone.
 
 `diffuse completions zsh` (or `bash`, `fish`) prints a completion script: for example
@@ -154,7 +155,9 @@ issues require a partial outcome. JSON retains these assessments in `rechecks`.
 Removals show the base line with `(base)` and carry `"removed": true` in JSON.
 The header shows a suggested change title, range and model. A short description
 precedes the verdict and coverage. Partial reviews explain what was missing.
-Findings appear in severity order, then by path and line. An example in plain
+“No findings recorded” means the reviewer submitted no accepted findings.
+Even a completed review can miss defects. Findings appear in severity order,
+then by path and line. An example in plain
 text follows.
 
 ```text

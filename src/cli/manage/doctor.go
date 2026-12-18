@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/harness"
@@ -44,18 +43,15 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 		Detail string `json:"detail"`
 	}
 	checks := []check{{Name: "reviewer", OK: true, Detail: ReviewerName(profile)}}
-	client, err := harness.FromSettings(profile, os.Getenv(profile.APIKeyEnv))
+	key, detail, keyErr := profile.Credential()
+	client, err := harness.FromSettings(profile, key)
 	checks = append(checks, check{Name: "endpoint and model", OK: err == nil, Detail: cmp.Or(errorText(err), term.Text(profile.Endpoint)+", model "+term.Text(profile.Model))})
-	key := os.Getenv(profile.APIKeyEnv) != ""
-	required := profile.NeedsKey()
-	detail := profile.APIKeyEnv + " is set"
-	if !key {
-		detail = profile.APIKeyEnv + " is not set"
-		if !required {
-			detail += " (fine for a local server)"
-		}
+	if keyErr != nil {
+		detail = keyErr.Error()
+	} else if key == "" && !profile.NeedsKey() {
+		detail += " (fine for a local server)"
 	}
-	checks = append(checks, check{Name: "api key", OK: key || !required, Detail: detail})
+	checks = append(checks, check{Name: "api key", OK: keyErr == nil && (key != "" || !profile.NeedsKey()), Detail: detail})
 	if err == nil {
 		checks = append(checks, check{Name: "review tools", OK: true, Detail: client.Profile().Tools})
 	}

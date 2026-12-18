@@ -32,7 +32,7 @@ func WriteFile(name string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(dir, ".write-*")
+	temporary, err := os.CreateTemp(dir, ".write-*"+filepath.Ext(name))
 	if err != nil {
 		return err
 	}

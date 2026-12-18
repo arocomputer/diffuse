@@ -543,7 +543,7 @@ func TestPersistentIssueKeepsCheckNeutralWithoutReposting(t *testing.T) {
 		t.Fatal(err)
 	}
 	summary := api.bodies["comment"]["body"].(string)
-	if api.bodies["review"] != nil || api.bodies["check"]["conclusion"] != "neutral" || !strings.Contains(summary, "**persists**") || !strings.Contains(summary, "a.go:4") || strings.Contains(summary, "No issues found") {
+	if api.bodies["review"] != nil || api.bodies["check"]["conclusion"] != "neutral" || !strings.Contains(summary, "**persists**") || !strings.Contains(summary, "a.go:4") || strings.Contains(summary, "No findings recorded") {
 		t.Fatal(api.calls, summary)
 	}
 }

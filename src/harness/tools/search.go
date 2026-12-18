@@ -11,11 +11,11 @@ import (
 
 var searchDefinition = Definition{
 	Name:        "search",
-	Description: "Search the frozen base or head by literal, Go regex, or exact symbol (ignores Go comments and strings, word boundaries elsewhere). For references use query path#function to follow Go package or Python module functions and direct import aliases. Use path_prefix or empty for all paths. Start offset at 0. With context 1-8, returns nearby source and marks matches with >. Complete lines in these windows count as reads; context 0 is discovery only. Follow next offset for more.",
+	Description: "Search one revision. Start with path_prefix empty and offset 0. Context 0 gives previews. Context 1-8 returns nearby lines that count as reads when complete. Follow next offset for more.",
 	Schema: json.RawMessage(`{
  "type":"object","properties":{
  "side":{"type":"string","enum":["base","head"]},
- "query":{"type":"string"},"path_prefix":{"type":"string"},
+ "query":{"type":"string","description":"literal: exact text, regex: Go pattern, symbol: a single identifier like Add, references: path#function like math.go#Add or app.py#run"},"path_prefix":{"type":"string"},
  "mode":{"type":"string","enum":["literal","regex","symbol","references"]},
  "context":{"type":"integer","minimum":0,"maximum":8},
  "offset":{"type":"integer","minimum":0}},
@@ -31,6 +31,12 @@ func (s *Session) search(ctx context.Context, arguments []byte) Result {
 	}
 	result, err := s.source.Search(ctx, q)
 	if err != nil {
+		switch q.Mode {
+		case "references":
+			return refuse("%v. Use query file.go#Function or module.py#function. For a name alone, use mode symbol", err)
+		case "symbol":
+			return refuse("%v. Use one identifier like Add. For expressions or punctuation, use mode literal", err)
+		}
 		return refuse("%v", err)
 	}
 	if q.Mode == "references" && len(result.Lines) == 0 {

@@ -17,7 +17,6 @@ type place struct {
 	name, path, what string
 }
 
-// places lists only the configuration and history managed by the review CLI.
 func places() (string, []place, error) {
 	base, err := home.Dir()
 	if err != nil {
@@ -27,10 +26,24 @@ func places() (string, []place, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return base, []place{
+	entries := []place{
 		{"config", configPath, "your provider settings"},
 		{"reviews", filepath.Join(base, "reviews"), "saved reviews (they quote your changed source)"},
-	}, nil
+	}
+	for _, p := range config.All() {
+		if p.Local {
+			continue
+		}
+		s := config.Settings{Provider: p.ID, Endpoint: p.Endpoint, APIKeyEnv: p.KeyEnv}
+		path, err := s.KeyPath()
+		if err != nil {
+			return "", nil, err
+		}
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+			entries = append(entries, place{"key", path, "saved " + p.ID + " key"})
+		}
+	}
+	return base, entries, nil
 }
 
 // size sums the bytes under path, or reports that it does not exist.

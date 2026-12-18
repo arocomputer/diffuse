@@ -13,7 +13,7 @@ func TestPriorIssueNeedsFreshHeadEvidence(t *testing.T) {
 	req.Reported = []string{"code.go:1 Bad sum"}
 	s := NewSession(source, req, nil, nil)
 	const check = `{"index":1,"status":"persists","path":"code.go","line":2,"evidence":"return a - b","reason":"The current implementation still subtracts."}`
-	const finish = `{"outcome":"completed","title":"Update the example behavior","summary":"Arithmetic changed.","reason":""}`
+	const finish = `{"new_findings":0,"outcome":"completed","title":"Update the example behavior","summary":"Arithmetic changed.","reason":""}`
 	accept(t, s, "read", `{"side":"base","path":"code.go","start":1,"count":3}`)
 	reject(t, s, "recheck", check, "inspect")
 	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":3}`)
