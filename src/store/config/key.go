@@ -1,12 +1,15 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/arocomputer/diffuse/src/store/home"
 )
@@ -55,31 +58,67 @@ func validKey(key string) bool {
 	return true
 }
 
-// SaveKey replaces only the active preset's key, leaving config.toml untouched.
-func (s Settings) SaveKey(key string) error {
+// LoginPath checks the destination before the prompt and again before saving.
+func (s Settings) LoginPath() (string, error) {
 	path, err := s.KeyPath()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if path == "" {
-		return fmt.Errorf("use %s for this configuration", s.APIKeyEnv)
-	}
-	if !validKey(key) {
-		return errors.New("expected one nonempty API key without spaces or control characters")
+		return "", fmt.Errorf("use %s for this configuration", s.APIKeyEnv)
 	}
 	if err := privateHome(path); err != nil {
-		return err
+		return "", err
 	}
 	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
-		return err
+		return "", err
 	}
-	for ; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			return errors.New("refusing to save a key in a Git checkout. Move DIFFUSE_HOME outside the repository")
+	for root := dir; ; root = filepath.Dir(root) {
+		if _, err := os.Lstat(filepath.Join(root, ".git")); err == nil {
+			if root == dir || !ignoredKey(root, dir, filepath.Base(path)) {
+				return "", errors.New("cannot verify that Git ignores the Diffuse directory and key. Keep DIFFUSE_HOME outside the checkout or ignore the entire directory and leave it untracked")
+			}
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
+			return "", err
 		}
+		if root == filepath.Dir(root) {
+			break
+		}
+	}
+	return path, nil
+}
+
+// Git consults the index by default, so even a force-added key must fail.
+func ignoredKey(root, dir, name string) bool {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, target := range []string{rel + "/", filepath.Join(rel, name)} {
+		cmd := exec.CommandContext(ctx, "git", "--git-dir=.git", "--work-tree=.",
+			"-c", "core.fsmonitor=false", "-c", "core.hooksPath="+os.DevNull,
+			"check-ignore", "--quiet", "--", target)
+		cmd.Dir = root
+		cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+			"GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"}
+		if cmd.Run() != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// SaveKey replaces only the active preset's key, leaving config.toml untouched.
+func (s Settings) SaveKey(key string) error {
+	if !validKey(key) {
+		return errors.New("expected one nonempty API key without spaces or control characters")
+	}
+	path, err := s.LoginPath()
+	if err != nil {
+		return err
 	}
 	return home.WriteFile(path, []byte(key))
 }
