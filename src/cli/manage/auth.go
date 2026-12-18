@@ -53,15 +53,6 @@ func auth(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(out, "OpenCode Go accepted the key. All three usage windows are available.")
 		return 0
 	}
-	path, err := s.KeyPath()
-	if err != nil {
-		fmt.Fprintln(stderr, "diffuse auth:", err)
-		return 2
-	}
-	if path == "" {
-		fmt.Fprintf(stderr, "diffuse auth: this configuration uses %s only\n", s.APIKeyEnv)
-		return 2
-	}
 	override := os.Getenv(s.APIKeyEnv) != ""
 	if args[0] == "logout" {
 		if err := s.ForgetKey(); err != nil {
@@ -74,6 +65,11 @@ func auth(args []string, out, stderr io.Writer) int {
 		}
 		return 0
 	}
+	path, err := s.LoginPath()
+	if err != nil {
+		fmt.Fprintln(stderr, "diffuse auth login:", err)
+		return 2
+	}
 	if !term.Interactive() {
 		fmt.Fprintln(stderr, "diffuse auth login: enter the key at a terminal or set "+s.APIKeyEnv)
 		return 2
@@ -83,8 +79,12 @@ func auth(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, s.APIKeyEnv+" takes precedence. Unset it to use the saved key.")
 	}
 	data, err := term.Password(os.Stdin, stderr, "API key (hidden): ")
-	if err != nil || len(data) == 0 {
-		fmt.Fprintln(stderr, "No key saved.")
+	if err != nil {
+		fmt.Fprintln(stderr, "Key entry cancelled. No key saved.")
+		return 1
+	}
+	if len(data) == 0 {
+		fmt.Fprintln(stderr, "The key was empty. No key saved.")
 		return 1
 	}
 	if err := s.SaveKey(data); err != nil {

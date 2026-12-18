@@ -59,9 +59,14 @@ diffuse auth check
 Enter the subscriber's Console API key at the hidden prompt. Login is local.
 It writes or replaces `~/.diffuse/auth-opencode-go.key` in **plain text**
 with file mode `0600` and directory mode `0700`. Other programs running as
-you can read it. Keep the Diffuse home outside Git checkouts and shared or
-synced directories. Use a secret manager and an environment variable if
-you need encrypted storage.
+you can read it. Keep the Diffuse home out of shared or synced directories.
+Use a secret manager and an environment variable if you need encrypted storage.
+
+If you manage your home directory with Git, ignore the entire `/.diffuse/`
+directory in that repository. Login checks before prompting and again before
+saving. Every enclosing repository must ignore both the directory and key,
+including when the file already exists. A tracked key is refused even if an
+ignore rule matches it. Revoke any key you have committed.
 
 - `diffuse doctor` identifies the active key source offline. A nonempty
   environment variable takes precedence. Unset it to use the saved key.
