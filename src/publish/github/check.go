@@ -16,10 +16,7 @@ import (
 // when the review is partial; the summary then gives the reason.
 func checkOutput(result engine.ReviewResult, view engine.View) (title, summary, conclusion string) {
 	rep := result.Report
-	coverage := count(view.Reviewed, "file")
-	if view.Changed > 0 {
-		coverage = fmt.Sprintf("%d of %s", view.Reviewed, count(view.Changed, "file"))
-	}
+	coverage := view.Coverage()
 	switch rep.Outcome {
 	case report.Failed:
 		return "Review failed", safe("The review could not be completed: "+rep.Reason, 1000), "failure"
@@ -30,10 +27,9 @@ func checkOutput(result engine.ReviewResult, view engine.View) (title, summary, 
 		return "Cancelled", "The review was cancelled.", "cancelled"
 	}
 	conclusion = "neutral"
-	if len(view.Findings) == 0 {
-		title = "No issues"
-		summary = fmt.Sprintf("No issues found in %s. This is not proof the change is correct.", coverage)
+	if rep.IssueCount() == 0 {
 		if rep.Outcome == report.Completed {
+			title = "No issues · "
 			conclusion = "success"
 		}
 	} else {
@@ -43,16 +39,15 @@ func checkOutput(result engine.ReviewResult, view engine.View) (title, summary, 
 				rated = append(rated, fmt.Sprintf("%d %s", n, severity))
 			}
 		}
-		title = count(len(view.Findings), "issue")
+		title = count(rep.IssueCount(), "issue")
 		if len(rated) > 0 {
 			title += " (" + strings.Join(rated, ", ") + ")"
 		}
-		summary = fmt.Sprintf("%s found in %s; see the review comments.", count(len(view.Findings), "issue"), coverage)
+		title += " · "
 	}
-	title += " · " + coverage + " reviewed"
+	title += coverage + " reviewed"
 	if rep.Outcome == report.Partial {
 		title = "Partial review · " + title
-		summary = safe("This review is partial: "+rep.Reason, 1000) + "\n\n" + summary
 	}
-	return title, summary, conclusion
+	return title, truncate(markdown(result, view, ""), ""), conclusion
 }

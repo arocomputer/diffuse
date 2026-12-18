@@ -2,19 +2,15 @@ package manage
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
-	"syscall"
 
-	"github.com/arocomputer/diffuse/src/agents"
-	"github.com/arocomputer/diffuse/src/agents/diffuse"
-	"github.com/arocomputer/diffuse/src/agents/share"
 	"github.com/arocomputer/diffuse/src/cli/term"
+	"github.com/arocomputer/diffuse/src/harness"
+	"github.com/arocomputer/diffuse/src/store/config"
 )
 
 // doctor checks that the reviewer can run, without calling a model or sending any
@@ -37,66 +33,38 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse doctor: invalid arguments; use 'diffuse doctor --help'")
 		return 2
 	}
-	profile, err := agents.Resolve()
+	profile, err := config.Current()
 	if err != nil {
 		fmt.Fprintln(stderr, "diffuse doctor:", err)
 		return 2
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	checks := []share.Check{{Name: "reviewer", OK: true, Detail: ReviewerName(profile)}}
-	switch profile.Kind {
-	case "claude", "codex":
-		if agents.Known(profile.Kind) && profile.Executable == "" {
-			label := agents.Label(profile.Kind)
-			switch installed := agents.Installed(profile.Kind); {
-			case installed == "":
-				checks = append(checks, share.Check{Name: "installed", OK: false, Detail: label + " is not installed; run 'diffuse setup'"})
-			case !agents.Complete(profile.Kind):
-				checks = append(checks, share.Check{Name: "installed", OK: false, Detail: label + " " + installed + " is missing a file it needs; run 'diffuse update'"})
-			case agents.Current(profile.Kind):
-				checks = append(checks, share.Check{Name: "installed", OK: true, Detail: label + " " + installed + " (diffuse's own copy, up to date)"})
-			default:
-				checks = append(checks, share.Check{Name: "installed", OK: true, Detail: fmt.Sprintf("%s %s; this diffuse is pinned to %s, run 'diffuse update'", label, installed, agents.Version(profile.Kind))})
-			}
-			if !agents.Complete(profile.Kind) {
-				break
-			}
+	type check struct {
+		Name   string `json:"name"`
+		OK     bool   `json:"ok"`
+		Detail string `json:"detail"`
+	}
+	checks := []check{{Name: "reviewer", OK: true, Detail: ReviewerName(profile)}}
+	client, err := harness.FromSettings(profile, os.Getenv(profile.APIKeyEnv))
+	checks = append(checks, check{Name: "endpoint and model", OK: err == nil, Detail: cmp.Or(errorText(err), term.Text(profile.Endpoint)+", model "+term.Text(profile.Model))})
+	key := os.Getenv(profile.APIKeyEnv) != ""
+	required := profile.NeedsKey()
+	detail := profile.APIKeyEnv + " is set"
+	if !key {
+		detail = profile.APIKeyEnv + " is not set"
+		if !required {
+			detail += " (fine for a local server)"
 		}
-		settings, err := agents.ConfigFor(profile, 0)
-		if err != nil {
-			fmt.Fprintln(stderr, "diffuse doctor:", err)
-			return 3
-		}
-		checks = append(checks, share.Doctor(ctx, settings)...)
-	default:
-		_, err := diffuse.New(diffuse.Config{Protocol: profile.Protocol, Endpoint: profile.Endpoint, Model: profile.Model})
-		checks = append(checks, share.Check{Name: "endpoint and model", OK: err == nil, Detail: cmp.Or(errorText(err), term.Text(profile.Endpoint)+", model "+term.Text(profile.Model))})
-		key := os.Getenv(profile.APIKeyEnv) != ""
-		required := agents.NeedsKey(profile)
-		detail := profile.APIKeyEnv + " is set"
-		if !key {
-			detail = profile.APIKeyEnv + " is not set"
-			if !required {
-				detail += " (fine for a local server)"
-			}
-		}
-		checks = append(checks, share.Check{Name: "api key", OK: key || !required, Detail: detail})
-		// Either mode reviews; the check says which one this host gets.
-		if profile.Protocol == diffuse.Responses {
-			checks = append(checks, share.Check{Name: "review tools", OK: true, Detail: "read and search"})
-		} else if _, err := agents.Shell(); err != nil {
-			checks = append(checks, share.Check{Name: "sandboxed bash", OK: true, Detail: "not available (" + err.Error() + "); the reviewer uses read and search"})
-		} else {
-			checks = append(checks, share.Check{Name: "sandboxed bash", OK: true, Detail: "bubblewrap"})
-		}
+	}
+	checks = append(checks, check{Name: "api key", OK: key || !required, Detail: detail})
+	if err == nil {
+		checks = append(checks, check{Name: "review tools", OK: true, Detail: client.Profile().Tools})
 	}
 	failed := false
 	for _, check := range checks {
 		failed = failed || !check.OK
 	}
 	if *format == "json" {
-		if json.NewEncoder(stdout).Encode(map[string]any{"reviewer": profile.Kind, "ok": !failed, "checks": checks}) != nil {
+		if json.NewEncoder(stdout).Encode(map[string]any{"reviewer": "diffuse", "ok": !failed, "checks": checks}) != nil {
 			return 3
 		}
 	} else {

@@ -8,26 +8,30 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-// Investigator runs one bounded investigation of pinned input and returns a terminal
-// result. An API model client and an external agent both implement it; the engine
-// validates whatever they return against the pinned request.
+// Investigator runs one bounded review. The engine validates the result against
+// the captured input before it can be saved or published.
 type Investigator interface {
 	Profile() Profile
 	Run(ctx context.Context, request report.Request, source *capture.Source, exclusions []capture.Exclusion) Result
-	Close()
 }
 
 // ReviewResult combines validated execution output, the captured changed files and all
 // visible exclusions, so coverage can be stated against the change rather than the
 // reviewer's claim alone. ChangedFiles is always written, empty for a change with no
-// changed file, and nil only in records saved before it existed. Verification is set
-// when the findings were re-checked by a second pass (verify.go), nil otherwise.
+// changed file, and nil only in records saved before it existed.
 // No full source trees, provider transcript or credential is stored in this value.
 type ReviewResult struct {
 	Result
 	ChangedFiles []string            `json:"changed_files"`
 	Exclusions   []capture.Exclusion `json:"exclusions"`
 	Verification *Verification       `json:"verification,omitempty"`
+}
+
+// Verification preserves the second-pass details in older saved reviews.
+type Verification struct {
+	Unconfirmed []report.Finding `json:"unconfirmed"`
+	Summary     string           `json:"summary,omitempty"`
+	Failed      string           `json:"failed,omitempty"`
 }
 
 // Review executes the shared local workflow.

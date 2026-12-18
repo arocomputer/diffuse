@@ -1,4 +1,6 @@
 /coverage.out
+/diffuse
+/dist/
 .env
 .env.*
 !.env.example

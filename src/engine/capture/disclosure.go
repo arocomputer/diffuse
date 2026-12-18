@@ -9,6 +9,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
 // Policy is operator-supplied, never loaded from repository configuration.
@@ -25,10 +27,8 @@ type Exclusion struct {
 }
 
 // Disclose clones admitted source from both sides and strips withheld diff quotes and
-// diffs. Rules are conservative heuristics, not a comprehensive secret detector. A changed
-// file that is binary on the side a review would read (head, or base when the change
-// deleted it) is withheld too, with the reason "binary file": no reviewer can read it
-// as text, so it is never required for, or counted as, coverage.
+// diffs. Changed files with a binary revision cannot receive full text coverage.
+// The rules are conservative heuristics and can miss sensitive data.
 func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	allow, deny := map[string]bool{}, map[string]bool{}
 	for i, list := range [][]string{policy.Allow, policy.Deny} {
@@ -66,10 +66,6 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	out.Request.ChangedFiles = append([]string(nil), input.Request.ChangedFiles...)
 	out.Request.Lines = nil
 	out.Request.ExcludedFiles = nil
-	if deny[GuidancePath] && out.Request.Guidance != "" {
-		// --exclude-path withholds the guidance file like any other file.
-		out.Request.Guidance, out.GuidanceIgnored = "", "withheld by --exclude-path"
-	}
 	changed := map[string]bool{}
 	for _, name := range input.Request.ChangedFiles {
 		changed[name] = true
@@ -92,6 +88,13 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 		if reason != "" {
 			excluded = append(excluded, Exclusion{name, reason})
 			withheld[name] = true
+			if name == GuidancePath && out.Request.Guidance != "" {
+				out.Request.Guidance = ""
+				out.GuidanceIgnored = reason
+				if deny[name] {
+					out.GuidanceIgnored = "withheld by --exclude-path"
+				}
+			}
 			continue
 		}
 		if diff, ok := input.Diffs[name]; ok {
@@ -121,6 +124,7 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 			out.Request.Lines = append(out.Request.Lines, line)
 		}
 	}
+	out.directoryGuides(ordered, withheld)
 	// Sort policy copies, not caller-owned slices, for stable scope identity.
 	policy.Allow = append([]string(nil), policy.Allow...)
 	sort.Strings(policy.Allow)
@@ -130,14 +134,40 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	return out, excluded, nil
 }
 
-// binaryChange reports whether the side a review reads of a changed file (head, or
-// base when the change deleted it) is not text.
-func binaryChange(name string, base, head map[string]File) bool {
-	file, ok := head[name]
-	if !ok {
-		file = base[name]
+// directoryGuides only considers admitted base files above an admitted change.
+// The root brief gets first use of the budget, followed by directory path order.
+func (s *Snapshot) directoryGuides(paths []string, withheld map[string]bool) {
+	s.Request.ScopedGuidance = nil
+	left := MaxGuidanceBytes - len(s.Request.Guidance)
+	for _, name := range paths {
+		prefix, ok := strings.CutSuffix(name, "/"+GuidancePath)
+		file := s.BaseFiles[name]
+		if !ok || len(file.Content) == 0 {
+			continue
+		}
+		for _, change := range s.Request.ChangedFiles {
+			if withheld[change] || !strings.HasPrefix(change, prefix+"/") {
+				continue
+			}
+			why := guidanceProblem(file.Content)
+			size := len(prefix) + len(file.Content)
+			if why == "" && size > left {
+				why = "combined guidance exceeds 8 KiB"
+			}
+			if why != "" {
+				s.SkippedGuides = append(s.SkippedGuides, Exclusion{name, why})
+			} else {
+				s.Request.ScopedGuidance = append(s.Request.ScopedGuidance, report.DirectoryGuide{Directory: prefix, Text: string(file.Content)})
+				left -= size
+			}
+			break
+		}
 	}
-	return !textSource(file.Content)
+}
+
+// binaryChange checks both sides because full coverage requires a textual diff.
+func binaryChange(name string, base, head map[string]File) bool {
+	return !textSource(base[name].Content) || !textSource(head[name].Content)
 }
 
 // sensitive examines both revisions so deleting a credential cannot disclose it.

@@ -1,11 +1,5 @@
-// Package term is the terminal as the commands see it: a heading, check-marked steps,
-// a download bar, quiet quoting of a vendor tool's own output and the arrow-key list
-// (select.go). Color and live redraw are used only when the output is a terminal
-// (golang.org/x/term reads its size), NO_COLOR is unset and TERM is not "dumb";
-// anywhere else (a pipe, CI, a log file) the same information prints as plain, stable
-// lines. It also holds what every command needs to know about the person at the
-// terminal (Interactive, Input) and about text it did not write (Text). It imports
-// nothing from this module.
+// Package term handles prompts, terminal styling and safe display of untrusted text.
+// Pipes, logs and dumb terminals receive plain output.
 package term
 
 import (
@@ -14,7 +8,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -132,77 +125,15 @@ func (t *Term) step(kind, label, detail string) {
 	fmt.Fprintln(t.out, line)
 }
 
-// OK, Fail, Warn and Ask print a marked step with an optional quiet detail.
+// OK, Fail and Warn print a marked step with an optional quiet detail.
 func (t *Term) OK(label, detail string)   { t.step("ok", label, detail) }
 func (t *Term) Fail(label, detail string) { t.step("fail", label, detail) }
 func (t *Term) Warn(label, detail string) { t.step("warn", label, detail) }
-func (t *Term) Ask(label, detail string)  { t.step("ask", label, detail) }
 
 // Prompt prints a question and leaves the cursor after it.
 func (t *Term) Prompt(question string) {
 	fmt.Fprintf(t.out, "%s%s %s ", indent, t.mark("ask"), question)
 }
-
-// Quote prints lines from another tool, indented and quiet, skipping blank ones.
-func (t *Term) Quote(text string) {
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
-		if strings.TrimSpace(line) != "" {
-			fmt.Fprintf(t.out, "%s    %s\n", indent, t.Dim(line))
-		}
-	}
-}
-
-// Progress is a one-line download indicator that becomes a check-marked step.
-type Progress struct {
-	t             *Term
-	active, final string
-	last          time.Time
-	started       bool
-}
-
-// Progress starts an indicator. active labels the bar ("Downloading X"); final labels
-// the check-marked line that replaces it ("X").
-func (t *Term) Progress(active, final string) *Progress {
-	return &Progress{t: t, active: active, final: final}
-}
-
-// Update redraws the bar when attached to a terminal, at most ten times a second.
-func (p *Progress) Update(done, total int64) {
-	if !p.t.tty || total <= 0 {
-		return
-	}
-	if now := time.Now(); now.Sub(p.last) < 100*time.Millisecond && done < total {
-		return
-	}
-	p.last, p.started = time.Now(), true
-	fraction := float64(done) / float64(total)
-	if fraction > 1 {
-		fraction = 1
-	}
-	const width = 24
-	filled := int(fraction * width)
-	bar := strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
-	fmt.Fprintf(p.t.out, "\r\x1b[K%s↓ %s  %s  %3.0f%%  %s / %s", indent, p.active, p.t.style(cyan, bar), fraction*100, Megabytes(done), Megabytes(total))
-}
-
-// Done replaces the bar with a check-marked line carrying detail.
-func (p *Progress) Done(detail string) {
-	if p.started {
-		fmt.Fprint(p.t.out, "\r\x1b[K")
-	}
-	p.t.OK(p.final, detail)
-}
-
-// Fail replaces the bar with a failed line.
-func (p *Progress) Fail(detail string) {
-	if p.started {
-		fmt.Fprint(p.t.out, "\r\x1b[K")
-	}
-	p.t.Fail(p.final, detail)
-}
-
-// Megabytes formats a byte count for a step's detail and the download bar.
-func Megabytes(n int64) string { return fmt.Sprintf("%d MB", (n+500_000)/1_000_000) }
 
 // Text makes model and source data safe to print: control, format (bidi, zero-width),
 // separator and invalid-UTF-8 content is escaped, a tab becomes four spaces, and a

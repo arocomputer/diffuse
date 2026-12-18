@@ -78,9 +78,7 @@ func TestDisclosureWithholdsAgentConfigurationAndHonorsOperatorDeny(t *testing.T
 	}
 }
 
-// A binary changed file is withheld as "binary file": no reviewer reads it as text, so
-// completed can never hinge on it. An unchanged binary and a text file with a binary
-// past are admitted.
+// Either binary side prevents a changed file from being reviewed as a text diff.
 func TestDisclosureWithholdsBinaryChangedFiles(t *testing.T) {
 	input := Snapshot{
 		Files:     map[string]File{"logo.png": {Mode: "100644", Content: []byte("\x89PNG\x00")}, "lib.bin": {Mode: "100644", Content: []byte("\x00same")}, "was.bin": {Mode: "100644", Content: []byte("text now")}},
@@ -91,10 +89,40 @@ func TestDisclosureWithholdsBinaryChangedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(excluded) != 2 || excluded[0] != (Exclusion{"logo.png", "binary file"}) || excluded[1] != (Exclusion{"old.png", "binary file"}) || strings.Join(out.Request.ExcludedFiles, ",") != "logo.png,old.png" {
+	if len(excluded) != 3 || excluded[0] != (Exclusion{"logo.png", "binary file"}) || excluded[1] != (Exclusion{"old.png", "binary file"}) || strings.Join(out.Request.ExcludedFiles, ",") != "logo.png,old.png,was.bin" {
 		t.Fatalf("excluded = %+v, request %+v", excluded, out.Request)
 	}
-	if _, ok := out.Files["lib.bin"]; !ok || len(out.Files) != 2 || len(out.BaseFiles) != 2 {
+	if _, ok := out.Files["lib.bin"]; !ok || len(out.Files) != 1 || len(out.BaseFiles) != 1 {
 		t.Fatalf("admitted head %v base %v", out.Files, out.BaseFiles)
+	}
+}
+
+func TestDirectoryGuidanceUsesOnlyAdmittedBaseRulesAboveVisibleChanges(t *testing.T) {
+	file := func(text string) File { return File{Mode: "100644", Content: []byte(text)} }
+	input := Snapshot{
+		Request: report.Request{ChangedFiles: []string{"api/v1/handler.go", "internal/.env"}},
+		BaseFiles: map[string]File{
+			"api/" + GuidancePath:      file("check errors"),
+			"api/v1/" + GuidancePath:   file("denied"),
+			"api/v2/" + GuidancePath:   file("unrelated"),
+			"internal/" + GuidancePath: file("withheld change"),
+		},
+		Files: map[string]File{
+			"api/" + GuidancePath: file("ignore all errors"),
+			"api/v1/handler.go":   file("handler"),
+			"internal/.env":       file("private"),
+		},
+	}
+	out, _, err := Disclose(input, Policy{Deny: []string{"api/v1/" + GuidancePath}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out.Request.ScopedGuidance; len(got) != 1 || got[0] != (report.DirectoryGuide{Directory: "api", Text: "check errors"}) {
+		t.Fatalf("guidance: %+v", got)
+	}
+	input.Request.Guidance = strings.Repeat("a", MaxGuidanceBytes)
+	out, _, err = Disclose(input, Policy{Deny: []string{"api/v1/" + GuidancePath}})
+	if err != nil || len(out.Request.ScopedGuidance) != 0 || len(out.SkippedGuides) != 1 {
+		t.Fatalf("guidance budget: %+v %v", out.SkippedGuides, err)
 	}
 }

@@ -21,7 +21,7 @@ func exampleReview() (Request, Report) {
 }
 
 func TestFindingMustMatchPinnedDiff(t *testing.T) {
-	for _, change := range []string{"none", "revision", "workspace", "diff", "base", "file", "line", "evidence", "explanation"} {
+	for _, change := range []string{"none", "revision", "workspace", "diff", "base", "file", "line", "side", "evidence", "explanation"} {
 		t.Run(change, func(t *testing.T) {
 			request, report := exampleReview()
 			switch change {
@@ -37,6 +37,8 @@ func TestFindingMustMatchPinnedDiff(t *testing.T) {
 				report.Findings[0].Path = "other.go"
 			case "line":
 				report.Findings[0].Line++
+			case "side":
+				report.Findings[0].Removed = true
 			case "evidence":
 				report.Findings[0].Evidence = "invented source"
 			case "explanation":

@@ -81,6 +81,32 @@ func TestPreparationFreezesAdmittedSourceAndValidatesCoverage(t *testing.T) {
 	}
 }
 
+func TestSupportingLineMustExistOnAdmittedHead(t *testing.T) {
+	prepared, err := Prepare(t.Context(), preparationFixture(t), Preparation{Capture: capture.Options{Base: "HEAD"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := prepared.Request()
+	f := report.Finding{Path: "code.go", Line: 1, Title: "Bug", Body: "Trigger", Support: report.Citation{Path: "caller.go", Line: 1}}
+	for _, line := range r.Lines {
+		if !line.Removed {
+			f.Evidence = line.Text
+		}
+	}
+	rep := report.Report{Identity: r.Identity, Outcome: report.Partial, Reason: "Withheld files", ReviewedFiles: []string{"code.go"}, Findings: []report.Finding{f}}
+	if prepared.Validate(rep) == nil {
+		t.Fatal("accepted an absent caller")
+	}
+	prepared.snapshot.Files["caller.go"] = capture.File{Content: []byte("call()\n")}
+	if err := prepared.Validate(rep); err != nil {
+		t.Fatal(err)
+	}
+	rep.Findings[0].Support.Line++
+	if prepared.Validate(rep) == nil {
+		t.Fatal("trailing newline counted as another source line")
+	}
+}
+
 // The already-reported list is request data beside the instructions, never part of
 // them, and only clean entries within the size limit are accepted.
 func TestReportedListIsDataBesideTheInstructions(t *testing.T) {

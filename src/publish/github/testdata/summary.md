@@ -1,25 +1,30 @@
-**Partial review · 4 issues found** in 4 of 5 files · 🔴 1 P0 · 🟠 1 P1 · 🟡 1 P2
-
-AGENTS.md was withheld and was not reviewed.
-
-**What this PR does**
+## Keep a local history of code reviews
 
 Adds local review history and a `review show` command. Records are trimmed to the newest 50 per repository.
 
-| Severity | Location | Issue |
+> [!WARNING]
+> **Partial review** · AGENTS.md was withheld and was not reviewed.
+
+### Findings (4)
+
+| Priority | Finding | Location |
 | --- | --- | --- |
-| 🔴 P0 | `src/records/records.go:237` | Trimming can delete a review that is still running |
-| 🟠 P1 | `src/cli/update.go:23` | Update ignores a download that returns HTTP 500 |
-| 🟡 P2 | `src/cli/record.go:61` | Message \| names the wrong command |
-|  | `src/cli/main.go:9` | Unrated note |
+| 🔴 **P0** | Trimming can delete a review that is still running | [`src/records/records.go:237`](https://github.com/o/r/blob/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/src/records/records.go#L237) |
+| 🟠 **P1** | Update ignores a download that returns HTTP 500 | [`src/cli/update.go:23`](https://github.com/o/r/blob/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/src/cli/update.go#L23) |
+| 🟡 **P2** | Message \| names the wrong command | [`src/cli/record.go:61`](https://github.com/o/r/blob/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/src/cli/record.go#L61) |
+| — | Unrated note | [`src/cli/main.go:9`](https://github.com/o/r/blob/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/src/cli/main.go#L9) |
 
 <details>
-<summary>4 of 5 files reviewed, 1 file withheld</summary>
+<summary>Coverage · 4 of 5 files reviewed · 1 withheld</summary>
 
-- `AGENTS.md` (agent configuration)
+- `AGENTS.md` · Withheld (agent configuration)
+- `src/cli/main.go`
+- `src/cli/record.go`
+- `src/cli/update.go`
+- `src/records/records.go`
 
 </details>
 
-Reviews 1 · last reviewed bbbbbbbb
+<sub>Review 1 · `bbbbbbbb`</sub>
 
 <!-- diffuse:summary --><!-- diffuse:reviews:1 -->

@@ -7,5 +7,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": ["src/agents/diffuse/worker.ts"]
+  "include": ["src/harness/worker.ts"]
 }

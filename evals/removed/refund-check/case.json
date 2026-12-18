@@ -3,7 +3,8 @@
   "expected": [
     {
       "path": "billing/refunds.py",
-      "line": 29
+      "line": 29,
+      "removed": true
     }
   ]
 }

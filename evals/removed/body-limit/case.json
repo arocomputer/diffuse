@@ -3,7 +3,8 @@
   "expected": [
     {
       "path": "notes/create.go",
-      "line": 30
+      "line": 28,
+      "removed": true
     }
   ]
 }

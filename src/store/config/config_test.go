@@ -40,29 +40,16 @@ func TestEveryConfigShapeLoadsAndResolvesFromTheProviderTable(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
-	for _, file := range []string{"kind = \"claude\"\n", "kind = \"codex\"\nsandbox = \"none\"\nexecutable = \"/opt/codex\"\npass_env = [\"HTTPS_PROXY\"]\nverify = true\n"} {
-		loaded, err := Load(write(t, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, err := loaded.Resolve(); err != nil || got.Protocol != "" || got.Endpoint != "" || got.Verify != strings.Contains(file, "verify") {
-			t.Fatalf("an agent needs nothing else: %+v %v", got, err)
-		}
-	}
 }
 
 func TestInvalidCombinationsAreRejected(t *testing.T) {
 	for name, s := range map[string]Settings{
-		"diffuse without a provider":     {Kind: "diffuse", Model: "m"},
-		"an unknown provider":            {Kind: "diffuse", Provider: "quantum", Model: "m"},
-		"a provider on an agent":         {Kind: "claude", Provider: "openai"},
-		"an endpoint on an agent":        {Kind: "claude", Endpoint: "https://x.example/chat"},
-		"an endpoint on a preset":        {Kind: "diffuse", Provider: "openai", Endpoint: "https://x.example/chat"},
-		"an executable on diffuse":       {Kind: "diffuse", Provider: "openai", Executable: "/bin/x"},
-		"a sandbox on diffuse":           {Kind: "diffuse", Provider: "openai", Sandbox: "none"},
-		"custom without an endpoint":     {Kind: "diffuse", Provider: "custom", Model: "m"},
-		"custom without a model":         {Kind: "diffuse", Provider: "custom", Endpoint: "http://127.0.0.1:1/x"},
-		"a local server without a model": {Kind: "diffuse", Provider: "ollama"},
+		"diffuse without a provider":     {Model: "m"},
+		"an unknown provider":            {Provider: "quantum", Model: "m"},
+		"an endpoint on a preset":        {Provider: "openai", Endpoint: "https://x.example/chat"},
+		"custom without an endpoint":     {Provider: "custom", Model: "m"},
+		"custom without a model":         {Provider: "custom", Endpoint: "http://127.0.0.1:1/x"},
+		"a local server without a model": {Provider: "ollama"},
 	} {
 		if _, err := s.Resolve(); err == nil {
 			t.Errorf("%s: resolved", name)
@@ -78,8 +65,6 @@ func TestLoadIsStrictAndExplainsTheOldFormat(t *testing.T) {
 		"typo":     "kind = \"diffuse\"\nprovider = \"openai\"\nmodle = \"x\"\n",
 		"kind":     "kind = \"quantum\"\n",
 		"protocol": "kind = \"diffuse\"\nprovider = \"openai\"\nprotocol = \"chat\"\n",
-		"sandbox":  "kind = \"claude\"\nsandbox = \"docker\"\n",
-		"env":      "kind = \"claude\"\npass_env = [\"A=B\"]\n",
 	} {
 		if _, err := Load(write(t, content)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -93,14 +78,14 @@ func TestLoadIsStrictAndExplainsTheOldFormat(t *testing.T) {
 			t.Fatalf("an old kind should say how to fix it: %v", err)
 		}
 	}
-	if s, err := Load(filepath.Join(t.TempDir(), "absent.toml")); err != nil || s.Kind != "" {
+	if s, err := Load(filepath.Join(t.TempDir(), "absent.toml")); err != nil || s.Provider != "" {
 		t.Fatalf("a missing file is empty settings: %+v %v", s, err)
 	}
 }
 
 func TestSaveRoundTripsWithPrivatePermissionsAndRefusesInvalidSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "config.toml")
-	want := Settings{Kind: "codex", Model: "m", PassEnv: []string{"HTTPS_PROXY"}, Timeout: "5m"}
+	want := Settings{Provider: "openai", Model: "m", Timeout: "5m"}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
@@ -109,11 +94,11 @@ func TestSaveRoundTripsWithPrivatePermissionsAndRefusesInvalidSettings(t *testin
 		t.Fatalf("mode %v err %v", info, err)
 	}
 	got, err := Load(path)
-	if err != nil || got.Model != "m" || got.Timeout != "5m" || len(got.PassEnv) != 1 {
+	if err != nil || got.Model != "m" || got.Timeout != "5m" || got.Provider != "openai" {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
-	if err := Save(path, Settings{Kind: "quantum"}); err == nil {
-		t.Fatal("saved an invalid kind")
+	if err := Save(path, Settings{Provider: "quantum"}); err == nil {
+		t.Fatal("saved an invalid provider")
 	}
 	if again, _ := Load(path); again.Model != "m" {
 		t.Fatal("a refused save must leave the previous file alone")
@@ -124,12 +109,12 @@ func TestSaveRoundTripsWithPrivatePermissionsAndRefusesInvalidSettings(t *testin
 // the file, and that loading it back gives the same settings.
 func TestSaveWritesOnlyWhatWasChosen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	want := Settings{Kind: "diffuse", Provider: "anthropic", Model: "m"}
+	want := Settings{Provider: "anthropic", Model: "m"}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "kind = \"diffuse\"\nprovider = \"anthropic\"\nmodel = \"m\"\n" {
+	if err != nil || string(data) != "provider = \"anthropic\"\nmodel = \"m\"\n" {
 		t.Fatalf("wrote %q %v", data, err)
 	}
 	if got, err := Load(path); err != nil || !reflect.DeepEqual(got, want) {
@@ -140,10 +125,17 @@ func TestSaveWritesOnlyWhatWasChosen(t *testing.T) {
 // A config written before the budgets were retired still loads; the keys are ignored.
 func TestRetiredBudgetKeysAreIgnored(t *testing.T) {
 	s, err := Load(write(t, "kind = \"diffuse\"\nprovider = \"openrouter\"\nmax_requests = 12\nmax_tool_calls = 9\n"))
-	if err != nil || s.Kind != "diffuse" {
+	if err != nil || s.Provider != "openrouter" {
 		t.Fatalf("settings %+v, err %v", s, err)
 	}
 	if _, err := Load(write(t, "kind = \"diffuse\"\nprovider = \"openrouter\"\nmax_request = 12\n")); err == nil || !strings.Contains(err.Error(), "unknown setting max_request") {
 		t.Fatalf("a typo must still be refused: %v", err)
+	}
+}
+
+func TestInvalidEndpointNeverAppearsInPreviewSettings(t *testing.T) {
+	path := write(t, "provider = 'custom'\nmodel = 'test'\nendpoint = 'https://user:private@example.invalid/chat'\n")
+	if s, err := Load(path); err == nil || s.Endpoint != "" || strings.Contains(err.Error(), "private") {
+		t.Fatal("invalid endpoint was exposed")
 	}
 }

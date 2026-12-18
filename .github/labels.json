@@ -1,8 +1,8 @@
 {
   "areas": {
-    "agents": {
-      "description": "The review agents and their prompts",
-      "paths": ["src/agents/**"]
+    "harness": {
+      "description": "The review harness, tools and prompt",
+      "paths": ["src/harness/**"]
     },
     "engine": {
       "description": "The review engine",
@@ -23,6 +23,10 @@
     "evals": {
       "description": "The eval suites and their scripts",
       "paths": ["evals/**", "scripts/evals/**"]
+    },
+    "release": {
+      "description": "Packaging, software bill of materials and release verification",
+      "paths": ["scripts/release/**", ".github/workflows/release.yml"]
     }
   }
 }

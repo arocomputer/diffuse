@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
-	"github.com/arocomputer/diffuse/src/store/config"
 )
 
 // isolatedHome points configuration at an empty directory and keeps every test away
@@ -72,29 +71,13 @@ func fixture(t *testing.T) string {
 	return directory
 }
 
-// saveSettings writes the reviewer config directly.
-func saveSettings(t *testing.T, s config.Settings) {
-	t.Helper()
-	path, err := config.Path()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := config.Save(path, s); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// TestThePrintedNameIsLowercase pins that the CLI names itself the way it names claude
-// and codex: nothing any command prints contains the capitalized product name. The
-// real review runs with an agent stand-in that reports one finding, so the rendered
-// report is covered too.
 func TestThePrintedNameIsLowercase(t *testing.T) {
 	isolatedHome(t)
 	t.Chdir(fixture(t))
 	for _, args := range [][]string{
 		{"help"},
 		{"setup"},
-		{"setup", "--reviewer", "diffuse", "--provider", "custom", "--endpoint", "http://127.0.0.1:9/v1/chat/completions", "--model", "fake"},
+		{"setup", "--provider", "custom", "--endpoint", "http://127.0.0.1:9/v1/chat/completions", "--model", "fake"},
 		{"doctor"},
 		{"review", "--dry-run", "--working", "--base", "HEAD"},
 		{"paths"},
@@ -105,23 +88,6 @@ func TestThePrintedNameIsLowercase(t *testing.T) {
 		{"version"},
 		{"bogus"},
 	} {
-		if _, out, diagnostic := invoke(t, args...); strings.Contains(out+diagnostic, "Diffuse") {
-			t.Errorf("diffuse %s printed the capitalized name:\n%s%s", strings.Join(args, " "), out, diagnostic)
-		}
-	}
-	executable := filepath.Join(t.TempDir(), "claude")
-	body := "#!/bin/sh\nprintf '%s' '{\"outcome\":\"completed\",\"reviewed_files\":[\"code.go\"],\"reason\":\"\",\"findings\":[{\"path\":\"code.go\",\"line\":1,\"title\":\"Changed\",\"body\":\"Why it matters\",\"evidence\":\"after\"}]}'\n"
-	if err := os.WriteFile(executable, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	saveSettings(t, config.Settings{Kind: "claude", Executable: executable, Sandbox: "none"})
-	for _, args := range [][]string{{"review", "--working", "--base", "HEAD"}, {"review", "show"}} {
-		if _, out, diagnostic := invoke(t, args...); !strings.Contains(out, "1 issue in 1 of 1 file") || strings.Contains(out+diagnostic, "Diffuse") {
-			t.Errorf("diffuse %s: no rendered finding, or the capitalized name:\n%s%s", strings.Join(args, " "), out, diagnostic)
-		}
-	}
-	saveSettings(t, config.Settings{Kind: "claude"})
-	for _, args := range [][]string{{"doctor"}, {"review", "--dry-run", "--working", "--base", "HEAD"}} {
 		if _, out, diagnostic := invoke(t, args...); strings.Contains(out+diagnostic, "Diffuse") {
 			t.Errorf("diffuse %s printed the capitalized name:\n%s%s", strings.Join(args, " "), out, diagnostic)
 		}

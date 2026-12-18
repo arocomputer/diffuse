@@ -31,7 +31,11 @@ func renderReview(findings []report.Finding, inBody bool) (string, []comment) {
 	}
 	var comments []comment
 	for _, finding := range findings {
-		comments = append(comments, comment{Path: finding.Path, Line: finding.Line, Side: "RIGHT", Body: renderFinding(finding, maxFindingBytes)})
+		side := "RIGHT"
+		if finding.Removed {
+			side = "LEFT"
+		}
+		comments = append(comments, comment{Path: finding.Path, Line: finding.Line, Side: side, Body: renderFinding(finding, maxFindingBytes)})
 	}
 	return count(len(findings), "new issue") + ".", comments
 }
@@ -46,7 +50,7 @@ func foldFindings(findings []report.Finding) string {
 		var body strings.Builder
 		body.WriteString(count(len(findings), "new issue") + ".")
 		for _, finding := range findings {
-			fmt.Fprintf(&body, "\n\n---\n`%s:%d`\n\n%s", safe(finding.Path, 300), finding.Line, renderFinding(finding, limit))
+			fmt.Fprintf(&body, "\n\n---\n`%s:%d`%s\n\n%s", safe(finding.Path, 300), finding.Line, finding.SideLabel(), renderFinding(finding, limit))
 		}
 		return body.String()
 	}
@@ -66,13 +70,16 @@ func foldFindings(findings []report.Finding) string {
 // renderFinding is one inline comment: the severity label and title, the body cut at
 // bodyLimit bytes, then the hidden fingerprint marker that a later run looks for.
 func renderFinding(finding report.Finding, bodyLimit int) string {
-	title := safe(firstLine(finding.Title), 200)
-	if finding.Severity != "" {
-		title = severityLabel(finding.Severity) + " · " + title
-	} else {
-		title = "**" + title + "**"
+	return fmt.Sprintf("%s\n\n%s\n\n<!-- diffuse:finding:%s -->", findingTitle(finding), safe(finding.Body, bodyLimit), report.Fingerprint(finding))
+}
+
+// findingTitle is shared by standalone reports and inline comments.
+func findingTitle(finding report.Finding) string {
+	title := "**" + prose(firstLine(finding.Title)) + "**"
+	if label := severityLabel(finding.Severity); label != "" {
+		return label + " · " + title
 	}
-	return fmt.Sprintf("%s\n\n%s\n\n<!-- diffuse:finding:%s -->", title, safe(finding.Body, bodyLimit), report.Fingerprint(finding))
+	return title
 }
 
 // severityLabel is the Markdown badge for a severity: text and an emoji, never an image.
@@ -83,20 +90,21 @@ func severityLabel(severity report.Severity) string {
 // Posted is a finding already on the pull request, as the publisher's own bot wrote it:
 // where it was anchored and its title as posted.
 type Posted struct {
-	Path  string
-	Line  int
-	Title string
+	Removed bool
+	Path    string
+	Line    int
+	Title   string
 }
 
 // foldedLocation opens one finding in a folded review body: its `path:line` line.
-var foldedLocation = regexp.MustCompile("^`(.+):([0-9]+)`$")
+var foldedLocation = regexp.MustCompile("^`(.+):([0-9]+)`( \\(base\\))?$")
 
 // Reported lists the findings the publisher's own bot already posted on the pull
 // request, newest first by the time the comment or review was posted, inline and
 // folded merged together (the findings of one folded body keep its order): the inline
 // comments carrying a finding marker and the findings folded into its review bodies.
-// It reads only; `review --publish` gives the list to the reviewer so it does not
-// report them again, with the fingerprint check at publish time as the safety net.
+// It reads only; `review --publish` gives the list to the reviewer so it can
+// reassess them without posting duplicates, with the fingerprint check at publish time as the safety net.
 // The listing limits of list apply.
 func Reported(ctx context.Context, t Target) ([]Posted, error) {
 	if t.BotLogin == "" {
@@ -118,7 +126,7 @@ func Reported(ctx context.Context, t Target) ([]Posted, error) {
 			if line == 0 {
 				line = it.OriginalLine
 			}
-			all = append(all, dated{it.CreatedAt, Posted{Path: it.Path, Line: line, Title: postedTitle(it.Body)}})
+			all = append(all, dated{it.CreatedAt, Posted{Removed: it.Side == "LEFT", Path: it.Path, Line: line, Title: postedTitle(it.Body)}})
 		}
 	}
 	reviews, err := c.list(ctx, fmt.Sprintf("/repos/%s/pulls/%d/reviews", t.Repo, t.Number))
@@ -165,7 +173,7 @@ func folded(body string) []Posted {
 			continue
 		}
 		line, _ := strconv.Atoi(match[2])
-		out = append(out, Posted{Path: match[1], Line: line, Title: postedTitle(rest)})
+		out = append(out, Posted{Removed: match[3] != "", Path: match[1], Line: line, Title: postedTitle(rest)})
 	}
 	return out
 }

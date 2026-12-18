@@ -13,6 +13,7 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
+	"github.com/arocomputer/diffuse/src/publish/github"
 	"github.com/arocomputer/diffuse/src/store/reviews"
 )
 
@@ -54,15 +55,14 @@ type summary struct {
 func summarize(r reviews.Record) summary {
 	s := summary{ID: r.ID, State: r.Effective(), HeadSHA: r.HeadSHA, UpdatedAt: r.UpdatedAt}
 	if r.Result != nil {
-		n := len(r.Result.Report.Findings)
+		n := r.Result.Report.IssueCount()
 		s.Findings = &n
 	}
 	return s
 }
 
 // show reopens a saved review from the local history: the newest for HEAD, or the
-// one named by an ID or a unique ID prefix; --all lists the findings a verification
-// pass left unconfirmed too. It reads files only: no model or network.
+// one named by an ID or a unique ID prefix. It reads only local history.
 func show(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("review show", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -70,8 +70,8 @@ func show(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Usage: diffuse review show [ID] [flags]")
 		flags.PrintDefaults()
 	}
-	format := flags.String("format", "text", "output format: text or json")
-	all := flags.Bool("all", false, "also list the findings the verification pass did not confirm")
+	format := flags.String("format", "text", "output format: text, markdown or json")
+	all := flags.Bool("all", false, "include unconfirmed findings from older reviews")
 	positional, err := parseInterspersed(flags, args)
 	if err != nil {
 		if err == flag.ErrHelp {
@@ -79,7 +79,7 @@ func show(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if len(positional) > 1 || (*format != "text" && *format != "json") {
+	if len(positional) > 1 || !validFormat(*format) {
 		fmt.Fprintln(stderr, "diffuse review show: invalid arguments; use 'diffuse review show --help'")
 		return 2
 	}
@@ -119,6 +119,12 @@ func show(args []string, stdout, stderr io.Writer) int {
 			summary
 			engine.ReviewResult
 		}{summarize(record), *record.Result}) != nil {
+			return 3
+		}
+		return 0
+	}
+	if *format == "markdown" {
+		if _, err := fmt.Fprintln(stdout, github.Markdown(*record.Result)); err != nil {
 			return 3
 		}
 		return 0

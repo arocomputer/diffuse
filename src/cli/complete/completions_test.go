@@ -57,10 +57,8 @@ func TestCompletionsCoverEveryCommandAndTheRealReviewFlags(t *testing.T) {
 	}
 }
 
-// TestCompletionsOfferEveryReviewerAndProvider pins value completion for setup's
-// --reviewer and --provider in each shell: the line completing each flag lists every value.
-func TestCompletionsOfferEveryReviewerAndProvider(t *testing.T) {
-	values := map[string][]string{"reviewer": {"diffuse", "claude", "codex"}, "provider": {config.Custom}}
+func TestCompletionsOfferEveryProvider(t *testing.T) {
+	values := map[string][]string{"provider": {config.Custom}}
 	for _, p := range config.All() {
 		values["provider"] = append(values["provider"], p.ID)
 	}

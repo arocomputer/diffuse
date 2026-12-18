@@ -3,7 +3,8 @@
   "expected": [
     {
       "path": "logstats/count.go",
-      "line": 33
+      "line": 29,
+      "removed": true
     }
   ]
 }

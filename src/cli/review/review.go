@@ -20,13 +20,12 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/arocomputer/diffuse/src/agents"
-	"github.com/arocomputer/diffuse/src/agents/share"
 	"github.com/arocomputer/diffuse/src/cli/manage"
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
+	"github.com/arocomputer/diffuse/src/harness"
 	"github.com/arocomputer/diffuse/src/publish/github"
 	"github.com/arocomputer/diffuse/src/store/config"
 	"github.com/arocomputer/diffuse/src/store/reviews"
@@ -54,20 +53,21 @@ func (p *pathFlags) Set(value string) error {
 	return nil
 }
 
-// review captures the change, runs the configured reviewer over it, saves the result and
-// optionally posts it to the pull request. Everything about how it runs (provider,
-// model, budgets, sandbox) comes from the config; the flags say what to review, and
-// --verify adds the verification pass for one run.
+// validFormat lists the renderers available for both new and saved reviews.
+func validFormat(format string) bool {
+	return format == "text" || format == "markdown" || format == "json"
+}
+
+// review captures a change, runs the harness and optionally publishes the result.
 func review(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("review", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	base := flags.String("base", "", "compare against this revision (default: the repository's default branch)")
 	working := flags.Bool("working", false, "review uncommitted changes, new files included, instead of committed branch work")
 	instructions := flags.String("instructions", "", "extra guidance for this run, such as a focus area (at most 4000 bytes)")
-	format := flags.String("format", "text", "output format: text or json")
+	format := flags.String("format", "text", "output format: text, markdown or json")
 	post := flags.Bool("publish", false, "post the review to the GitHub pull request this CI job runs for (see docs/github.md)")
 	dryRun := flags.Bool("dry-run", false, "show what would be sent and to whom, without calling anything")
-	verify := flags.Bool("verify", false, "re-check the findings with a second pass of the same reviewer, about one more run (config: verify = true)")
 	var allow, deny pathFlags
 	flags.Var(&allow, "allow-path", "send this exact withheld file anyway (repeatable; may disclose secrets)")
 	flags.Var(&deny, "exclude-path", "withhold this exact file (repeatable)")
@@ -77,7 +77,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || (*format != "text" && *format != "json") || len(*instructions) > engine.MaxInstructions || (*dryRun && *post) {
+	if flags.NArg() != 0 || !validFormat(*format) || len(*instructions) > engine.MaxInstructions || (*dryRun && (*post || *format == "markdown")) {
 		fmt.Fprintln(stderr, "diffuse review: invalid arguments; use 'diffuse review --help'")
 		return 2
 	}
@@ -90,22 +90,20 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	// A dry run needs no working reviewer; it only names the destination if one exists.
-	var client engine.Investigator
-	var settings config.Settings
+	var client *harness.Client
 	if !*dryRun {
 		var err error
-		if client, settings, err = agents.Open(); errors.Is(err, config.ErrNotConfigured) && term.Interactive() {
+		if client, err = harness.Open(); errors.Is(err, config.ErrNotConfigured) && term.Interactive() {
 			fmt.Fprintln(stderr, "\n  Nothing is set up yet, so let's do that first.")
 			if code := manage.Run([]string{"setup"}, stderr, stderr); code != 0 {
 				return code
 			}
-			client, settings, err = agents.Open()
+			client, err = harness.Open()
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "diffuse review:", err)
 			return 2
 		}
-		defer client.Close()
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -150,32 +148,28 @@ func review(args []string, stdout, stderr io.Writer) int {
 		digest += "+reported:" + hex.EncodeToString(sum[:8])
 		fmt.Fprintf(stderr, "Already reported on the pull request: %d finding(s), told to the reviewer\n", len(reported))
 	}
-	verifying := *verify || settings.Verify
-	if verifying {
-		sum := sha256.Sum256([]byte(share.Verify))
-		digest += "+verify:" + hex.EncodeToString(sum[:8])
-	}
-	if guidance := prepared.Request().Guidance; guidance != "" {
+	request := prepared.Request()
+	if guidance := request.Guidance; guidance != "" {
 		sum := sha256.Sum256([]byte(guidance))
 		digest += "+guidance:" + hex.EncodeToString(sum[:8])
-		fmt.Fprintf(stderr, "Guidance: %s\n", capture.GuidancePath)
 	}
-	if why := prepared.GuidanceIgnored(); why != "" {
-		fmt.Fprintf(stderr, "Guidance ignored: %s in the base revision is not used because %s\n", capture.GuidancePath, why)
+	if len(request.ScopedGuidance) > 0 {
+		data, _ := json.Marshal(request.ScopedGuidance)
+		sum := sha256.Sum256(data)
+		digest += "+scoped:" + hex.EncodeToString(sum[:8])
 	}
-	id := reviews.ID(prepared.Request().Identity, digest)
+	printGuidance(stderr, prepared, request, "")
+	id := reviews.ID(request.Identity, digest)
 	history := openHistory(ctx, stderr)
-	if history.begin(id, prepared.Request().Identity.HeadSHA) {
+	if history.begin(id, request.Identity.HeadSHA) {
 		fmt.Fprintln(stderr, "Review ID:", id)
 	}
 	result := prepared.Review(ctx, client)
-	if verifying {
-		fmt.Fprintln(stderr, "Verifying the findings with a second pass")
-		result = prepared.Verify(ctx, client, share.Verify, result)
-	}
 	history.finish(id, result)
 	var outputErr error
 	switch {
+	case *format == "markdown":
+		_, outputErr = fmt.Fprintln(stdout, github.Markdown(result))
 	case *format == "json" && history.recording():
 		outputErr = json.NewEncoder(stdout).Encode(struct {
 			engine.ReviewResult
@@ -188,7 +182,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	default:
 		scope := "--working"
 		if !*working {
-			scope = fmt.Sprintf("%s…HEAD", cmp.Or(*base, fmt.Sprintf("%.8s", prepared.Request().Identity.BaseSHA)))
+			scope = fmt.Sprintf("%s…HEAD", cmp.Or(*base, fmt.Sprintf("%.8s", request.Identity.BaseSHA)))
 		}
 		view := reviewView{Scope: scope, Reviewer: headerReviewer(used)}
 		if history.recording() {
@@ -251,6 +245,9 @@ func alreadyReported(posted []github.Posted) []string {
 		if len(title) > maxReportedTitle {
 			title = strings.ToValidUTF8(title[:maxReportedTitle], "")
 		}
+		if p.Removed {
+			title = "(base) " + title
+		}
 		entry := fmt.Sprintf("%s:%d %s", clean(p.Path), p.Line, title)
 		if size += len(entry); size > engine.MaxReported {
 			break
@@ -261,9 +258,9 @@ func alreadyReported(posted []github.Posted) []string {
 }
 
 // destination names the configured reviewer for a dry run without building it, so a
-// dry run works before sign-in or a key exists.
+// dry run works before the provider key or Bun is available.
 func destination() string {
-	settings, err := agents.Resolve()
+	settings, err := config.Current()
 	if err != nil {
 		return "no reviewer set up (" + err.Error() + ")"
 	}
@@ -296,12 +293,7 @@ func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string)
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(&text, "Withheld: %s (%s)\n", term.Text(excluded.Path), term.Text(excluded.Reason))
 	}
-	if request.Guidance != "" {
-		fmt.Fprintf(&text, "Guidance: %s (from the base revision)\n", capture.GuidancePath)
-	}
-	if why := prepared.GuidanceIgnored(); why != "" {
-		fmt.Fprintf(&text, "Guidance ignored: %s in the base revision is not used because %s\n", capture.GuidancePath, why)
-	}
+	printGuidance(&text, prepared, request, " (from the base revision)")
 	if _, err := io.WriteString(out, text.String()); err != nil {
 		return 3
 	}
@@ -312,7 +304,7 @@ func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string)
 func reviewExit(rep report.Report) int {
 	switch rep.Outcome {
 	case report.Completed:
-		if len(rep.Findings) != 0 {
+		if rep.IssueCount() != 0 {
 			return 1
 		}
 		return 0
@@ -334,4 +326,20 @@ func firstLine(text string, limit int) string {
 		text = strings.ToValidUTF8(text[:limit], "") + "…"
 	}
 	return text
+}
+
+// printGuidance shows which base rules the reviewer receives without quoting them.
+func printGuidance(w io.Writer, prepared *engine.Prepared, request report.Request, suffix string) {
+	if request.Guidance != "" {
+		fmt.Fprintf(w, "Guidance: %s%s\n", capture.GuidancePath, suffix)
+	}
+	if why := prepared.GuidanceIgnored(); why != "" {
+		fmt.Fprintf(w, "Guidance ignored: %s in the base revision is not used because %s\n", capture.GuidancePath, why)
+	}
+	for _, guide := range request.ScopedGuidance {
+		fmt.Fprintf(w, "Guidance: %s/%s%s\n", term.Text(guide.Directory), capture.GuidancePath, suffix)
+	}
+	for _, skip := range prepared.SkippedGuides() {
+		fmt.Fprintf(w, "Guidance ignored: %s (%s)\n", term.Text(skip.Path), skip.Reason)
+	}
 }
