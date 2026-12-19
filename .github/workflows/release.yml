@@ -1,50 +1,47 @@
 # A canonical v0.MINOR.PATCH tag on main releases Diffuse: ./x check, the four archives built
 # and verified, an SBOM and SHA256SUMS, build provenance and SBOM attestations, a GitHub release
 # with notes from CHANGELOG.md, the formula in Aro's Homebrew tap, and a real install of the
-# release on Linux and macOS. scripts/release/release.sh asks Actions for the tag; a dry run
-# checks and builds the commit without tagging or publishing.
+# release on Linux and macOS. Running this workflow with a version opens the
+# release's pull request; once that merges and CI passes on main, the version is tagged.
 #
-# Tagging runs as thearobot, with BOT_TOKEN from the Automations environment, which only main
-# can use; its tag push starts this workflow again, which a tag pushed with the job's own token
-# would not. Everything that publishes (the GitHub release and the formula) is one job in the
+# Opening and tagging run as thearobot, with BOT_TOKEN from the Automations environment, which
+# only main can use, because a push made with the job's own token starts no workflow.
+# Everything that publishes (the GitHub release and the formula) is one job in the
 # Release environment, which only v0.* tags can use and the owner approves; it holds its own
 # BOT_TOKEN for the tap. docs/contributing/development.md#releasing has the whole procedure.
 name: release
 
 on:
-  push:
-    tags: ["v0.*"]
   workflow_dispatch:
     inputs:
       tag:
         description: Version to release, such as v0.1.0
         required: true
         type: string
-      commit:
-        description: Full SHA of the checked main commit
-        required: true
-        type: string
-      dry_run:
-        description: Check and build the release without tagging or publishing
-        type: boolean
-        default: false
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- runs only after CI passed on a push to main, on main's own commit
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  push:
+    tags: ["v0.*"]
 
 permissions: {}
 
 concurrency:
-  group: release-${{ github.ref }}
+  # Opening a release, tagging one and publishing one never wait for each other.
+  group: release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  tag:
+  # Opens the release's pull request; merging it is the release.
+  prepare:
     if: github.event_name == 'workflow_dispatch'
     environment:
       name: Automations
       deployment: false
-    timeout-minutes: 20
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
-      actions: read
       contents: read
     steps:
       - name: Require a canonical v0 tag
@@ -55,39 +52,37 @@ jobs:
             { echo "$TAG isn't a canonical v0.MINOR.PATCH tag." >&2; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
           persist-credentials: false
-      # Pushes the tag as thearobot, so the push starts this workflow on the tag.
-      - uses: arocomputer/actions/release/tag@d82b5338c77d846daccae6ecd4eb90d1bfb903a1 # release/tag/v1.0.0
+      - uses: arocomputer/actions/release/prepare@a6ee860425c3e3afb21d56752be23829eb1878a3 # release/prepare/v1.0.0
         with:
           tag: ${{ inputs.tag }}
-          commit: ${{ inputs.commit }}
-          dry-run: ${{ inputs.dry_run }}
           token: ${{ secrets.BOT_TOKEN }}
-      - if: inputs.dry_run
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+
+  # Tags the changelog's newest version once CI passes on main, unless it's already tagged.
+  tag:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    environment:
+      name: Automations
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version-file: go.mod
-          cache: false
-      - if: inputs.dry_run
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: arocomputer/actions/release/tag@4988ebf8937c602c9dfbbfb7f39ebc1171eb7336 # release/tag/v2.0.0
         with:
-          bun-version-file: .bun-version
-          no-cache: true
-      - name: Check and build without publishing
-        if: inputs.dry_run
-        env:
-          VERSION: ${{ inputs.tag }}
-        run: |
-          ./x setup
-          ./x check
-          for platform in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
-            GOOS=${platform%_*} GOARCH=${platform#*_} CGO_ENABLED=0 scripts/release/package.sh "$RUNNER_TEMP/dist"
-          done
-          DIFFUSE_PACKAGE_DIR="$RUNNER_TEMP/dist" ./x manifest
-          scripts/release/formula.sh "$VERSION" "$RUNNER_TEMP/dist/SHA256SUMS" > "$RUNNER_TEMP/diffuse.rb"
-          ruby -c "$RUNNER_TEMP/diffuse.rb"
-          echo "Dry run: $VERSION builds; nothing was tagged or published."
+          token: ${{ secrets.BOT_TOKEN }}
 
   verify:
     if: github.event_name == 'push'
