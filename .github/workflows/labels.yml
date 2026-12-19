@@ -26,6 +26,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: arocomputer/actions/labels@25f4bc5f2b54846ec4a08dcb48cedf485f28c238 # labels/v1.0.0
+      - uses: arocomputer/actions/labels@60f191c71bc50516a209d328de44fe5df0ce8e37 # labels/v1.2.0
         with:
           token: ${{ github.token }}
