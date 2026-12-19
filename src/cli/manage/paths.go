@@ -67,7 +67,7 @@ func size(path string) (int64, bool) {
 	filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.Type().IsRegular() {
 			if info, err := entry.Info(); err == nil {
-				bytes = info.Size()
+				bytes += info.Size()
 			}
 		}
 		return nil
