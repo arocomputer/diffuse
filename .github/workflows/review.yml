@@ -1,0 +1,67 @@
+name: Diffuse review
+
+on:
+  workflow_call:
+    secrets:
+      OPENAI_API_KEY:
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: diffuse-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      contains(fromJSON('["opened","ready_for_review","synchronize","reopened"]'), github.event.action) &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.0.1
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+          no-cache: true
+      - name: Install a reviewed CLI before checkout
+        run: |
+          go install github.com/arocomputer/diffuse@ea370ca2cbc3c98c57240d94dd08e83190d597ac
+          diffuse setup --provider openai
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Review and publish
+        shell: bash
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          set -euo pipefail
+          endpoint=https://api.aro.computer/diffuse/github/token
+          identity=$(curl -fsS --max-time 20 -G --data-urlencode "audience=$endpoint" \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" |
+            jq -er '.value | strings | select(length > 0)')
+          echo "::add-mask::$identity"
+          unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
+          grant=$(curl -fsS --max-time 30 -X POST -H "Authorization: Bearer $identity" "$endpoint")
+          token=$(jq -er '.token | strings | select(length > 0)' <<< "$grant")
+          echo "::add-mask::$token"
+          revoke() {
+            curl -fsS --max-time 15 -X DELETE -H "Authorization: Bearer $token" \
+              https://api.github.com/installation/token -o /dev/null || echo "::warning::Token revocation failed"
+          }
+          trap revoke EXIT
+          login=$(jq -er '.login | strings | select(length > 0)' <<< "$grant")
+          GITHUB_TOKEN="$token" DIFFUSE_BOT_LOGIN="$login" diffuse review --base "origin/$BASE_REF" --publish

@@ -1,5 +1,8 @@
-// The GitHub App acknowledges deliveries without storing them or starting reviews.
-type Env = { DIFFUSE_WEBHOOK_SECRET?: string }
+// The GitHub App exchanges job identities and acknowledges webhooks without retaining deliveries.
+import { exchange, type App } from "./exchange.js"
+export { Ticket } from "./exchange.js"
+
+type Env = App & { DIFFUSE_WEBHOOK_SECRET?: string }
 
 const limit = 1024 * 1024
 const headers = {
@@ -64,6 +67,8 @@ function route(request: Request, env: Env) {
       if (!read) return error(405, "Method not allowed", "GET, HEAD")
       // Never carry authorization codes or installation details into the site.
       return new Response(null, { status: 302, headers: { Location: "https://diffuse.aro.computer/" } })
+    case "/diffuse/github/token":
+      return request.method === "POST" ? exchange(request, env) : error(405, "Method not allowed", "POST")
     case "/diffuse/github/webhook":
       if (request.method !== "POST") return error(405, "Method not allowed", "POST")
       return webhook(request, env.DIFFUSE_WEBHOOK_SECRET)

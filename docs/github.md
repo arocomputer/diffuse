@@ -204,59 +204,89 @@ directory served by your own artifact infrastructure. Keep source, provider
 keys and repository credentials out of the test deployment. Diffuse does
 not start the build, upload recordings or give the browser the GitHub token.
 
-## Optional Diffuse GitHub App (proposal)
+## Optional Diffuse GitHub App
 
-The endpoints at `api.aro.computer/diffuse` currently provide a health check,
-verify and acknowledge signed webhook deliveries, and redirect setup and
-callback requests. They discard events and do not connect installations,
-issue tokens or start reviews. The workflow above works independently.
+The [reusable workflow](../.github/workflows/review.yml) is a pilot for one
+trusted installation. It publishes as the App's bot. The regular workflow
+above remains independent. Until the operator configures the App and approves
+a workflow revision, token requests return 503.
 
-A shared App is worth operating if teams need a dedicated bot identity
-without managing their own App key. Start with one trusted installation.
-Keep pull request events, scheduling and review execution in GitHub Actions.
+### Connect a repository
 
-1. An administrator selects repositories when installing the App. Check the
-   installation and repository access with GitHub on each exchange. A setup
-   redirect alone proves nothing.
-2. A trusted reusable workflow pinned by commit rejects fork and draft
-   events before requesting a short-lived
-   [GitHub Actions OIDC identity](https://docs.github.com/en/actions/reference/security/oidc)
-   for the Diffuse audience. The service verifies the signature, issuer,
-   audience, expiry, repository and owner IDs, allowed event and immutable
-   workflow identity (`job_workflow_ref` and `job_workflow_sha`). Reject
-   replays and unapproved workflows. Never let the caller choose a different
-   repository or run untrusted code in the token-bearing job.
-3. The service holds the App signing key and mints an
-   [installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
-   restricted to the verified repository, with pull request write access
-   and optional check write access. Refuse broader grants. Return the token
-   only to the requesting job. The runner checks out source separately and
-   publishes directly to GitHub with the bot login.
-4. Reject new exchanges after suspension, removal or loss of repository
-   access. Test these paths and token expiry before a second installation.
-   Keep tokens out of logs and revoke them when the job ends.
+Use a repository selected for the installation. The pilot uses OpenAI and a
+GitHub-hosted runner. Store `OPENAI_API_KEY` as an Actions secret. Only allow
+trusted people to push branches and edit workflows in this repository.
+Replace `APPROVED_SHA` with the full commit the operator has enabled.
 
-The token can write across the selected repository. Protect the workflow
-and the signing key accordingly. Keep source, findings, provider credentials
-and review history out of the service. Avoid pull request webhook subscriptions
-and a second event queue while Actions owns delivery.
+```yaml
+name: Diffuse
+on:
+  pull_request:
+    types: [opened, ready_for_review, synchronize, reopened]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  review:
+    uses: arocomputer/diffuse/.github/workflows/review.yml@APPROVED_SHA
+    secrets:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+```
 
-### Worker handoff
+The job skips drafts and forks. It installs a pinned CLI before checking out
+the head and never runs the repository's scripts. The Worker never receives source,
+provider credentials or findings. The runner contacts the selected model
+provider and publishes directly to GitHub. The job masks and revokes
+the installation token on exit. A forced runner shutdown can leave the token
+valid until it expires, normally within one hour.
 
-The `aro` Worker currently serves these endpoints. The [Diffuse Worker](../src/services/index.ts)
-is staged separately as `diffuse`. Its [configuration](../src/services/wrangler.jsonc)
-leaves public routes and preview URLs disabled. The CLI never calls it.
+### Configure the App
 
-1. Before switching traffic, provision `DIFFUSE_WEBHOOK_SECRET` on `diffuse`
-   through Cloudflare if the App is configured. Without it, deliveries return
-   503. Keep the existing handler and secret on `aro` during the switch.
-2. Attach only `api.aro.computer/diffuse` and `api.aro.computer/diffuse/*`
-   as [routes](https://developers.cloudflare.com/workers/configuration/routing/routes/)
-   in the `aro.computer` zone. Keep the API custom domain on `aro`.
-   Cloudflare matches the query string too, so keep the root health response
-   on `aro` for requests such as `/diffuse?check=1`.
-3. Confirm `/diffuse/health` returns 200, setup and callback redirect without
-   query parameters, and the API root still identifies Aro. Verify a signed
-   GitHub ping when configured. Check which Worker served each request.
-4. If verification fails, remove both routes to return traffic to `aro`.
-   Retire the old GitHub handlers and their secret only after verification.
+1. [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
+   with **Pull requests** and **Checks** set to read and write. Metadata read
+   access is automatic. Start with one selected repository. Leave user
+   authorization and webhooks disabled. Actions owns review delivery.
+2. Set `APP_CLIENT_ID`, `INSTALLATION_ID` and `WORKFLOW_SHA` on the
+   `diffuse` Worker. Use the App's client ID, the numeric installation ID and
+   the reviewed 40-character commit of the reusable workflow respectively.
+   Store the App RSA private key as the secret `APP_PRIVATE_KEY` in PKCS#8
+   PEM format. Convert GitHub's download locally, piping it directly to the
+   secret store. Never paste the key into a workflow, repository or ticket.
+
+   ```sh
+   openssl pkcs8 -topk8 -nocrypt -in "$APP_KEY_FILE" |
+     wrangler secret put APP_PRIVATE_KEY --config src/services/wrangler.jsonc
+   ```
+
+3. Exercise a disposable PR using the checks in [Connecting a team](#connecting-a-team).
+   Verify the bot login, revocation, removal and suspension before expanding
+   access. Remove `WORKFLOW_SHA` to disable new exchanges. Revoke existing
+   tokens separately.
+
+### Worker operations
+
+The [Worker](../src/services/index.ts) owns only the two
+[routes](../src/services/wrangler.jsonc) under `api.aro.computer/diffuse`.
+The API domain belongs to `aro`, which also handles the root with a query
+string. Keep preview URLs disabled and query strings redacted. After a
+deployment check the API root, `/diffuse/health`, and the setup and callback
+redirects. Roll back the Worker version if verification fails. Keep the
+routes attached.
+
+`POST /diffuse/github/token` accepts a signed
+[Actions OIDC identity](https://docs.github.com/en/actions/reference/security/oidc)
+as a bearer token with the full endpoint URL as its audience. The Worker
+verifies GitHub's signature, issuer, time bounds, runner, event and pinned
+workflow path and SHA. A Durable Object marks each signed token ID used for
+ten minutes, longer than the five-minute redemption window. The Worker
+looks up the repository installation, checks the owner and suspension,
+and requests a [token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
+for the signed repository ID only. Unexpected grants are rejected and
+revocation is attempted. The token can write across the selected repository.
+If GitHub fails during an exchange, rerun the job for a fresh identity.
+A failed exchange still consumes the original identity.
+
+Optional `POST /diffuse/github/webhook` deliveries require
+`DIFFUSE_WEBHOOK_SECRET`. The Worker verifies signatures over at most 1 MiB
+and discards the events. Setup and callback redirects drop all parameters
+and confer no authority.

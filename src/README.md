@@ -23,8 +23,8 @@ serializes record and log updates across processes. Model calls run outside the 
 | `publish/github` | GitHub API, duplicate suppression, summaries, inline comments and checks |
 
 The [Diffuse Worker](services/index.ts) handles GitHub App requests separately
-from the CLI and the embedded provider worker. See the
-[handoff plan](../docs/github.md#worker-handoff) for deployment status.
+from the CLI and the embedded provider worker. See
+[Worker operations](../docs/github.md#worker-operations) for deployment status.
 
 ## Boundaries
 

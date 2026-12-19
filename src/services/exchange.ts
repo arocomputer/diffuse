@@ -1,0 +1,166 @@
+// Exchange a GitHub-hosted review job's identity for one repository's publishing token.
+import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT } from "jose"
+
+const issuer = "https://token.actions.githubusercontent.com"
+const audience = "https://api.aro.computer/diffuse/github/token"
+const keys = createRemoteJWKSet(new URL(issuer + "/.well-known/jwks"))
+const workflow = "arocomputer/diffuse/.github/workflows/review.yml@"
+
+export type App = {
+  APP_CLIENT_ID?: string
+  APP_PRIVATE_KEY?: string
+  INSTALLATION_ID?: string
+  WORKFLOW_SHA?: string
+  TICKETS?: { getByName(name: string): { fetch(url: string): Promise<Response> } }
+}
+
+type Storage = {
+  get(key: string): Promise<unknown>
+  put(key: string, value: boolean): Promise<void>
+  setAlarm(time: number): Promise<void>
+  deleteAll(): Promise<void>
+}
+
+// One Durable Object per signed jti. Storage input gates serialize competing redemptions.
+export class Ticket {
+  private storage: Storage
+
+  constructor(state: { storage: Storage }) {
+    this.storage = state.storage
+  }
+
+  async fetch() {
+    if (await this.storage.get("used")) return new Response(null, { status: 409 })
+    await this.storage.put("used", true)
+    await this.storage.setAlarm(Date.now() + 10 * 60_000)
+    return new Response(null, { status: 204 })
+  }
+
+  async alarm() {
+    await this.storage.deleteAll()
+  }
+}
+
+async function identity(jwt: string, sha: string) {
+  const { payload: p } = await jwtVerify(jwt, keys, {
+    issuer,
+    audience,
+    algorithms: ["RS256"],
+    maxTokenAge: "5m",
+    requiredClaims: ["exp", "nbf", "jti"],
+  })
+  if (
+    p.aud !== audience ||
+    p.event_name !== "pull_request" ||
+    p.runner_environment !== "github-hosted" ||
+    p.job_workflow_ref !== workflow + sha ||
+    p.job_workflow_sha !== sha ||
+    typeof p.jti !== "string" ||
+    !p.jti ||
+    p.jti.length > 128 ||
+    typeof p.repository !== "string" ||
+    !/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(p.repository) ||
+    typeof p.repository_id !== "string" ||
+    !/^[1-9]\d*$/.test(p.repository_id) ||
+    typeof p.repository_owner_id !== "string" ||
+    !/^[1-9]\d*$/.test(p.repository_owner_id) ||
+    !Number.isSafeInteger(Number(p.repository_id))
+  )
+    return null
+  return { jti: p.jti, repo: p.repository, id: Number(p.repository_id), owner: p.repository_owner_id }
+}
+
+// Keep both kinds of bearer token on api.github.com even if a repository moves.
+function github(path: string, token: string, method = "GET", body?: object) {
+  return fetch("https://api.github.com" + path, {
+    method,
+    redirect: "manual",
+    signal: AbortSignal.timeout(8000),
+    headers: {
+      Authorization: "Bearer " + token,
+      "User-Agent": "diffuse",
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    body: JSON.stringify(body),
+  })
+}
+
+function scoped(
+  grant: { repositories?: { id: number }[]; permissions?: Record<string, string>; expires_at: string },
+  id: number,
+) {
+  const { repositories, permissions } = grant
+  const remaining = Date.parse(grant.expires_at) - Date.now()
+  return (
+    remaining > 0 &&
+    remaining <= 3_660_000 &&
+    Array.isArray(repositories) &&
+    repositories.length === 1 &&
+    repositories[0]?.id === id &&
+    permissions?.pull_requests === "write" &&
+    permissions.checks === "write" &&
+    Object.keys(permissions).every((k) => ["pull_requests", "checks", "metadata"].includes(k)) &&
+    (permissions.metadata === undefined || permissions.metadata === "read")
+  )
+}
+
+const deny = (status: number) => Response.json({ error: "Token exchange failed" }, { status })
+
+// Only signed claims select the target. GitHub rechecks the installation on every exchange.
+export async function exchange(request: Request, app: App) {
+  const { APP_CLIENT_ID, APP_PRIVATE_KEY, INSTALLATION_ID, WORKFLOW_SHA, TICKETS } = app
+  if (
+    !APP_CLIENT_ID ||
+    !APP_PRIVATE_KEY ||
+    !INSTALLATION_ID ||
+    !WORKFLOW_SHA ||
+    !TICKETS ||
+    !/^[1-9]\d*$/.test(INSTALLATION_ID) ||
+    !/^[0-9a-f]{40}$/.test(WORKFLOW_SHA)
+  )
+    return deny(503)
+  const auth = request.headers.get("Authorization")
+  if (!auth?.startsWith("Bearer ") || auth.length > 16384) return deny(401)
+  const job = await identity(auth.slice(7), WORKFLOW_SHA).catch(() => null)
+  if (!job) return deny(401)
+  try {
+    const ticket = await TICKETS.getByName(job.jti).fetch("https://ticket/")
+    if (!ticket.ok) return deny(403)
+    const key = await importPKCS8(APP_PRIVATE_KEY, "RS256")
+    const jwt = await new SignJWT()
+      .setProtectedHeader({ alg: "RS256" })
+      .setIssuer(APP_CLIENT_ID)
+      .setIssuedAt(Math.floor(Date.now() / 1000) - 60)
+      .setExpirationTime("5m")
+      .sign(key)
+    const lookup = await github("/repos/" + job.repo + "/installation", jwt)
+    if (!lookup.ok) return deny(lookup.status === 404 ? 403 : 502)
+    const installation = await lookup.json()
+    if (
+      String(installation.id) !== INSTALLATION_ID ||
+      installation.suspended_at !== null ||
+      String(installation.account?.id) !== job.owner ||
+      !/^[a-zA-Z0-9-]+$/.test(installation.app_slug ?? "")
+    )
+      return deny(403)
+
+    const minted = await github("/app/installations/" + INSTALLATION_ID + "/access_tokens", jwt, "POST", {
+      repository_ids: [job.id],
+      permissions: { pull_requests: "write", checks: "write" },
+    })
+    if (minted.status !== 201) return deny(502)
+    const grant = await minted.json()
+    const { token } = grant
+    if (typeof token !== "string" || !token) return deny(502)
+    if (!scoped(grant, job.id)) {
+      const revoked = await github("/installation/token", token, "DELETE").catch(() => null)
+      if (!revoked?.ok) console.error("GitHub did not confirm revocation of the rejected grant")
+      return deny(502)
+    }
+    return Response.json({ token, login: installation.app_slug + "[bot]" })
+  } catch {
+    return deny(502)
+  }
+}

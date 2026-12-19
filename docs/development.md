@@ -16,7 +16,7 @@ checks staged files for conflict markers and Go formatting. It scans staged
 changes for secrets if Gitleaks is installed and warns if it is missing.
 The pre-push hook runs `go vet ./...`.
 
-The sole bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
+The CLI’s sole bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
 The lockfile pins a Git commit. The worker check and SBOM share the
 [reviewed library version](../scripts/release/sbom/ai.version). To update the library,
 pin the new commit in `package.json`, run `bun install --ignore-scripts` and review
@@ -30,7 +30,9 @@ fetch or a loopback HTTP server streaming scripted replies.
 The [GitHub App Worker](../src/services/index.ts) runs independently of the
 embedded worker. Run `bun --no-env-file test ./src/services` for its offline
 HTTP and signature tests. The [Wrangler config](../src/services/wrangler.jsonc)
-has no public routes during the [handoff](github.md#worker-handoff).
+limits the [public routes](github.md#worker-operations). The Worker uses the
+MIT-licensed `jose` package for JWT verification and signing. Preserve its
+license in the deployed bundle. The CLI does not include this package.
 
 ## Commands
 

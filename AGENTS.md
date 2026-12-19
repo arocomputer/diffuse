@@ -26,7 +26,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 | Change review tools | `src/harness/tools/` |
 | Drive a disposable test site | [browser guide](docs/browser.md) and `src/harness/tools/browser.go` |
 | Publish findings on a PR | `src/publish/github/` |
-| Change the GitHub App endpoints | `src/services/` and the [handoff plan](docs/github.md#worker-handoff) |
+| Change the GitHub App endpoints | `src/services/` and [Worker operations](docs/github.md#worker-operations) |
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
 `main.go` only calls it (so `go install` names the program `diffuse`). Keep the report
@@ -101,10 +101,10 @@ See [development](docs/development.md) for what the checks do and do not prove.
   credentials away from agent sessions. Never mount a Docker socket for an agent.
 - The CLI never phones home and never falls back silently to another provider; review
   works with no Diffuse service at all. The only hosted component is the GitHub App
-  service at `api.aro.computer/diffuse` (signed webhook acknowledgements and setup
-  redirects). [Token exchange](docs/github.md#optional-diffuse-github-app-proposal)
-  is proposed. Keep source code, findings, model keys, agent sign-ins and SCM
-  tokens out of the service. The only exception would be the short-lived,
+  service at `api.aro.computer/diffuse` (signed webhook acknowledgements, setup
+  redirects and the [token exchange](docs/github.md#optional-diffuse-github-app)).
+  Keep source code, findings, model keys, agent sign-ins and SCM tokens
+  out of the service. The only exception is the short-lived,
   repository-scoped installation token it mints.
 
 ## Infrastructure changes
