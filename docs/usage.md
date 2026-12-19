@@ -217,7 +217,9 @@ cannot automatically hide a finding. No PR comment trains the reviewer.
 
 Use `diffuse review --working --recheck REVIEW_ID` to investigate earlier
 findings and assessments from the same repository. Preview the titles and
-locations in a JSON dry run. Earlier issues must be checked against current
+locations in a JSON dry run. Diffuse only shares a prior finding if its original
+path is available in the disclosed base or head. Withheld findings make an
+otherwise completed review partial. Earlier issues must be checked against current
 head evidence, even after a move. A previously fixed issue that returns is
 `regressed` and counts toward exit code 1. Unverified issues keep the review
 partial. Rechecks are limited to 4 KiB of earlier descriptions. For PR

@@ -57,14 +57,18 @@ func (o options) local(ctx context.Context, input *engine.Preparation) error {
 	}
 	for _, f := range record.Result.Report.Findings {
 		entry := fmt.Sprintf("%s:%d%s %s", f.Path, f.Line, f.SideLabel(), f.Title)
-		input.Reported = append(input.Reported, entry)
+		input.Reported = append(input.Reported, engine.PriorFinding{Path: f.Path, Text: entry})
 	}
 	for _, check := range record.Result.Report.Rechecks {
 		entry := strings.TrimPrefix(check.Previous, report.FixedPrefix)
+		originalPath, _, ok := strings.Cut(entry, ":")
+		if !ok || originalPath == "" {
+			return fmt.Errorf("saved assessment has no original path")
+		}
 		if check.Status == "fixed" || check.Status == "unverified" && strings.HasPrefix(check.Previous, report.FixedPrefix) {
 			entry = report.FixedPrefix + entry
 		}
-		input.Reported = append(input.Reported, entry)
+		input.Reported = append(input.Reported, engine.PriorFinding{Path: originalPath, Text: entry})
 	}
 	if len(input.Reported) == 0 {
 		return fmt.Errorf("review has no findings to recheck")

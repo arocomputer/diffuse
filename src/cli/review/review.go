@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -83,6 +84,9 @@ func review(args []string, stdout, stderr io.Writer) int {
 		Instructions: opts.instructions,
 	}
 	if err := opts.local(ctx, &input); err != nil {
+		if ctx.Err() != nil {
+			return 130
+		}
 		fmt.Fprintln(stderr, "diffuse review: preparation failed:", err)
 		return 3
 	}
@@ -106,6 +110,9 @@ func review(args []string, stdout, stderr io.Writer) int {
 		return printDryRun(stdout, prepared, destination(), opts.format)
 	}
 	request := prepared.Request()
+	if len(request.Reported) < len(input.Reported) {
+		historyLimit = strings.TrimSpace(historyLimit + " Earlier findings outside the review scope could not be reassessed.")
+	}
 	if opts.publish {
 		if err := target.CheckHead(request.Identity.HeadSHA); err != nil {
 			fmt.Fprintln(stderr, "diffuse review: --publish:", err)
@@ -119,8 +126,9 @@ func review(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Review ID:", id)
 	}
 	result := runReview(ctx, t, prepared, client)
-	if historyLimit != "" && result.Report.Outcome == report.Completed {
-		result.Report.Outcome, result.Report.Reason = report.Partial, historyLimit
+	if historyLimit != "" && (result.Report.Outcome == report.Completed || result.Report.Outcome == report.Partial) {
+		result.Report.Outcome = report.Partial
+		result.Report.Reason = strings.TrimSpace(result.Report.Reason + " " + historyLimit)
 	}
 	view := reviewView{Scope: "Working tree", PullRequestURL: target.PullRequestURL(request.Identity.HeadSHA)}
 	view.ID = finishHistory(store, stderr, id, result, view.PullRequestURL)

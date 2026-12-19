@@ -39,12 +39,6 @@ func printScope(stderr io.Writer, prepared *engine.Prepared, request report.Requ
 	for _, excluded := range prepared.Exclusions() {
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", term.Text(excluded.Path), term.Text(excluded.Reason))
 	}
-	if request.Instructions != "" {
-		fmt.Fprintf(stderr, "Instructions: %s\n", term.Text(firstLine(request.Instructions, 200)))
-	}
-	if len(request.Reported) > 0 {
-		fmt.Fprintf(stderr, "Previously reported: %d finding(s), told to the reviewer\n", len(request.Reported))
-	}
 	printGuidance(stderr, prepared, request, "")
 }
 
@@ -122,6 +116,12 @@ func firstLine(text string, limit int) string {
 }
 
 func printGuidance(w io.Writer, prepared *engine.Prepared, request report.Request, suffix string) {
+	if request.Instructions != "" {
+		fmt.Fprintf(w, "Instructions: %s\n", term.Text(firstLine(request.Instructions, 200)))
+	}
+	if len(request.Reported) > 0 {
+		fmt.Fprintf(w, "Previously reported: %d finding(s)\n", len(request.Reported))
+	}
 	if request.Site != "" {
 		fmt.Fprintf(w, "Optional browser: %s (recorded, isolated test data only)\n", term.Text(request.Site))
 	}
