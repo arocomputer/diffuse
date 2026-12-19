@@ -21,6 +21,6 @@ jobs:
       contents: read # a private repository's commits
       issues: write
     steps:
-      - uses: arocomputer/actions/report@4fdabe98d0e5a7e28d1f47d1222c336c430818ad # report/v1.1.0
+      - uses: arocomputer/actions/report@860b11243c170685194822817efba96756577196 # report/v1.2.0
         with:
           token: ${{ github.token }}

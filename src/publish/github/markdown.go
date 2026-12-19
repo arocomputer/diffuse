@@ -3,6 +3,7 @@ package github
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -61,11 +62,7 @@ func markdown(result engine.ReviewResult, view engine.View, repo string) string 
 	if len(rep.Rechecks) > 0 {
 		b.WriteString("### Previous findings\n\n")
 		for _, c := range rep.Rechecks {
-			fmt.Fprintf(&b, "- **%s** · %s", prose(c.Status), prose(c.Previous))
-			if c.Line > 0 {
-				fmt.Fprintf(&b, " · %s · %s", code(fmt.Sprintf("%s:%d", c.Path, c.Line)), prose(c.Reason))
-			}
-			b.WriteString("\n")
+			writeRecheck(&b, c)
 		}
 		b.WriteString("\n")
 	}
@@ -78,6 +75,27 @@ func markdown(result engine.ReviewResult, view engine.View, repo string) string 
 	}
 	writeCoverage(&b, rep, view)
 	return b.String()
+}
+
+// priorLocation is the "path:line " a prior finding's text starts with.
+var priorLocation = regexp.MustCompile(`^.+?:[0-9]+ (?:\(base\) )?`)
+
+// writeRecheck writes one line for a prior finding: its status, title and current
+// location. Only a finding that isn't fixed needs its reason.
+func writeRecheck(b *strings.Builder, c report.Recheck) {
+	if c.Line == 0 {
+		fmt.Fprintf(b, "- **%s** · %s\n", prose(c.Status), prose(c.Previous))
+		return
+	}
+	title := strings.TrimPrefix(c.Previous, report.FixedPrefix)
+	if rest := title[len(priorLocation.FindString(title)):]; rest != "" {
+		title = rest
+	}
+	fmt.Fprintf(b, "- **%s** · %s · %s", prose(c.Status), prose(title), code(fmt.Sprintf("%s:%d", c.Path, c.Line)))
+	if c.Status != "fixed" {
+		fmt.Fprintf(b, " · %s", prose(c.Reason))
+	}
+	b.WriteString("\n")
 }
 
 func writeFindings(b *strings.Builder, findings []report.Finding, id report.ChangeIdentity, repo string) {

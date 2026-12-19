@@ -113,7 +113,8 @@ in the terminal or `o` to visit its PR.
   stay untouched. A partial review shows a warning with its reason.
   The findings table lists
   priority, failure and a link to the exact source line on the reviewed commit
-  (base for removals, head for additions). Previous findings get their own section.
+  (base for removals, head for additions). Previous findings get their own section, one line each, with a reason only
+  for those that remain.
   “Changes recommended” includes new and persistent issues.
   Expand **Coverage** for issue counts by file and reviewed, partial and withheld paths. The footer
   identifies the review number and short head SHA.
