@@ -66,7 +66,7 @@ data, not a signed transport. Evidence/coverage checks do not prove a claimed
 defect is real or that an agent understood every file.
 
 The CLI has no remote review API, webhook listener, archive transport or
-multi-user authorization. The [App proposal](docs/github.md#optional-diffuse-github-app-proposal)
+multi-user authorization. The [App guide](docs/github.md#optional-diffuse-github-app)
 describes the separate integration service. No source is intentionally uploaded by `review --dry-run`. The
 `review` command intentionally sends admitted source to the selected
 model endpoint, and `review --publish` posts findings to a GitHub pull

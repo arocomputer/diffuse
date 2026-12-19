@@ -29,5 +29,5 @@ the model responses deterministic. The runs used the workflow token.
 
 Start with [one CI workflow](docs/github.md#connecting-a-team) and repository
 secrets. If teams need a shared bot identity, pilot the
-[optional GitHub App](docs/github.md#optional-diffuse-github-app-proposal)
+[optional GitHub App](docs/github.md#optional-diffuse-github-app)
 on one trusted installation. Keep the CLI independent of that service.
