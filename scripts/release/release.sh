@@ -3,8 +3,8 @@
 set -eu
 
 fail() { printf 'release: %s\n' "$*" >&2; exit 1; }
-dry=
-if [ "${1-}" = --dry-run ]; then dry=1; shift; fi
+dry=false
+if [ "${1-}" = --dry-run ]; then dry=true; shift; fi
 [ "$#" -eq 1 ] || fail 'usage: scripts/release/release.sh [--dry-run] v0.MINOR.PATCH'
 tag=$1
 printf '%s\n' "$tag" | LC_ALL=C grep -Eq '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ||
@@ -27,6 +27,7 @@ cleanup() {
 count=$(awk -v tag="$tag" '/^## / && $2 == tag { n++ } END { print n+0 }' CHANGELOG.md)
 [ "$count" -le 1 ] || fail "CHANGELOG.md has duplicate $tag sections"
 if [ "$count" -eq 0 ]; then
+    [ "$dry" = false ] || fail "merge the $tag changelog section before requesting a dry run"
     awk '
         /^## / { in_notes = ($0 == "## Unreleased"); if (in_notes) count++; next }
         in_notes && /[^[:space:]]/ { body = 1 }
@@ -47,7 +48,7 @@ if [ "$count" -eq 0 ]; then
         { print }
     ' CHANGELOG.md > "$work/CHANGELOG.md"
     git -C "$work" add CHANGELOG.md
-    git -C "$work" commit -qm "release: $tag"
+    git -C "$work" commit -s -qm "release: $tag"
     git -C "$work" push -q -u origin "$branch"
     (cd "$work" && gh pr create --base main --head "$branch" --title "release: $tag" \
         --body "Prepare the changelog for $tag. After merging, run scripts/release/release.sh $tag on main.")
@@ -65,8 +66,8 @@ commit=$(git rev-parse HEAD)
 result=$(gh run list --workflow ci.yml --branch main --event push --commit "$commit" \
     --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
 [ "$result" = 'completed success' ] || fail "main CI for $commit has not passed: ${result:-not found}"
-gh workflow run release.yml --ref main -f "tag=$tag" -f "commit=$commit" -f "dry_run=${dry:+true}${dry:-false}"
-if [ -n "$dry" ]; then
+gh workflow run release.yml --ref main -f "tag=$tag" -f "commit=$commit" -f "dry_run=$dry"
+if [ "$dry" = true ]; then
     printf 'Requested a dry run of %s for %s: it builds and verifies, tags nothing. Watch it in GitHub Actions.\n' "$tag" "$commit"
 else
     printf 'Requested release %s for %s. Watch it in GitHub Actions.\n' "$tag" "$commit"
