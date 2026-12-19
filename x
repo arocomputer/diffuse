@@ -82,6 +82,7 @@ case "$command" in
     check)
         ./x fmt --check
         ./x worker --check
+        bun --no-env-file test ./src/services
         ./x docs
         go mod tidy -diff
         go mod verify

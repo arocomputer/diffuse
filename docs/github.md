@@ -240,3 +240,23 @@ The token can write across the selected repository. Protect the workflow
 and the signing key accordingly. Keep source, findings, provider credentials
 and review history out of the service. Avoid pull request webhook subscriptions
 and a second event queue while Actions owns delivery.
+
+### Worker handoff
+
+The `aro` Worker currently serves these endpoints. The [Diffuse Worker](../src/services/index.ts)
+is staged separately as `diffuse`. Its [configuration](../src/services/wrangler.jsonc)
+leaves public routes and preview URLs disabled. The CLI never calls it.
+
+1. Before switching traffic, provision `DIFFUSE_WEBHOOK_SECRET` on `diffuse`
+   through Cloudflare if the App is configured. Without it, deliveries return
+   503. Keep the existing handler and secret on `aro` during the switch.
+2. Attach only `api.aro.computer/diffuse` and `api.aro.computer/diffuse/*`
+   as [routes](https://developers.cloudflare.com/workers/configuration/routing/routes/)
+   in the `aro.computer` zone. Keep the API custom domain on `aro`.
+   Cloudflare matches the query string too, so keep the root health response
+   on `aro` for requests such as `/diffuse?check=1`.
+3. Confirm `/diffuse/health` returns 200, setup and callback redirect without
+   query parameters, and the API root still identifies Aro. Verify a signed
+   GitHub ping when configured. Check which Worker served each request.
+4. If verification fails, remove both routes to return traffic to `aro`.
+   Retire the old GitHub handlers and their secret only after verification.

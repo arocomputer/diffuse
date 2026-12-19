@@ -26,6 +26,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 | Change review tools | `src/harness/tools/` |
 | Drive a disposable test site | [browser guide](docs/browser.md) and `src/harness/tools/browser.go` |
 | Publish findings on a PR | `src/publish/github/` |
+| Change the GitHub App endpoints | `src/services/` and the [handoff plan](docs/github.md#worker-handoff) |
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
 `main.go` only calls it (so `go install` names the program `diffuse`). Keep the report

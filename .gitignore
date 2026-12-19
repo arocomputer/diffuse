@@ -3,6 +3,8 @@
 /dist/
 .env
 .env.*
+.dev.vars*
+.wrangler/
 !.env.example
 !.env.*.example
 *.pem

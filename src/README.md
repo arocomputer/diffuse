@@ -22,6 +22,10 @@ serializes record and log updates across processes. Model calls run outside the 
 | `store/config`, `store/home`, `store/reviews` | Operator settings, model catalog cache, saved credentials, private file writes and local history |
 | `publish/github` | GitHub API, duplicate suppression, summaries, inline comments and checks |
 
+The [Diffuse Worker](services/index.ts) handles GitHub App requests separately
+from the CLI and the embedded provider worker. See the
+[handoff plan](../docs/github.md#worker-handoff) for deployment status.
+
 ## Boundaries
 
 [The import check](../scripts/check/main.go) enforces the allowed dependencies.

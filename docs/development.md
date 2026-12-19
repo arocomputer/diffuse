@@ -27,6 +27,11 @@ Commit the generated JS so `go install` can embed it without fetching npm packag
 Worker tests start Bun with disposable credentials and use either a stubbed
 fetch or a loopback HTTP server streaming scripted replies.
 
+The [GitHub App Worker](../src/services/index.ts) runs independently of the
+embedded worker. Run `bun --no-env-file test ./src/services` for its offline
+HTTP and signature tests. The [Wrangler config](../src/services/wrangler.jsonc)
+has no public routes during the [handoff](github.md#worker-handoff).
+
 ## Commands
 
 Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
@@ -36,7 +41,7 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 | --- | --- |
 | `./x setup` | Download Go modules, install locked Bun dependencies and enable the Git hooks |
 | `./x worker` / `./x worker --check` | Rebuild the embedded worker or verify types, license, notices and bundled bytes without writing |
-| `./x` / `./x check` | TypeScript, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) and a built CLI smoke test |
+| `./x` / `./x check` | TypeScript, GitHub App endpoint tests, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) and a built CLI smoke test |
 | `./x test [args]` | Race-enabled tests; args go to `go test` and default to all packages, including `scripts/release/...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` | Check formatting, tidy diff, vet, unused Go code, workflows and shell scripts |
