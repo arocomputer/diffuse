@@ -15,6 +15,12 @@ each heading's colour, so keep to this shape.
 
 ## Unreleased
 
+Shorter follow-up reviews
+
+### Improved
+
+- A follow-up review on GitHub lists each earlier finding once with its location, and explains only those that aren't fixed.
+
 ## v0.1.0 · 2026-12-19
 
 The first release

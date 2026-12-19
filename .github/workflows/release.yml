@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: arocomputer/actions/release/prepare@a6ee860425c3e3afb21d56752be23829eb1878a3 # release/prepare/v1.0.0
+      - uses: arocomputer/actions/release/prepare@ae0323398880dd2b29b821386a31a3153b5a794d # release/prepare/v1.1.0
         with:
           tag: ${{ inputs.tag }}
           token: ${{ secrets.BOT_TOKEN }}
@@ -158,6 +158,22 @@ jobs:
           path: dist/diffuse_${{ github.ref_name }}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz
           if-no-files-found: error
 
+  # Comments on the release's pull request with the link to approve it.
+  ready:
+    needs: build
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: arocomputer/actions/release/status@4051815e06a07518b89d8f6fc045279df2fc9aa6 # release/status/v1.0.0
+        with:
+          tag: ${{ github.ref_name }}
+          state: ready
+          token: ${{ github.token }}
+
   publish:
     needs: build
     environment:
@@ -251,3 +267,22 @@ jobs:
             --source-ref "refs/tags/$TAG"
           tar -xzf "$archive"
           test "$("${archive%.tar.gz}/diffuse" version)" = "diffuse $TAG"
+
+  # Turns that comment into where to get the release, or what failed.
+  done:
+    needs: [verify, build, publish, install]
+    if: always() && github.event_name == 'push'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: arocomputer/actions/release/status@4051815e06a07518b89d8f6fc045279df2fc9aa6 # release/status/v1.0.0
+        with:
+          tag: ${{ github.ref_name }}
+          state: done
+          links: |
+            ${{ !contains(github.ref_name, '-') && 'Homebrew https://github.com/arocomputer/homebrew-tap/blob/main/Formula/diffuse.rb' || '' }}
+          token: ${{ github.token }}

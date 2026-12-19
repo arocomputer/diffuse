@@ -274,7 +274,9 @@ workflow's GitHub OIDC identity, and each archive an SBOM attestation. Every act
 pinned by commit SHA. Only the release job has `id-token: write` and can publish; it runs in
 the `Release` environment, which only `v0.*` tags can use, waits for the owner's approval and
 holds a copy of the bot's token for the tap. Tagging uses the bot's token from `Automations`,
-which only `main` can use. Other jobs have only read access.
+which only `main` can use. Two jobs, `ready` and `done`, keep one comment on the release's
+pull request: the link to approve it, then where to get it or what failed. Other jobs have
+only read access.
 
 To verify an archive, download it with `SHA256SUMS`, then check both. The attestation
 proves the file came from this repository's release workflow; the checksum that it is the

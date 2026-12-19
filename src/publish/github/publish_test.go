@@ -603,6 +603,19 @@ func TestPersistentIssueKeepsCheckNeutralWithoutReposting(t *testing.T) {
 	}
 }
 
+func TestPreviousFindingsNameTheirLocationOnceAndExplainOnlyWhatRemains(t *testing.T) {
+	r := result(report.Completed)
+	r.Report.Rechecks = []report.Recheck{
+		{Previous: "a b.go:1 Incorrect sum", Status: "fixed", Path: "a b.go", Line: 4, Reason: "It adds now."},
+		{Previous: report.FixedPrefix + "b.go:2 (base) Missing guard", Status: "regressed", Path: "b.go", Line: 3, Reason: "The guard is gone."},
+		{Previous: "c.go:5 Slow loop", Status: "unverified"},
+	}
+	want := "- **fixed** · Incorrect sum · `a b.go:4`\n- **regressed** · Missing guard · `b.go:3` · The guard is gone.\n- **unverified** · c.go:5 Slow loop\n"
+	if md := Markdown(r, false); !strings.Contains(md, want) {
+		t.Fatal(md)
+	}
+}
+
 func TestSummaryLinksRemovedLinesToEscapedBasePath(t *testing.T) {
 	base := strings.Repeat("a", 40)
 	r := result(report.Completed, report.Finding{Removed: true, Path: "src/old #1`.go", Line: 9, Title: "A | B", Body: "A missing guard."})
