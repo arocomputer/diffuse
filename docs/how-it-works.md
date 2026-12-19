@@ -99,7 +99,9 @@ Once the reviewer has seen all admitted changes and answered any rechecks,
 Diffuse can send up to 3 KiB of Go navigation hints for that turn. It
 parses admitted head files in changed Go directories, starting with changed
 files (256 KiB per file, 2 MiB total). Hints can identify changed functions,
-returns, switch cases, direct callers and tests. Up to three pairs show
+returns, switch cases, direct callers and tests. A changed Go error branch
+that returns only `nil` can point to a caller where a failed operation may
+look like a successful empty result. Up to three pairs show
 an assignment on a changed line alongside an `if` condition in another file
 that uses the same variable and field names. Diffuse skips multiple
 matching writes. Unrelated types can share names, and aliases or different
@@ -200,8 +202,8 @@ Multi-file reviews get current coverage and remaining
 time, request and tool budgets on each turn. The harness recommends unread
 pages and tracks outstanding rechecks. Repeated line counts include reads,
 diffs and search context on the same revision. Once the reviewer has seen
-all admitted changes and answered all rechecks, two further inspection
-batches prompt a decision. If both of the last two source batches reread
+all admitted changes and answered all rechecks, it can keep inspecting
+fresh evidence. If both of the last two source batches reread
 at least as many lines as they added and the latest added no new lines,
 the next turn offers only decision tools. Both batches must include actual
 overlap. Browser reviews retain their full tool set.
@@ -220,7 +222,8 @@ before the single allowed finish. A refused report blocks finishing that
 turn and the reviewer can retry or abandon it.
 
 On interruption, coverage includes only the initial diff and tool results
-sent in requests that got a provider reply or response bytes.
+sent in requests that got a provider reply or bytes of a model stream.
+An HTTP error body earns no coverage.
 The run retains confirmed findings in a partial report if any changes were
 inspected. Otherwise it fails.
 
@@ -250,6 +253,20 @@ the Go tools. Across all three protocols, Go checks every call ID, name and
 JSON argument object before running the first tool in a batch. A refusal,
 duplicate ID or broken stream discards the pending batch, even a proposed
 `finish`. The review deadline also stops the child process.
+
+After a temporary connection failure, early stream end, temporary rate
+limit or service error such as HTTP 503, the same worker can resume a turn
+up to twice. Diffuse waits one second and then two seconds unless the
+provider specifies `Retry-After`. An attempt must fit the remaining request
+budget and its delay must fit the review deadline. Cancellation stops the wait.
+Invalid credentials, explicit quota exhaustion, refusals, malformed tool
+calls and local byte limits stop the turn.
+
+The worker retains the brief, completed responses and tool results. It drops
+the interrupted reply and sends a fresh progress note with coverage, accepted
+finding count, outstanding rechecks and the remaining budget. The note applies
+only to this attempt. Recovery never reruns completed tools or changes models.
+An interrupted first request has no previous tool results to resume from.
 
 Trust the installed Bun executable. The process boundary alone provides no
 filesystem sandbox. All three protocols use the same Go tools over
@@ -322,8 +339,19 @@ reached an accepted finish rather than stopping on a budget or error), the captu
 changed files, exclusions, requests, tool calls,
 elapsed time, bytes, the provider-reported model and token totals when available
 (`usage_known: false` means some usage was missing, and the terminal then shows no
-token line). These are not a bill. There are no
-automatic repairs or retries, so a failed request is never silently resent.
+token line). JSON keeps any reported usage, including counts from a provider
+that stopped at an output limit. A broken stream can incur charges without
+reporting usage.
+
+In `stats`, `prompt_tokens` includes both `cached_input_tokens` and
+`cache_write_tokens`. Subtract these two counts before applying the regular
+input rate. The cache fields appear only for nonzero counts reported by
+the provider. An absent field can also mean the provider omitted that detail.
+
+`requests` includes retries. When a turn resumes, `retries` counts the extra
+requests and `retry_usage` shows their share of the totals. Its own
+`usage_known` covers only those extra requests. An optional verification pass
+contributes to both the review totals and the retry subtotal.
 
 ## Security model in one paragraph
 

@@ -51,7 +51,7 @@ func ratedReview() engine.ReviewResult {
 		},
 	}
 	result.Profile.Model = "deepseek-v4.1-flash"
-	result.Stats = engine.Stats{ElapsedMillis: 62_000, UsageKnown: true, PromptTokens: 48_210, CompletionTokens: 1_907}
+	result.Stats = engine.Stats{ElapsedMillis: 62_000, TokenUsage: engine.TokenUsage{UsageKnown: true, PromptTokens: 48_210, CompletionTokens: 1_907}}
 	result.ChangedFiles = []string{"AGENTS.md", "docs/agents.md", "src/cli/record.go", "src/cli/update.go", "src/records/records.go"}
 	result.Exclusions = []capture.Exclusion{{Path: "AGENTS.md", Reason: "agent configuration"}, {Path: "docs/agents.md", Reason: "agent configuration"}, {Path: "src/workspace/disclosure.go", Reason: "credential marker"}}
 	return result

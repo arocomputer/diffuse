@@ -276,7 +276,8 @@ location, explanation and the relevant source line. A plain text example follows
 ```
 
 The footer also lists withheld files, verification and token counts when
-available. Set `NO_COLOR` for plain output. Diffuse escapes terminal controls
+available. Use `--format json` for [cache and retry usage](how-it-works.md#records-and-cost).
+Set `NO_COLOR` for plain output. Diffuse escapes terminal controls
 in source text and model output.
 
 ## Saved reviews

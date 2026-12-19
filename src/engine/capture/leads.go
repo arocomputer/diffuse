@@ -182,10 +182,13 @@ func (idx *leadIndex) inspect(name string, data []byte, fs *token.FileSet, f *as
 		j, _ := slices.BinarySearch(gaps, start+1)
 		active := !test && (i < len(added) && added[i] <= end || j < len(gaps) && gaps[j] <= end)
 		var checks, returns []int
-		var branch string
+		var branch, fallback string
+		var closureEnd token.Pos
 		switches := 0
 		for node := range ast.Preorder(fn.Body) {
 			switch n := node.(type) {
+			case *ast.FuncLit:
+				closureEnd = max(closureEnd, n.End())
 			case *ast.CallExpr:
 				id, ok := ast.Unparen(n.Fun).(*ast.Ident)
 				if !ok || id.Name == fn.Name.Name || id.Obj != nil && id.Obj.Kind != ast.Fun {
@@ -230,6 +233,16 @@ func (idx *leadIndex) inspect(name string, data []byte, fs *token.FileSet, f *as
 						}
 					}
 				}
+				if active && fallback == "" && n.Pos() > closureEnd && fn.Recv == nil {
+					if ret := nilOnError(n); ret != nil {
+						cond, exit := line(n.Cond.Pos()), line(ret.Pos())
+						_, changedGuard := slices.BinarySearch(added, cond)
+						_, changedReturn := slices.BinarySearch(added, exit)
+						if changedGuard || changedReturn {
+							fallback = fmt.Sprintf(" error at %d → return nil at %d", cond, exit)
+						}
+					}
+				}
 				if active && len(checks) < 3 {
 					checks = append(checks, line(n.Pos()))
 				}
@@ -263,13 +276,34 @@ func (idx *leadIndex) inspect(name string, data []byte, fs *token.FileSet, f *as
 		if len(checks) > 0 {
 			text += fmt.Sprint(" if", checks)
 		}
-		l := lead{goSymbol{dir, f.Name.Name, label}, text + branch}
-		if branch != "" {
+		l := lead{goSymbol{dir, f.Name.Name, label}, text + branch + fallback}
+		if branch != "" || fallback != "" {
 			idx.branches = append(idx.branches, l)
 		} else {
 			idx.leads = append(idx.leads, l)
 		}
 	}
+}
+
+func nilOnError(stmt *ast.IfStmt) *ast.ReturnStmt {
+	cond, ok := ast.Unparen(stmt.Cond).(*ast.BinaryExpr)
+	if !ok || cond.Op != token.NEQ || len(stmt.Body.List) == 0 {
+		return nil
+	}
+	id, ok := ast.Unparen(cond.X).(*ast.Ident)
+	if !ok || (id.Name != "err" && !strings.HasSuffix(id.Name, "Err")) || !isNilIdent(cond.Y) {
+		return nil
+	}
+	ret, ok := stmt.Body.List[len(stmt.Body.List)-1].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 || !isNilIdent(ret.Results[0]) {
+		return nil
+	}
+	return ret
+}
+
+func isNilIdent(expr ast.Expr) bool {
+	id, ok := ast.Unparen(expr).(*ast.Ident)
+	return ok && id.Name == "nil" && id.Obj == nil
 }
 
 func unevenSwitchInput(fs *token.File, fn *ast.FuncDecl, sw *ast.SwitchStmt) string {

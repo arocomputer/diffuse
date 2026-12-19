@@ -20,16 +20,44 @@ type Profile struct {
 	Digest              string `json:"digest"`
 }
 
-// Stats records local work and provider-reported usage when available.
+// TokenUsage includes cache reads and writes in PromptTokens. Missing usage
+// leaves the known counts intact and clears UsageKnown.
+type TokenUsage struct {
+	PromptTokens      int64 `json:"prompt_tokens"`
+	CompletionTokens  int64 `json:"completion_tokens"`
+	CachedInputTokens int64 `json:"cached_input_tokens,omitempty"`
+	CacheWriteTokens  int64 `json:"cache_write_tokens,omitempty"`
+	UsageKnown        bool  `json:"usage_known"`
+}
+
+// Add combines disjoint attempts, preserving incomplete accounting.
+func (u *TokenUsage) Add(v TokenUsage) {
+	u.PromptTokens += v.PromptTokens
+	u.CompletionTokens += v.CompletionTokens
+	u.CachedInputTokens += v.CachedInputTokens
+	u.CacheWriteTokens += v.CacheWriteTokens
+	u.UsageKnown = u.UsageKnown && v.UsageKnown
+}
+
+// Stats includes RetryUsage in the overall request and token totals.
 type Stats struct {
-	Requests         int    `json:"requests"`
-	ToolCalls        int    `json:"tool_calls"`
-	ReceivedBytes    int    `json:"received_bytes"`
-	PromptTokens     int64  `json:"prompt_tokens"`
-	CompletionTokens int64  `json:"completion_tokens"`
-	UsageKnown       bool   `json:"usage_known"`
-	ReportedModel    string `json:"reported_model,omitempty"`
-	ElapsedMillis    int64  `json:"elapsed_millis"`
+	Requests      int `json:"requests"`
+	Retries       int `json:"retries,omitempty"`
+	ToolCalls     int `json:"tool_calls"`
+	ReceivedBytes int `json:"received_bytes"`
+	TokenUsage
+	RetryUsage    *TokenUsage `json:"retry_usage,omitempty"`
+	ReportedModel string      `json:"reported_model,omitempty"`
+	ElapsedMillis int64       `json:"elapsed_millis"`
+}
+
+// AddRetryUsage keeps a separate subtotal for attempts after the initial request of a turn.
+func (s *Stats) AddRetryUsage(usage TokenUsage) {
+	if s.RetryUsage == nil {
+		s.RetryUsage = &usage
+		return
+	}
+	s.RetryUsage.Add(usage)
 }
 
 // Result carries the terminal report and execution metadata. Log stays local.
