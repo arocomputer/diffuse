@@ -118,9 +118,10 @@ Main's ruleset is `.github/rulesets/main.json`: change it on GitHub too, then ru
 `sh .github/rulesets/check.sh`. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.
 
-Releases follow [releasing](docs/development.md#releasing). Never choose a version or run
-`scripts/release/release.sh` on your own: ask the owner which version to release and wait
-for their go-ahead, in either step. Never push a release tag or publish by hand.
+Releases follow [releasing](docs/development.md#releasing). Merging the pull request the
+release workflow opens is the release. Never choose a version, run that workflow or merge its
+pull request on your own: ask the owner which version to release and wait for their go-ahead.
+Never push a release tag or publish by hand.
 
 ## Skills
 
