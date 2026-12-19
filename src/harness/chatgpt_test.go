@@ -119,7 +119,11 @@ func TestChatGPTSubscriptionUsesRotatedGrantForNamespacedTools(t *testing.T) {
 	if err := config.Save(path, config.Settings{Provider: config.ChatGPT, Model: model}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := Open()
+	settings, err := config.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := Connect(settings)
 	if err != nil || c.Profile().Adapter != "chatgpt-v1" {
 		t.Fatalf("subscription configuration: %v", err)
 	}
@@ -145,7 +149,7 @@ func TestChatGPTSubscriptionUsesRotatedGrantForNamespacedTools(t *testing.T) {
 	if revoked, err := LogoutChatGPT(); err != nil || !revoked {
 		t.Fatalf("rotated token not revoked: %v", err)
 	}
-	if _, err := Open(); err == nil {
+	if _, err := Connect(settings); err == nil {
 		t.Fatal("fell back to API billing after logout")
 	}
 	s, _ := config.Current()

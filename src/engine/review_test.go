@@ -56,21 +56,21 @@ func TestVerificationRequiresACompleteRebuttalOnTheFrozenHead(t *testing.T) {
 		}
 		reviewer := &stubInvestigator{report: func(r report.Request) report.Report {
 			rep := report.Report{Identity: r.Identity, Outcome: report.Completed, ReviewedFiles: r.ChangedFiles}
-			if r.Verifying {
-				if len(r.Reported) != 1 {
-					t.Fatal("expected one finding to verify")
-				}
-				if quote == "" {
-					return rep
-				}
+			rep.Findings = []report.Finding{{Path: "code.go", Line: 1, Title: "Missing guard", Body: "Empty input fails", Evidence: "admitted"}}
+			return rep
+		}}
+		verifier := &stubInvestigator{report: func(r report.Request) report.Report {
+			if !r.Verifying || len(r.Reported) != 1 {
+				t.Fatal("expected one finding to verify")
+			}
+			rep := report.Report{Identity: r.Identity, Outcome: report.Completed, ReviewedFiles: r.ChangedFiles}
+			if quote != "" {
 				rep.Rechecks = []report.Recheck{{Previous: r.Reported[0], Status: "fixed", Reason: "The guard handles this case", Evidence: quote, Path: "code.go", Line: 1}}
-			} else {
-				rep.Findings = []report.Finding{{Path: "code.go", Line: 1, Title: "Missing guard", Body: "Empty input fails", Evidence: "admitted"}}
 			}
 			return rep
 		}}
-		got := prepared.Review(t.Context(), reviewer)
-		if got.Stats.Requests != 2 || got.Verification == nil {
+		got := prepared.ReviewWithVerifier(t.Context(), reviewer, verifier)
+		if got.Stats.Requests != 2 || got.Verification == nil || got.Verification.Stats == nil || got.Verification.Stats.Requests != 1 || len(verifier.seen) == 0 {
 			t.Fatalf("verification did not run: %+v", got)
 		}
 		if quote == "admitted" {

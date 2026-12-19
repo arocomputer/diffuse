@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +16,7 @@ import (
 
 const settingsUsage = `Usage: diffuse settings [--refresh]
 
-Choose a reviewer, shortlist models, manage keys and set the review timeout.
+Choose review models, shortlist models, manage keys and set the review timeout.
 --refresh downloads public model metadata from models.dev and exits.`
 
 func settings(args []string, out, stderr io.Writer) int {
@@ -64,6 +65,7 @@ func settings(args []string, out, stderr io.Writer) int {
 		}
 		choices := []term.Choice{
 			{Label: "Default model", Detail: active},
+			{Label: "Review models", Detail: "Levels, verification and alternatives"},
 			{Label: "Models", Detail: list},
 			{Label: "Connect a provider"},
 			{Label: "Disconnect a provider"},
@@ -80,13 +82,15 @@ func settings(args []string, out, stderr io.Writer) int {
 			return 2
 		}
 		switch cursor {
-		case 0, 1:
-			err = chooseModel(t, path, s, cursor == 1)
-		case 2, 3:
-			err = accountMenu(pick, cursor == 3, out, stderr)
-		case 4:
-			err = chooseTimeout(pick, path, s)
+		case 0, 2:
+			err = chooseModel(t, path, s, cursor == 2)
+		case 1:
+			err = chooseReviewModels(t, path, s)
+		case 3, 4:
+			err = accountMenu(pick, cursor == 4, out, stderr)
 		case 5:
+			err = chooseTimeout(pick, path, s)
+		case 6:
 			err = refresh(t)
 		default:
 			return 0
@@ -203,13 +207,10 @@ func chooseTimeout(pick picker, path string, s config.Settings) error {
 	return saveSettings(path, s)
 }
 
-func chooseModel(t *term.Term, path string, s config.Settings, multi bool) error {
-	if multi && s.Provider == "" {
-		return errors.New("choose a default model first")
-	}
+func connectedChoices(t *term.Term, s config.Settings, multi bool) ([]term.Choice, error) {
 	saved, err := config.SavedProviders()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	models, err := config.CachedModels()
 	if err != nil {
@@ -217,13 +218,113 @@ func chooseModel(t *term.Term, path string, s config.Settings, multi bool) error
 	}
 	planModels, err := config.PlanModels()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	models = append(models, planModels...)
 	if len(models) == 0 {
 		t.Say("Use Refresh models for more choices.")
 	}
-	choices := modelChoices(s, saved, models, multi)
+	return modelChoices(s, saved, models, multi), nil
+}
+
+func chooseReviewModels(t *term.Term, path string, s config.Settings) error {
+	if s.Provider == "" {
+		return errors.New("choose a default model first")
+	}
+	m := &s.ReviewModels
+	pick := terminalPicker(t)
+	cursor := 0
+	for {
+		auto := "Off"
+		if m.Auto {
+			auto = "On"
+		}
+		menu := []term.Choice{
+			{Label: "Medium", Detail: cmp.Or(m.Medium, "Unassigned")},
+			{Label: "Deep", Detail: cmp.Or(m.Deep, "Unassigned")},
+			{Label: "Verification", Detail: cmp.Or(m.Verification, "Same as reviewer")},
+			{Label: "Automatic levels", Detail: auto},
+			{Label: "Cross-lab alternatives", Detail: fmt.Sprintf("%d selected", len(m.Alternates))},
+			{Label: "Back"},
+		}
+		i, err := pick("Review models", menu, cursor)
+		if err != nil || i == len(menu)-1 {
+			return err
+		}
+		cursor = i
+		if i == 3 {
+			m.Auto = !m.Auto
+		} else {
+			choices, err := connectedChoices(t, s, false)
+			if err != nil {
+				return err
+			}
+			if i == 4 {
+				m.Alternates, err = chooseAlternates(t, choices, m.Alternates)
+				if err != nil {
+					return err
+				}
+			} else {
+				slot := []*string{&m.Medium, &m.Deep, &m.Verification}[i]
+				reset := "Clear assignment"
+				if i == 2 {
+					reset = "Use reviewer"
+				}
+				choices = append([]term.Choice{{Label: reset}}, choices...)
+				selected := slices.IndexFunc(choices, func(c term.Choice) bool { return c.Label == *slot })
+				index, err := t.Search(menu[i].Label, choices, max(0, selected), nil, os.Stdin)
+				if err != nil {
+					return err
+				}
+				*slot = ""
+				if index > 0 {
+					*slot = choices[index].Label
+				}
+			}
+		}
+		if err := saveSettings(path, s); err != nil {
+			return err
+		}
+	}
+}
+
+func chooseAlternates(t *term.Term, choices []term.Choice, current []string) ([]string, error) {
+	var ordered []term.Choice
+	for _, id := range current {
+		ordered = append(ordered, term.Choice{Label: id, Detail: "Configured"})
+	}
+	for _, c := range choices {
+		if !slices.Contains(current, c.Label) {
+			ordered = append(ordered, c)
+		}
+	}
+	if len(ordered) == 0 {
+		return nil, errors.New("connect a provider first")
+	}
+	checked := make([]bool, len(ordered))
+	for i := range current {
+		checked[i] = true
+	}
+	if _, err := t.Search("Cross-lab alternatives · first eligible model wins", ordered, 0, checked, os.Stdin); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for i, on := range checked {
+		if on {
+			ids = append(ids, ordered[i].Label)
+		}
+	}
+	return ids, nil
+}
+
+func chooseModel(t *term.Term, path string, s config.Settings, multi bool) error {
+	if multi && s.Provider == "" {
+		return errors.New("choose a default model first")
+	}
+	choices, err := connectedChoices(t, s, multi)
+	if err != nil {
+		return err
+	}
 	if len(choices) == 0 {
 		return errors.New("connect a provider or edit Models. For a local or custom server, use 'diffuse setup'")
 	}
@@ -290,8 +391,11 @@ func modelChoices(s config.Settings, saved []string, models []config.Model, mult
 			entries[id] = "Shortlist · capabilities unknown"
 		}
 	}
-	if id := s.Provider + "/" + s.Model; config.HostedModelID(id) && entries[id] == "" {
-		entries[id] = "Configured · capabilities unknown"
+	r := s.ReviewModels
+	for _, id := range append([]string{s.Provider + "/" + s.Model, r.Medium, r.Deep, r.Verification}, r.Alternates...) {
+		if config.HostedModelID(id) && entries[id] == "" {
+			entries[id] = "Configured · capabilities unknown"
+		}
 	}
 	for _, m := range models {
 		detail := "Tools"

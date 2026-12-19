@@ -13,7 +13,7 @@ import (
 	"github.com/arocomputer/diffuse/src/publish/github"
 )
 
-func previousFindings(ctx context.Context, target github.Target, stderr io.Writer) ([]string, string) {
+func previousFindings(ctx context.Context, target github.Target, stderr io.Writer) ([]engine.PriorFinding, string) {
 	fetching, done := context.WithTimeout(ctx, time.Minute)
 	defer done()
 	posted, err := github.Reported(fetching, target)
@@ -55,7 +55,7 @@ func publish(ctx context.Context, target github.Target, result engine.ReviewResu
 const maxReportedTitle = 160
 
 // alreadyReported bounds prior comments by title and total byte count, newest first.
-func alreadyReported(posted []github.Posted) []string {
+func alreadyReported(posted []github.Posted) []engine.PriorFinding {
 	clean := func(text string) string {
 		return strings.Map(func(r rune) rune {
 			if unicode.IsControl(r) {
@@ -64,7 +64,7 @@ func alreadyReported(posted []github.Posted) []string {
 			return r
 		}, text)
 	}
-	var entries []string
+	var entries []engine.PriorFinding
 	size := 0
 	for _, p := range posted {
 		title := clean(strings.Join(strings.Fields(p.Title), " "))
@@ -78,7 +78,7 @@ func alreadyReported(posted []github.Posted) []string {
 		if size += len(entry); size > engine.MaxReported {
 			break
 		}
-		entries = append(entries, entry)
+		entries = append(entries, engine.PriorFinding{Path: p.Path, Text: entry})
 	}
 	return entries
 }

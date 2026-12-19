@@ -12,6 +12,12 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
+// PriorFinding pairs an untrusted description with its original path for disclosure.
+type PriorFinding struct {
+	Path string
+	Text string
+}
+
 type Preparation struct {
 	Capture         capture.Options
 	Disclosure      capture.Policy
@@ -20,8 +26,7 @@ type Preparation struct {
 	Feedback        []report.Feedback
 	Site, VideoBase string
 	Verify          bool
-	// Reported contains untrusted findings from a prior review.
-	Reported []string
+	Reported        []PriorFinding
 }
 
 // MaxInstructions and MaxReported bound operator guidance and prior findings in bytes.
@@ -49,8 +54,8 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	}
 	size := 0
 	for _, entry := range options.Reported {
-		size += len(entry)
-		if size > MaxReported || !utf8.ValidString(entry) || strings.ContainsFunc(entry, unicode.IsControl) {
+		size += len(entry.Text)
+		if size > MaxReported || !utf8.ValidString(entry.Text) || strings.ContainsFunc(entry.Text, unicode.IsControl) {
 			return nil, fmt.Errorf("the already-reported list must be valid text without control characters, at most %d bytes", MaxReported)
 		}
 	}
@@ -83,7 +88,13 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 		admitted.Request.Feedback = append(admitted.Request.Feedback, note)
 	}
 	admitted.Request.Instructions = strings.TrimSpace(options.Instructions)
-	admitted.Request.Reported = append([]string(nil), options.Reported...)
+	for _, entry := range options.Reported {
+		_, head := admitted.Files[entry.Path]
+		_, base := admitted.BaseFiles[entry.Path]
+		if head || base {
+			admitted.Request.Reported = append(admitted.Request.Reported, entry.Text)
+		}
+	}
 	return &Prepared{snapshot: admitted, exclusions: exclusions}, nil
 }
 

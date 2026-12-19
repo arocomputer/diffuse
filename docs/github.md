@@ -60,17 +60,21 @@ Before the review, `--publish` reads the findings its own bot already posted on 
 pull request (inline comments and folded review bodies merged newest first by posting
 time, at most 4 KiB) and gives the reviewer the list as data in its request
 (`already_reported`, one `path:line title` entry each, control characters stripped and
-titles cut at 160 bytes). The reviewer uses `recheck` to assess each entry
-against an inspected line on the current head. The PR summary lists the earlier
+titles cut at 160 bytes). Diffuse withholds entries whose original path is
+absent from both sides of the disclosed snapshot. The reviewer uses `recheck`
+to assess each remaining entry against an inspected line on the current head.
+The PR summary lists the earlier
 finding, its status and the new location and explanation. Persistent issues
 count toward the CLI exit code and keep the check neutral without generating a
 duplicate inline comment. Unverified entries require a partial review. These are
 model assessments. Diffuse leaves the original discussions open.
 
 The list is part of the review ID. If GitHub cannot return the list, the CLI
-warns on stderr and continues reviewing the change. If the lookup failed or
-the 4 KiB limit left out earlier findings, an otherwise completed review
-becomes partial. Its check stays neutral because reassessment is incomplete.
+warns on stderr and continues reviewing the change. If the lookup failed,
+disclosure withheld an entry or the 4 KiB limit left out earlier findings,
+an otherwise completed review becomes partial. A review that was already
+partial keeps its original reason alongside the history limitation. Its
+check stays neutral because reassessment is incomplete.
 
 Before posting, Diffuse lists every page of the pull request's existing review comments
 and reviews and skips every finding whose fingerprint marker is already there, so a

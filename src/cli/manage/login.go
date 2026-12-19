@@ -159,7 +159,7 @@ func chooseOpenCodePlan(pick picker, current string) (string, error) {
 
 func login(path string, current config.Settings, id string, out, stderr io.Writer, offline bool) int {
 	var err error
-	next := config.Settings{Provider: id, Timeout: current.Timeout, Models: current.Models}
+	next := config.Settings{Provider: id, Timeout: current.Timeout, Models: current.Models, ReviewModels: current.ReviewModels}
 	if current.Provider == id {
 		next = current
 	}

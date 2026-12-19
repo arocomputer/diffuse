@@ -34,6 +34,7 @@ func (p *Prepared) verify(ctx context.Context, client Investigator, result *Revi
 	}
 	next.snapshot.Request = req
 	checked := next.Review(ctx, client)
+	v.Profile, v.Stats = &checked.Profile, &checked.Stats
 	a, b := &result.Stats, checked.Stats
 	a.Requests += b.Requests
 	a.Retries += b.Retries

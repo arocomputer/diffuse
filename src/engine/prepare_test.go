@@ -126,17 +126,24 @@ fmt.Println(call())
 
 func TestReportedListIsDataBesideTheInstructions(t *testing.T) {
 	directory := preparationFixture(t)
-	prepared, err := Prepare(context.Background(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}, Instructions: "focus", Reported: []string{"code.go:1 Old defect"}})
+	prepared, err := Prepare(context.Background(), directory, Preparation{
+		Capture:      capture.Options{Base: "HEAD"},
+		Instructions: "focus",
+		Reported: []PriorFinding{
+			{Path: "code.go", Text: "code.go:1 Old defect"},
+			{Path: ".env", Text: ".env:1 Old secret"},
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r := prepared.Request(); r.Instructions != "focus" || len(r.Reported) != 1 || r.Reported[0] != "code.go:1 Old defect" {
 		t.Fatalf("instructions %q, reported %v", r.Instructions, r.Reported)
 	}
-	for name, reported := range map[string][]string{
-		"control":  {"code.go:1 Old\ndefect"},
-		"invalid":  {"code.go:1 \xff"},
-		"too long": {strings.Repeat("x", MaxReported/2), strings.Repeat("y", MaxReported/2+1)},
+	for name, reported := range map[string][]PriorFinding{
+		"control":  {{Text: "code.go:1 Old\ndefect"}},
+		"invalid":  {{Text: "code.go:1 \xff"}},
+		"too long": {{Text: strings.Repeat("x", MaxReported/2)}, {Text: strings.Repeat("y", MaxReported/2+1)}},
 	} {
 		if _, err := Prepare(context.Background(), directory, Preparation{Capture: capture.Options{Base: "HEAD"}, Reported: reported}); err == nil {
 			t.Errorf("%s: accepted", name)

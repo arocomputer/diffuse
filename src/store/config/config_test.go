@@ -136,3 +136,21 @@ func TestInvalidEndpointNeverAppearsInPreviewSettings(t *testing.T) {
 		t.Fatal("invalid endpoint was exposed")
 	}
 }
+
+func TestReviewModelsKeepKeysScopedToTheirProvider(t *testing.T) {
+	s, err := (Settings{Provider: "openai", APIKeyEnv: "PRIVATE_OPENAI_KEY", Timeout: "2m"}).Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := s.ForModel("openai/gpt-other")
+	if err != nil || same.APIKeyEnv != s.APIKeyEnv {
+		t.Fatal(same, err)
+	}
+	other, err := s.ForModel("openrouter/google/gemini-example")
+	if err != nil || other.APIKeyEnv != "OPENROUTER_API_KEY" || other.Model != "google/gemini-example" || other.Timeout != "2m" || other.Endpoint == s.Endpoint {
+		t.Fatal(other, err)
+	}
+	if _, err := Load(write(t, "provider='openai'\n[review_models]\nmedium='unknown/model'")); err == nil {
+		t.Fatal("unknown destination accepted")
+	}
+}

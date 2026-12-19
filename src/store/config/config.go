@@ -17,14 +17,15 @@ import (
 	"github.com/arocomputer/diffuse/src/store/home"
 )
 
-// Settings selects one provider. APIKeyEnv names a variable and never holds the key.
+// Settings selects the operator's default reviewer. APIKeyEnv holds a variable name.
 type Settings struct {
-	Provider  string   `toml:"provider,omitempty"`
-	Models    []string `toml:"models,omitempty"`
-	Model     string   `toml:"model,omitempty"`
-	Endpoint  string   `toml:"endpoint,omitempty"`
-	APIKeyEnv string   `toml:"api_key_env,omitempty"`
-	Timeout   string   `toml:"timeout,omitempty"`
+	Provider     string       `toml:"provider,omitempty"`
+	Models       []string     `toml:"models,omitempty"`
+	Model        string       `toml:"model,omitempty"`
+	Endpoint     string       `toml:"endpoint,omitempty"`
+	APIKeyEnv    string       `toml:"api_key_env,omitempty"`
+	Timeout      string       `toml:"timeout,omitempty"`
+	ReviewModels ReviewModels `toml:"review_models,omitempty"`
 	// Protocol comes from the provider table and cannot be set in the file.
 	Protocol string `toml:"-"`
 }
@@ -128,7 +129,7 @@ func (s Settings) validate() error {
 	if s.APIKeyEnv != "" && !envName.MatchString(s.APIKeyEnv) {
 		return errors.New("invalid api_key_env")
 	}
-	return nil
+	return s.ReviewModels.validate(s)
 }
 
 // ValidateEndpoint rejects embedded credentials before preview, persistence or execution.

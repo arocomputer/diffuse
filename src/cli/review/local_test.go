@@ -38,6 +38,9 @@ func TestPersonalRulesAndFeedbackAreScopedAndReversible(t *testing.T) {
 		}
 		return dry.Request
 	}
+	if code, out, diag := invoke(t, "review", "--working", "--dry-run", "--recheck", first.ID); code != 0 || !strings.Contains(out, "Previously reported: 1") {
+		t.Fatal(code, out, diag)
+	}
 	got := preview("--recheck", first.ID)
 	if got.LocalRules != "Check error paths." || len(got.Feedback) != 1 || got.Feedback[0].Reason != "Validated at entry" || len(got.Reported) != 1 {
 		t.Fatal(got)
@@ -45,7 +48,7 @@ func TestPersonalRulesAndFeedbackAreScopedAndReversible(t *testing.T) {
 	if r := preview("--no-local"); r.LocalRules != "" || len(r.Feedback) != 0 {
 		t.Fatal(r)
 	}
-	if r := preview("--exclude-path", "code.go"); len(r.Feedback) != 0 {
+	if r := preview("--recheck", first.ID, "--exclude-path", "code.go"); len(r.Feedback) != 0 || len(r.Reported) != 0 {
 		t.Fatal(r)
 	}
 	if code, _, err := invoke(t, "review", "feedback", first.ID, "1", "clear"); code != 0 || len(preview().Feedback) != 0 {

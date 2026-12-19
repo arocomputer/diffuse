@@ -1,8 +1,9 @@
 # Configuration
 
 Diffuse stores your reviewer settings in `~/.diffuse/config.toml`
-(`DIFFUSE_HOME` relocates the directory; it must be absolute). The file is a handful of
-flat keys; you can edit it by hand, and `diffuse setup` replaces it. The directory is
+(`DIFFUSE_HOME` relocates the directory; it must be absolute). Edit the file by hand
+or use `diffuse settings`. Running `diffuse setup` replaces the default reviewer
+and preserves the shortlist, timeout and review models from a valid configuration. The directory is
 created `0700` and the file `0600`, written atomically. Unknown keys are errors, so a typo
 cannot silently change how a review runs, and a config in the old multi-profile format
 says so and asks you to run `diffuse setup`.
@@ -82,6 +83,82 @@ non-deprecated models with text input, text output and tools. A listed model
 may still be unavailable to your account or incompatible with streaming.
 The picker keeps manually configured and shortlisted IDs available offline.
 Catalog entries cannot change the endpoint, protocol or credential source.
+
+## Review models
+
+Use **Review models** in `diffuse settings` to assign medium, deep and verification
+models from your connected providers. Each assignment is optional. Set **Default
+model** first. Clear an assignment to use the default for automatic levels or
+the current reviewer for verification.
+
+For example, if your ChatGPT plan lists these models, you can use the following
+settings in `~/.diffuse/config.toml`. Keep top-level settings above the table.
+
+```toml
+provider = "chatgpt"
+model = "gpt-6.1-terra"
+
+[review_models]
+medium = "chatgpt/gpt-6.2-sol"
+deep = "chatgpt/gpt-6.3-astra"
+verification = "chatgpt/gpt-6.2-sol"
+auto = false
+```
+
+- `diffuse review --level medium` and `--level deep` require an assignment.
+  `--level default` pins your usual model. Each pin disables automatic selection.
+- `diffuse review --level auto --dry-run` previews the choice and its reason.
+  Enable **Automatic levels** (`auto = true`) to apply this on every unpinned run.
+  Selection runs locally without a model request. Only disclosed changes count.
+  Authentication, authorization, permission, credential and migration path
+  components trigger deep review, as do 15 files or 1,000 changed lines.
+  Otherwise, 5 files or 200 changed lines trigger medium. Smaller changes and
+  unassigned automatic levels use the default. These thresholds are heuristics.
+- `--verify` enables a separate session only when a completed review has findings.
+  A configured verifier can receive the same disclosed source and the findings.
+  Both sessions have their own time and request budgets.
+
+A model ID starts with the provider and a slash. The remaining model name
+can contain slashes. Each provider uses its own credentials. Only the default
+provider inherits its configured key variable or custom URL. Changing the
+shortlist leaves existing assignments intact. Diffuse checks fixed destinations
+before capture. When selection depends on the change, the chosen reviewer is
+checked after local capture. Preview the destination before
+enabling automation, especially when levels use different providers.
+
+### Cross-lab review
+
+Use **Cross-lab alternatives** to allow a different lab to review work when
+the selected reviewer and author appear to come from the same lab. Clear
+the list to disable it. For example, on a multi-lab gateway, add a list
+like this under `[review_models]`, using IDs available on your account.
+
+```toml
+alternates = ["opencode/claude-sonnet-5-5", "opencode/gpt-6.1-terra"]
+
+[review_models.labs]
+"opencode/team-alias" = "moonshot"
+```
+
+Diffuse considers alternatives in file order after selecting the level.
+The first known different lab wins, regardless of tier or price. The picker
+keeps existing order and appends new selections in catalog order. Use the
+optional `labs` table to identify aliases or a new lab by exact model ID.
+For example, GPT and Codex map to `openai`, Claude to `anthropic`, Gemini to
+`google`, Kimi to `moonshot`, Qwen to `alibaba` and GLM to `zai`. The gateway
+itself gives no evidence of authorship.
+
+For committed changes, Diffuse checks up to 64 commits for `Co-authored-by`,
+`Generated-by` and `AI-Lab` trailers. It also checks branch prefixes like
+`codex/` and matching GitHub event title tags like `[Claude]`. These hints
+stay local and can only select alternatives on the same provider. Unknown
+or conflicting evidence leaves the selected reviewer in place. Working
+tree reviews skip detection.
+
+Use `diffuse review --working --author-lab openai --dry-run` to supply the lab
+directly. An explicit lab can select a configured alternative on another
+provider. Only supply trusted values in CI. No second review runs for lab
+selection. Verification follows its own setting.
 
 ## ChatGPT subscription
 

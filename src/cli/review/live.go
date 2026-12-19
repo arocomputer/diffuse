@@ -15,13 +15,13 @@ import (
 )
 
 // runReview keeps ephemeral assistant text out of redirected and machine output.
-func runReview(ctx context.Context, t *term.Term, prepared *engine.Prepared, client *harness.Client) engine.ReviewResult {
+func runReview(ctx context.Context, t *term.Term, prepared *engine.Prepared, client, verifier *harness.Client) engine.ReviewResult {
 	if !t.Animated() {
-		return prepared.Review(ctx, client)
+		return prepared.ReviewWithVerifier(ctx, client, verifier)
 	}
 	live := liveReview{term: t}
 	defer t.Progress(live.render)()
-	return prepared.Review(ctx, client.WithActivity(live.update))
+	return prepared.ReviewWithVerifier(ctx, client.WithActivity(live.update), verifier.WithActivity(live.update))
 }
 
 // liveReview shares only the latest paragraph and three actions with the animation.

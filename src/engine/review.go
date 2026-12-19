@@ -22,6 +22,8 @@ type ReviewResult struct {
 
 // Verification records the independent assessment of each initial finding.
 type Verification struct {
+	Profile     *Profile         `json:"profile,omitempty"`
+	Stats       *Stats           `json:"stats,omitempty"`
 	Checks      []report.Recheck `json:"checks,omitempty"`
 	Unconfirmed []report.Finding `json:"unconfirmed"`
 	Summary     string           `json:"summary,omitempty"`
@@ -30,6 +32,11 @@ type Verification struct {
 
 // Review validates the investigator's report against the original captured change.
 func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult {
+	return p.ReviewWithVerifier(ctx, client, client)
+}
+
+// ReviewWithVerifier runs the second investigator only for a requested verification with findings.
+func (p *Prepared) ReviewWithVerifier(ctx context.Context, client, verifier Investigator) ReviewResult {
 	result := ReviewResult{ChangedFiles: append([]string{}, p.snapshot.Request.ChangedFiles...), Exclusions: p.Exclusions()}
 	fail := func(reason string) ReviewResult {
 		result.Report = report.Report{Identity: p.snapshot.Request.Identity, Outcome: report.Failed, Reason: reason}
@@ -47,7 +54,7 @@ func (p *Prepared) Review(ctx context.Context, client Investigator) ReviewResult
 		return fail("Review result failed report validation")
 	}
 	if p.snapshot.Request.Verify && result.Report.Outcome == report.Completed && len(result.Report.Findings) > 0 {
-		p.verify(ctx, client, &result)
+		p.verify(ctx, verifier, &result)
 	}
 	if ctx.Err() != nil {
 		result.Verification = nil

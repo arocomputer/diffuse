@@ -10,7 +10,6 @@ import (
 
 	"github.com/arocomputer/ai/go/credentials"
 	"github.com/arocomputer/diffuse/src/cli/term"
-	"github.com/arocomputer/diffuse/src/harness"
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
@@ -43,7 +42,7 @@ func TestSavedKeyPrecedenceAndLogout(t *testing.T) {
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("private mode: %v", err)
 	}
-	if _, err := harness.Open(); err != nil {
+	if _, err := configuredReviewer(); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"doctor", "--format", "json"}, {"login", "--list"}, {"paths"}, {"uninstall", "--dry-run"}} {
@@ -63,7 +62,7 @@ func TestSavedKeyPrecedenceAndLogout(t *testing.T) {
 		t.Fatal("lost previous credential")
 	}
 	t.Setenv("OPENCODE_API_KEY", "invalid override")
-	if _, err := harness.Open(); err == nil {
+	if _, err := configuredReviewer(); err == nil {
 		t.Fatal("silently ignored an invalid override")
 	}
 	t.Setenv("OPENCODE_API_KEY", "override")
@@ -74,7 +73,7 @@ func TestSavedKeyPrecedenceAndLogout(t *testing.T) {
 		t.Fatal("logout left saved key or hid active override")
 	}
 	t.Setenv("OPENCODE_API_KEY", "")
-	if _, err := harness.Open(); err == nil {
+	if _, err := configuredReviewer(); err == nil {
 		t.Fatal("logged out reviewer still authenticated")
 	}
 }
@@ -113,7 +112,7 @@ func TestLoginRequiresHiddenPromptAndPrivateStorage(t *testing.T) {
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := harness.Open(); err == nil {
+	if _, err := configuredReviewer(); err == nil {
 		t.Fatal("read shared key")
 	}
 	if err := os.Remove(path); err != nil {
@@ -127,7 +126,7 @@ func TestLoginRequiresHiddenPromptAndPrivateStorage(t *testing.T) {
 	if err := os.Symlink(other, path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := harness.Open(); err == nil {
+	if _, err := configuredReviewer(); err == nil {
 		t.Fatal("followed linked key")
 	}
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0700); err != nil {
