@@ -8,7 +8,7 @@
 # only main can use, because a push made with the job's own token starts no workflow.
 # Everything that publishes (the GitHub release and the formula) is one job in the
 # Release environment, which only v0.* tags can use and the owner approves; it holds its own
-# BOT_TOKEN for the tap. docs/development.md#releasing has the whole procedure.
+# BOT_TOKEN for the tap. docs/contributing/development.md#releasing has the whole procedure.
 name: release
 
 on:

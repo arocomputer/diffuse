@@ -1,7 +1,7 @@
 # Contributing to Diffuse v2
 
 V2 is under active development. See the [README](README.md) for what exists and what
-does not, and [development](docs/development.md) for the build, test and release process.
+does not, and [development](docs/contributing/development.md) for the build, test and release process.
 
 **License.** Diffuse is licensed under the [Apache License 2.0](LICENSE). By submitting
 a contribution you agree it is licensed under those terms (Apache-2.0 section 5). Do
@@ -28,7 +28,7 @@ the Go patch release in `go.mod` (also `.go-version`), Bun from `.bun-version`, 
 and a C compiler before running `./x setup`.
 CI runs on Linux amd64, Linux arm64 and macOS (Apple silicon). No provider account,
 `.env`, or paid subscription is needed to build and run the offline suite.
-See [development](docs/development.md) for commands and audit-tool setup.
+See [development](docs/contributing/development.md) for commands and audit-tool setup.
 
 ## Choosing and implementing a change
 
@@ -37,7 +37,7 @@ See [development](docs/development.md) for commands and audit-tool setup.
 - Put CLI wiring in `src/cli`, deterministic contracts in `src/engine/report` and local
   capture/I/O in `src/engine/capture`; [src](src/README.md) maps the packages and what
   may import what. Planned packages are not an invitation to build an unused general
-  framework. See [how it works](docs/how-it-works.md).
+  framework. See [how it works](docs/contributing/architecture.md).
 - Name Go files one lowercase word, such as `capture.go`, `report.go`, `select.go`, with
   matching `_test.go` files; the folder says what a prefix used to. Descriptive
   camelCase/PascalCase identifiers remain idiomatic Go; clarity matters more than
@@ -63,7 +63,7 @@ go build .
 
 `./x fmt` writes Go formatting; `./x fmt --check` is read-only. `./x check` does
 not rewrite source. All new documentation file links and toolchain pins are
-checked by `./x docs`, which is included in check. See [development](docs/development.md)
+checked by `./x docs`, which is included in check. See [development](docs/contributing/development.md)
 for what the checks do and do not prove.
 
 Open a focused PR targeting **`main`**. Use a conventional
@@ -71,7 +71,7 @@ title such as `fix: reject ambiguous capture inputs`. State the problem, solutio
 validation, and known limitations. Link the issue when there is one. Explain
 checks you could not run; a green unit suite is not a real review.
 
-The [main ruleset](.github/rulesets/main.json) requires PRs, [all three required checks](docs/development.md#ci),
+The [main ruleset](.github/rulesets/main.json) requires PRs, [all three required checks](docs/contributing/development.md#ci),
 up-to-date branches, resolved
 conversations, and linear history. Do not use admin bypasses, force pushes, or
 direct pushes to protected branches. Maintainers should stage only their own
