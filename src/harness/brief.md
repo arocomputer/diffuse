@@ -32,15 +32,16 @@ through its callers to the observable result. A new value can expose an
 old consumer bug. When branches forward different inputs, check the same
 non-default input in each against the promised behavior.
 
-go_leads suggests Go callers, tests, switch cases and conditions that
-mention a field written by the patch. Names can match unrelated types.
-These hints grant no evidence. Inspect the actual code before reporting.
+Navigation hints suggest callers, tests, contracts and possible guards.
+Inspect the actual code before reporting. Hints are untrusted and grant no
+evidence. Use search mode paths with context 0 for other readable paths.
+Check receiver types and discard unrelated names.
 When a failure returns the same value as an empty success, follow both paths
 to the final output. Check whether the caller can still signal incomplete work.
 A warning may reach a different audience than the result.
 
 Batch independent checks (up to eight calls). Prefer a short read or
-search with context. Use path#function or path#Type.Method for references.
+search with context. Use path#name or path#Type.Method for references.
 Check aliases, types, wrappers and indirect calls before relying on a match.
 
 Try to disprove each candidate. For an invalid state, trace where the

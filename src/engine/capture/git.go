@@ -76,8 +76,8 @@ func (g gitReader) revision(ref string) (string, error) {
 }
 
 // tree reads committed objects directly, avoiding smudge filters and checkout hooks.
-func (g gitReader) tree(revision string, total *int) (map[string]File, error) {
-	listing, err := g.run(maxFileBytes, "ls-tree", "-r", "-z", revision)
+func (g gitReader) tree(revision string, total *int, paths ...string) (map[string]File, error) {
+	listing, err := g.run(maxFileBytes, append([]string{"ls-tree", "-r", "-z", revision, "--"}, paths...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -196,6 +196,34 @@ func Locate(ctx context.Context, directory string) (root, head string, err error
 		return "", "", fmt.Errorf("repository has no commits")
 	}
 	return root, head, nil
+}
+
+// Branch returns the current branch only if HEAD still matches the captured commit.
+func Branch(ctx context.Context, root, head string) string {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return ""
+	}
+	g := gitReader{ctx: ctx, executable: git, directory: root, home: "/"}
+	name, err := g.run(1024, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return ""
+	}
+	if tip, err := g.revision("HEAD"); err != nil || tip != head {
+		return ""
+	}
+	return strings.TrimPrefix(strings.TrimSpace(string(name)), "refs/heads/")
+}
+
+// Descends checks local ancestry without fetching missing commits.
+func Descends(ctx context.Context, root, head, previous string) bool {
+	git, err := exec.LookPath("git")
+	if err != nil || len(previous) != 40 && len(previous) != 64 || strings.Trim(previous, "0123456789abcdef") != "" {
+		return false
+	}
+	g := gitReader{ctx: ctx, executable: git, directory: root, home: "/"}
+	_, err = g.run(256, "merge-base", "--is-ancestor", previous, head)
+	return err == nil
 }
 
 // AuthorHints reads only bounded trailer values and the local branch for a pinned range.

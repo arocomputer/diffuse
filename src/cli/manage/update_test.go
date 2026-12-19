@@ -109,7 +109,7 @@ func TestUpdateDiffuseNewerReplacesAtomically(t *testing.T) {
 	after, err := os.Stat(target)
 	data, _ := os.ReadFile(target)
 	entries, _ := os.ReadDir(filepath.Dir(target))
-	if err != nil || string(data) != "new binary" || os.SameFile(before, after) || after.Mode().Perm() != 0o750 || len(entries) != 1 || assets.Load() != 2 || !strings.Contains(out.String(), "diffuse updated to v0.2.0") {
+	if err != nil || string(data) != "new binary" || os.SameFile(before, after) || after.Mode().Perm() != 0o750 || len(entries) != 1 || assets.Load() != 2 || !strings.Contains(out.String(), "Diffuse updated to v0.2.0") {
 		t.Fatalf("update: %s, %v, %s", data, err, out.String())
 	}
 }
@@ -176,7 +176,7 @@ func TestUpdateCheckSkipsDownload(t *testing.T) {
 	code, out, diagnostic := invoke(t, "update", "--check")
 	data, _ := os.ReadFile(target)
 	entries, _ := os.ReadDir(dir)
-	if code != 0 || diagnostic != "" || string(data) != "old binary" || assets.Load() != 0 || len(entries) != 0 || !strings.Contains(out, "diffuse current: v0.1.0") || !strings.Contains(out, "diffuse latest: v0.2.0") || !strings.Contains(out, "update available: yes") {
+	if code != 0 || diagnostic != "" || string(data) != "old binary" || assets.Load() != 0 || len(entries) != 0 || !strings.Contains(out, "Diffuse current: v0.1.0") || !strings.Contains(out, "Diffuse latest: v0.2.0") || !strings.Contains(out, "update available: yes") {
 		t.Fatalf("--check: %d %s %s", code, out, diagnostic)
 	}
 }

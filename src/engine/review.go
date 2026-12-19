@@ -15,6 +15,7 @@ type Investigator interface {
 // ReviewResult records the captured scope separately from the reviewer's coverage.
 type ReviewResult struct {
 	Result
+	Excerpts     capture.Excerpts    `json:"-"`
 	ChangedFiles []string            `json:"changed_files"`
 	Exclusions   []capture.Exclusion `json:"exclusions"`
 	Verification *Verification       `json:"verification,omitempty"`
@@ -60,5 +61,16 @@ func (p *Prepared) ReviewWithVerifier(ctx context.Context, client, verifier Inve
 		result.Verification = nil
 		return fail("Review cancelled")
 	}
+	findings := result.Report.Findings
+	if v := result.Verification; v != nil {
+		findings = append(findings[:len(findings):len(findings)], v.Unconfirmed...)
+	}
+	for _, link := range p.snapshot.Request.Links {
+		if link.Reason != "" && result.Report.Outcome == report.Completed {
+			result.Report.Outcome, result.Report.Reason = report.Partial, "Requested repository context was unavailable"
+			break
+		}
+	}
+	result.Excerpts = p.snapshot.Excerpts(findings)
 	return result
 }

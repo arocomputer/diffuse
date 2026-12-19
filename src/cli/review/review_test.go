@@ -190,7 +190,7 @@ func TestReviewSavesAndReopensLocalHistory(t *testing.T) {
 	if code, out, _ = invoke(t, "review", "show", "--format", "markdown"); code != 0 || calls.Load() != 2 || !strings.HasPrefix(out, "## "+first.Report.Title+"\n\n"+first.Report.Summary) || strings.Contains(out, "<!-- diffuse:") {
 		t.Fatalf("saved Markdown: %d %s", code, out)
 	}
-	if code, out, _ = invoke(t, "review", "show", first.ReviewID[:6]); code != 0 || !strings.Contains(out, first.ReviewID) {
+	if code, out, _ = invoke(t, "review", "show", first.ReviewID[:6]); code != 0 || strings.Contains(out, first.ReviewID) || !strings.Contains(out, first.Report.Title) {
 		t.Fatalf("show by ID prefix: %d %s", code, out)
 	}
 	if code, _, _ = invoke(t, "review", "show", "ffffffff"); code != 1 {
@@ -200,7 +200,7 @@ func TestReviewSavesAndReopensLocalHistory(t *testing.T) {
 
 func countRecords(t *testing.T) int {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(os.Getenv("DIFFUSE_HOME"), "reviews", "*", "*.json"))
+	matches, err := filepath.Glob(filepath.Join(os.Getenv("DIFFUSE_HOME"), "sessions", "*", "*.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestInstructionsReachTheModel(t *testing.T) {
 func TestDryRunShowsWhatWouldBeSentWithoutAReviewerOrAnyCall(t *testing.T) {
 	isolatedHome(t)
 	t.Chdir(fixture(t))
-	if code, out, diagnostic := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD"); code != 0 || !strings.Contains(out, "Would review 1 changed file(s)") || !strings.Contains(out, "code.go") || !strings.Contains(out, "no reviewer set up") {
+	if code, out, diagnostic := invoke(t, "review", "--dry-run", "--working", "--base", "HEAD"); code != 0 || !strings.Contains(out, "Would review 1 changed file(s)") || !strings.Contains(out, "code.go") || !strings.Contains(out, "diffuse setup") {
 		t.Fatalf("text dry run: %d %s %s", code, out, diagnostic)
 	}
 	var calls atomic.Int32
@@ -258,7 +258,7 @@ func TestDryRunShowsWhatWouldBeSentWithoutAReviewerOrAnyCall(t *testing.T) {
 	if code, _, _ := invoke(t, "review", "--dry-run", "--base", "diffuse-missing-base"); code != 3 {
 		t.Fatalf("an unusable base must fail preparation (3), got %d", code)
 	}
-	if _, err := os.Stat(filepath.Join(os.Getenv("DIFFUSE_HOME"), "reviews")); err == nil {
+	if _, err := os.Stat(filepath.Join(os.Getenv("DIFFUSE_HOME"), "sessions")); err == nil {
 		t.Fatal("a dry run must not write history")
 	}
 }
@@ -303,5 +303,28 @@ func TestGuidanceFromTheBaseRevisionReachesTheModel(t *testing.T) {
 	fixtureGit(t, directory, "commit", "-qm", "oversized guidance")
 	if code, _, diagnostic := invoke(t, "review", "--working", "--base", "HEAD"); code != 4 || seen.Load() != "|" || !strings.Contains(diagnostic, "Guidance ignored: .diffuse/rules.md in the base revision is not used because it is over 8 KiB\n") {
 		t.Fatalf("oversized guidance: code %d, model saw %v, %s", code, seen.Load(), diagnostic)
+	}
+}
+
+func TestReviewReopensCapturedDiffWithoutPublishingContext(t *testing.T) {
+	isolatedHome(t)
+	t.Chdir(fixture(t))
+	var calls atomic.Int32
+	useAPI(t, provider(t, &calls, report.Finding{Path: "code.go", Line: 1, Title: "Wrong result", Body: "Callers depend on the old result.", Evidence: "after"}).URL)
+	code, out, diag := invoke(t, "review", "--working", "--format", "json")
+	if code != 1 || strings.Contains(out, "before") || !json.Valid([]byte(out)) {
+		t.Fatalf("%d %s %s", code, out, diag)
+	}
+	if err := os.WriteFile("code.go", []byte("later\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, diag = invoke(t, "review", "show")
+	if code != 0 || !strings.Contains(out, "- before") || !strings.Contains(out, "+ after") || strings.Contains(out, "later") || calls.Load() != 1 {
+		t.Fatalf("%d %s %s", code, out, diag)
+	}
+	for _, format := range []string{"json", "markdown"} {
+		if code, out, _ := invoke(t, "review", "show", "--format", format); code != 0 || strings.Contains(out, "before") {
+			t.Fatalf("context leaked into %s: %s", format, out)
+		}
 	}
 }

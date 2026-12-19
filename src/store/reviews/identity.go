@@ -20,6 +20,9 @@ func ID(request report.Request, profileDigest string) string {
 	add("site", request.Site)
 	add("video_base", request.VideoBase)
 	add("local_rules", request.LocalRules)
+	if request.CodeMode {
+		add("code_mode", "v1")
+	}
 	if request.Verify {
 		add("verify", "yes")
 	}

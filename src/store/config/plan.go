@@ -3,7 +3,7 @@ package config
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -30,6 +30,29 @@ type Plan struct {
 }
 
 func readPlan(path string) (Plan, error) {
+	saved, err := readAccounts(path)
+	if err != nil {
+		return Plan{}, err
+	}
+	return accountPlan(filepath.Dir(path), saved)
+}
+
+// accountPlan permits an interrupted migration only when the copies agree.
+func accountPlan(dir string, saved accounts) (Plan, error) {
+	old, err := legacyPlan(filepath.Join(dir, "chatgpt.key"))
+	if err != nil {
+		return Plan{}, err
+	}
+	if current := saved[ChatGPT].Session; current != nil {
+		if old.Host != "" && !reflect.DeepEqual(*current, old) {
+			return Plan{}, errors.New("conflicting ChatGPT registrations. Both files kept")
+		}
+		return *current, nil
+	}
+	return old, nil
+}
+
+func legacyPlan(path string) (Plan, error) {
 	var p Plan
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return p, nil
@@ -41,8 +64,14 @@ func readPlan(path string) (Plan, error) {
 	if err != nil {
 		return p, err
 	}
-	if json.Unmarshal(data, &p) != nil || !p.valid() {
+	if json.Unmarshal(data, &p, json.RejectUnknownMembers(true)) != nil || !p.valid() {
 		return Plan{}, errors.New("invalid saved ChatGPT registration")
+	}
+	if len(p.Scopes) == 0 {
+		p.Scopes = nil
+	}
+	if len(p.Models) == 0 {
+		p.Models = nil
 	}
 	return p, nil
 }
@@ -63,7 +92,7 @@ func PlanModels() ([]Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := readPlan(filepath.Join(dir, "chatgpt.key"))
+	p, err := readPlan(filepath.Join(dir, "auth.json"))
 	if err != nil || p.Access == "" {
 		return nil, err
 	}
@@ -149,7 +178,11 @@ func UpdatePlan(ctx context.Context, update func(*Plan) error) error {
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	p, err := readPlan(path)
+	saved, err := readAccounts(path)
+	if err != nil {
+		return err
+	}
+	p, err := accountPlan(filepath.Dir(path), saved)
 	if err != nil {
 		return err
 	}
@@ -164,7 +197,22 @@ func UpdatePlan(ctx context.Context, update func(*Plan) error) error {
 		if err != nil || len(data) > 64<<10 {
 			return errors.New("could not encode ChatGPT session within size limit")
 		}
-		return home.WriteFile(path, data)
+		saved[ChatGPT] = account{Session: &p}
+		return writeAccounts(dir, path, saved)
+	}
+	old := filepath.Join(filepath.Dir(path), "chatgpt.key")
+	if _, err := os.Lstat(old); err == nil {
+		if _, err := writablePath(old); err != nil {
+			return err
+		}
+		if err := save(); err != nil {
+			return err
+		}
+		if err := os.Remove(old); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	if p.Host == "" {
 		var id [16]byte
@@ -184,4 +232,20 @@ func UpdatePlan(ctx context.Context, update func(*Plan) error) error {
 		return nil
 	}
 	return save()
+}
+
+// MigrateAccounts shares the refresh lock. Fresh installations stay untouched.
+func MigrateAccounts() error {
+	dir, err := home.Dir()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "chatgpt.key")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return UpdatePlan(ctx, func(*Plan) error { return nil })
 }

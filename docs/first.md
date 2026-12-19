@@ -75,8 +75,8 @@ still in your working tree, include it with `--working`.
 diffuse recheck --working
 ```
 
-Diffuse looks at the current code and marks each earlier finding as fixed or still there.
-It also reviews your new change.
+Diffuse checks the earlier findings against the current code and reviews the new
+change. If it cannot tell whether a fix worked, the review is partial.
 
 From here, [tell Diffuse about your project](guidance.md), learn
 [what else a review can do](reviews.md) or [review pull requests](machine.md).

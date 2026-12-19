@@ -2,8 +2,7 @@
 
 Diffuse runs one read-only review loop over a captured change. GitHub pull
 requests and local reviews use the same tools and report contract. See
-[the architecture](architecture.md) for limits and [the roadmap](../../ROADMAP.md)
-for the remaining validation work.
+[the architecture](architecture.md) for limits and [development](development.md) for local checks.
 
 ## When to report a regression
 

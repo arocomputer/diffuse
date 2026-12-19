@@ -150,6 +150,9 @@ func drive(parent context.Context, dir string, input []byte) (string, []byte, er
 // Definitions keeps the browser and its recording field out of ordinary review sessions.
 func (s *Session) Definitions() []Definition {
 	defs := Definitions(len(s.rechecks) > 0, s.request.Site != "" && !s.request.Verifying)
+	if s.request.CodeMode {
+		defs = append(defs, codeDefinition)
+	}
 	if s.request.Verifying {
 		return slices.DeleteFunc(defs, func(d Definition) bool { return d.Name == "report" })
 	}
@@ -184,7 +187,7 @@ func (s *Session) attach(f *report.Finding, name string) error {
 	}
 	name = fmt.Sprintf("%x.webm", sha256.Sum256(video))
 	dir, err := home.Dir()
-	if err != nil || home.WriteFile(filepath.Join(dir, "videos", name), video) != nil {
+	if err != nil || home.WriteFile(filepath.Join(dir, "data", "recordings", name), video) != nil {
 		return fmt.Errorf("could not save browser recording")
 	}
 	f.Recording, f.VideoBase = name, s.request.VideoBase

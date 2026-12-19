@@ -2,12 +2,14 @@ neutral
 Partial review · 4 issues (1 P0, 1 P1, 1 P2) · 4 of 5 files reviewed
 ## Keep a local history of code reviews
 
-Adds local review history and a `review show` command. Records are trimmed to the newest 50 per repository.
-
 > [!WARNING]
 > **Partial review** · AGENTS.md was withheld and was not reviewed.
 
-### Findings (4)
+Adds local review history and a `review show` command. Records are trimmed to the newest 50 per repository.
+
+**4 issues (1 P0, 1 P1, 1 P2)**
+
+### Findings
 
 🔴 **P0** · **Trimming can delete a review that is still running** · `src/records/records.go:237`
 
@@ -28,10 +30,15 @@ No severity given.
 <details>
 <summary>Coverage · 4 of 5 files reviewed · 1 withheld</summary>
 
+**Files with findings**
+
+| File | Issues |
+| --- | ---: |
+| `src/records/records.go` | 1 |
+| `src/cli/update.go` | 1 |
+| `src/cli/record.go` | 1 |
+| `src/cli/main.go` | 1 |
+
 - `AGENTS.md` · Withheld (agent configuration)
-- `src/cli/main.go`
-- `src/cli/record.go`
-- `src/cli/update.go`
-- `src/records/records.go`
 
 </details>

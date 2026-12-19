@@ -151,3 +151,34 @@ func Connect(ctx context.Context, dir, name string, approve bool) (string, error
 	}
 	return "", write(path, m)
 }
+
+// CheckAccess verifies each repository with the local account and exercises
+// the App exchange without enrolling, fetching source or publishing.
+func CheckAccess(ctx context.Context, dir string) error {
+	m, err := load(dir)
+	if err != nil || len(m.Repos) == 0 {
+		return err
+	}
+	token, err := credential(ctx)
+	if err != nil {
+		return err
+	}
+	key := ed25519.NewKeyFromSeed(m.Seed)
+	for _, r := range m.Repos {
+		var current repo
+		if _, _, err := get(ctx, token, "/repos/"+r.Name, "", &current); err != nil {
+			return fmt.Errorf("%s · %w", r.Name, err)
+		}
+		if current.ID != r.ID || current.Owner.ID != r.Owner.ID || !strings.EqualFold(current.Name, r.Name) {
+			return fmt.Errorf("%s changed identity. Reconnect the repository", r.Name)
+		}
+		target, err := r.grant(ctx, key)
+		if err != nil {
+			return fmt.Errorf("%s · %w", r.Name, err)
+		}
+		if err := revoke(target.Token); err != nil {
+			return fmt.Errorf("%s · %w", r.Name, err)
+		}
+	}
+	return nil
+}

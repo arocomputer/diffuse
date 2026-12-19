@@ -3,6 +3,7 @@ package review
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -191,13 +192,43 @@ func (o options) needsChanges(m config.ReviewModels) bool {
 	return o.level == "auto" || o.level == "" && (m.Auto || len(m.Alternates) > 0 && !o.working && o.authorLab == "")
 }
 
-func destination(s, verifier config.Settings, reason string) string {
-	where := manage.ReviewerName(s)
-	if reason != "" {
+func destination(s, verifier config.Settings, reason string, verbose bool) string {
+	where := s.Provider + "/" + s.Model
+	if s.Provider == config.Custom {
+		where += " · " + s.Endpoint
+	}
+	if verbose {
+		where = manage.ReviewerName(s)
+	}
+	if verbose && reason != "" {
 		where += " · " + reason
 	}
 	if verifier.Model != "" {
 		where += " · verify with " + verifier.Provider + "/" + verifier.Model
 	}
 	return where
+}
+
+// approvedLinks requires a grant for the requesting checkout or PR repository
+// and every model that could receive the captured bytes.
+func approvedLinks(ctx context.Context, o options, target github.Target, settings, reviewer, verifier config.Settings) map[string]string {
+	source := target.Repo
+	if !o.publish {
+		root, _, err := capture.Locate(ctx, o.directory)
+		if err != nil {
+			return nil
+		}
+		source = root
+	}
+	approved := map[string]string{}
+	for name, grant := range settings.Repositories {
+		if source == "" || !slices.Contains(grant.Sources, source) || !slices.Contains(grant.Destinations, reviewer.Provider+"/"+reviewer.Model) {
+			continue
+		}
+		if verifier.Provider != "" && !slices.Contains(grant.Destinations, verifier.Provider+"/"+verifier.Model) {
+			continue
+		}
+		approved[name] = grant.Path
+	}
+	return approved
 }

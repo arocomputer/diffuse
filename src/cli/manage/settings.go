@@ -8,15 +8,17 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/harness"
 	"github.com/arocomputer/diffuse/src/store/config"
+	"github.com/arocomputer/diffuse/src/store/reviews"
 )
 
 const settingsUsage = `Usage: diffuse settings [--refresh]
 
-Choose review models, shortlist models, manage keys and set the review timeout.
+Choose review models, choose favorites, manage keys and set the review timeout.
 --refresh downloads public model metadata from models.dev and exits.`
 
 func settings(args []string, out, stderr io.Writer) int {
@@ -66,14 +68,14 @@ func settings(args []string, out, stderr io.Writer) int {
 		choices := []term.Choice{
 			{Label: "Default model", Detail: active},
 			{Label: "Review models", Detail: "Levels, verification and alternatives"},
-			{Label: "Models", Detail: list},
+			{Label: "Favorites", Detail: list},
 			{Label: "Connect a provider"},
 			{Label: "Disconnect a provider"},
 			{Label: "Review timeout", Detail: term.Text(timeout)},
 			{Label: "Refresh models", Detail: "models.dev"},
 			{Label: "Done"},
 		}
-		cursor, err = pick("diffuse settings", choices, cursor)
+		cursor, err = pick("Diffuse Settings", choices, cursor)
 		if errors.Is(err, term.ErrCancelled) {
 			return 0
 		}
@@ -224,7 +226,38 @@ func connectedChoices(t *term.Term, s config.Settings, multi bool) ([]term.Choic
 	if len(models) == 0 {
 		t.Say("Use Refresh models for more choices.")
 	}
-	return modelChoices(s, saved, models, multi), nil
+	choices := modelChoices(s, saved, models, multi)
+	recent := map[string]time.Time{}
+	_ = reviews.Metadata(func(_ reviews.Store, r reviews.Record) {
+		if r.Result != nil && r.Scope.Provider != "" && r.State == reviews.Completed {
+			id := r.Scope.Provider + "/" + r.Result.Profile.Model
+			if recent[id].Before(r.UpdatedAt) {
+				recent[id] = r.UpdatedAt
+			}
+		}
+	})
+	pinned := map[string]bool{}
+	for _, id := range s.Models {
+		pinned[id] = true
+	}
+	for i, c := range choices {
+		switch {
+		case pinned[c.Label]:
+			choices[i].Note = "★"
+		case !recent[c.Label].IsZero():
+			choices[i].Note = "Recent"
+		}
+	}
+	slices.SortStableFunc(choices, func(a, b term.Choice) int {
+		if pinned[a.Label] != pinned[b.Label] {
+			if pinned[a.Label] {
+				return -1
+			}
+			return 1
+		}
+		return recent[b.Label].Compare(recent[a.Label])
+	})
+	return choices, nil
 }
 
 func chooseReviewModels(t *term.Term, path string, s config.Settings) error {
@@ -243,8 +276,8 @@ func chooseReviewModels(t *term.Term, path string, s config.Settings) error {
 			{Label: "Medium", Detail: cmp.Or(m.Medium, "Unassigned")},
 			{Label: "Deep", Detail: cmp.Or(m.Deep, "Unassigned")},
 			{Label: "Verification", Detail: cmp.Or(m.Verification, "Same as reviewer")},
-			{Label: "Automatic levels", Detail: auto},
-			{Label: "Cross-lab alternatives", Detail: fmt.Sprintf("%d selected", len(m.Alternates))},
+			{Label: "Auto", Detail: auto},
+			{Label: "Alternate reviewers", Detail: fmt.Sprintf("%d selected", len(m.Alternates))},
 			{Label: "Back"},
 		}
 		i, err := pick("Review models", menu, cursor)
@@ -305,7 +338,7 @@ func chooseAlternates(t *term.Term, choices []term.Choice, current []string) ([]
 	for i := range current {
 		checked[i] = true
 	}
-	if _, err := t.Search("Cross-lab alternatives · first eligible model wins", ordered, 0, checked, os.Stdin); err != nil {
+	if _, err := t.Search("Alternate reviewers", ordered, 0, checked, os.Stdin); err != nil {
 		return nil, err
 	}
 	var ids []string
@@ -326,12 +359,12 @@ func chooseModel(t *term.Term, path string, s config.Settings, multi bool) error
 		return err
 	}
 	if len(choices) == 0 {
-		return errors.New("connect a provider or edit Models. For a local or custom server, use 'diffuse setup'")
+		return errors.New("connect a provider or edit favorites. For a local or custom server, use 'diffuse setup'")
 	}
 	title := "Default model"
 	var checked []bool
 	if multi {
-		title = "Models · none means all"
+		title = "Favorites · none means all"
 		checked = make([]bool, len(choices))
 	}
 	selected := 0
@@ -388,7 +421,7 @@ func modelChoices(s config.Settings, saved []string, models []config.Model, mult
 	}
 	for _, id := range s.Models {
 		if entries[id] == "" {
-			entries[id] = "Shortlist · capabilities unknown"
+			entries[id] = "Favorite · capabilities unknown"
 		}
 	}
 	r := s.ReviewModels

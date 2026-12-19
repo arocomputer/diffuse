@@ -11,7 +11,8 @@ with `up --foreground`. On Linux, systemd starts `diffuse.service` with
 your user manager. Use a persistent user manager (lingering) to run after
 logout and at boot. On macOS, launchd loads `computer.aro.diffuse` at login
 in your GUI session. Both restart on failure. `diffuse down` disables
-automatic startup. After updating the binary, run `diffuse down` and then `diffuse up`.
+automatic startup. Stop the service before updating the binary. Follow the
+[upgrade steps](../settings.md#upgrading) before running `diffuse up` again.
 
 Use saved provider credentials and GitHub CLI sign-in for background
 reviews. Service definitions record executable locations and the Diffuse
@@ -19,6 +20,14 @@ home. They never copy shell credentials. In containers or under another
 supervisor, run `diffuse up --foreground` directly. A repository-scoped
 `GH_TOKEN` with Contents and Pull requests read access works for an already
 approved machine. Use `diffuse up --once` for a single sweep.
+
+The local dashboard reads `data/github/activity.json`. It shows the active PR and
+selected reviewer, the three most recent publications and hourly publication
+counts for the current hour and the preceding 23 hours. The file contains
+PR titles, repository names, numbers, model IDs, times, states and issue counts.
+It starts collecting when the updated reviewer runs. Failed publication attempts
+do not count. Use `diffuse logs` for errors or [doctor](../commands.md#diagnostics-and-upkeep)
+to check access.
 
 The watcher checks GitHub directly about a minute after each sweep, using
 conditional requests. It skips drafts and forks and processes one PR at a
@@ -37,7 +46,7 @@ doesn't rerun a published review.
 A lost response after GitHub accepts a write can still cause a repeated check.
 
 The private machine key, cached Git objects, recent events and pending results live under
-`~/.diffuse/watch/` (or `$DIFFUSE_HOME/watch/`). Disconnecting removes the local selection and its
+`~/.diffuse/data/github/` (or `$DIFFUSE_HOME/data/github/`). Disconnecting removes the local selection and its
 saved approval, and preserves history and cached data.
 
 ## Machine approval
@@ -78,6 +87,23 @@ after each attempt. Issued tokens can remain valid for up to an hour.
 The Worker receives no personal GitHub tokens, provider credentials,
 reviewed source or findings.
 
+## Reading published reviews
+
+`diffuse history` lists locally saved reviews across checkouts, including
+automatic reviews made with the same Diffuse home. This works offline.
+
+Run `diffuse history --github OWNER/REPO` to browse that repository's saved PR
+reviews alongside recent summaries published elsewhere. Diffuse uses
+`GH_TOKEN` or your `gh auth login` session on GitHub.com. Your account needs
+read access to repository issue comments. The command reads up to the 300
+most recently updated issue and PR comments, keeping the latest marked
+summary per PR by Diffuse Agent or GitHub Actions. Older PRs may be absent.
+
+GitHub updates the summary in place. Only saved local runs have full reports
+and earlier versions. Published summaries stay in memory for the session.
+They cannot supply findings or feedback to a model. Press Enter to read one
+in the terminal or `o` to visit its PR.
+
 ## What it posts
 
 - One **summary comment** per pull request, created on the first run and edited in
@@ -88,7 +114,8 @@ reviewed source or findings.
   The findings table lists
   priority, failure and a link to the exact source line on the reviewed commit
   (base for removals, head for additions). Previous findings get their own section.
-  Expand **Coverage** for reviewed, partial and withheld paths. The footer
+  “Changes recommended” includes new and persistent issues.
+  Expand **Coverage** for issue counts by file and reviewed, partial and withheld paths. The footer
   identifies the review number and short head SHA.
 - One pull request **review** (event `COMMENT`, never an approval or a change request)
   with one inline comment per *new* finding. Additions use the head line (`RIGHT`)

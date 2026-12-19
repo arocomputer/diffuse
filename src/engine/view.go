@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
@@ -17,6 +18,15 @@ type View struct {
 	// Withheld includes all exclusions for records predating changed_files.
 	Withheld     []capture.Exclusion
 	Verification string
+	Assessment   string
+	Issues       string
+	Files        []FileSummary
+}
+
+// FileSummary counts new and still-open issues at their current locations.
+type FileSummary struct {
+	Path   string
+	Issues int
 }
 
 func NewView(result ReviewResult) View {
@@ -31,6 +41,53 @@ func NewView(result ReviewResult) View {
 		}
 		return a.Line < b.Line
 	})
+	rep := result.Report
+	if n := rep.IssueCount(); n > 0 {
+		view.Issues = count(n, "issue")
+		var rated []string
+		for _, severity := range []report.Severity{report.P0, report.P1, report.P2} {
+			if n := view.Count(severity); n > 0 {
+				rated = append(rated, fmt.Sprintf("%d %s", n, severity))
+			}
+		}
+		if len(rated) > 0 {
+			view.Issues += " (" + strings.Join(rated, ", ") + ")"
+		}
+	}
+	switch rep.Outcome {
+	case report.Completed:
+		view.Assessment = "No findings recorded"
+		if view.Issues != "" {
+			view.Assessment = "Changes recommended"
+		} else if n := len(rep.Rechecks); n > 0 {
+			view.Assessment = "All " + count(n, "finding") + " resolved"
+			if n == 1 {
+				view.Assessment = "Finding resolved"
+			}
+		}
+	case report.Partial:
+		view.Assessment = "Partial review"
+	case report.Failed, report.Cancelled:
+		view.Assessment = "Review " + string(rep.Outcome)
+	}
+	index := map[string]int{}
+	add := func(path string) {
+		i, ok := index[path]
+		if !ok {
+			i = len(view.Files)
+			index[path] = i
+			view.Files = append(view.Files, FileSummary{Path: path})
+		}
+		view.Files[i].Issues++
+	}
+	for _, f := range view.Findings {
+		add(f.Path)
+	}
+	for _, c := range rep.Rechecks {
+		if c.Open() {
+			add(c.Path)
+		}
+	}
 	changed := map[string]bool{}
 	for _, file := range result.ChangedFiles {
 		changed[file] = true

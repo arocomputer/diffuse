@@ -12,7 +12,6 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 - [docs/reviews.md](docs/reviews.md), [docs/providers.md](docs/providers.md),
   [docs/contributing/architecture.md](docs/contributing/architecture.md): the product, as built.
 - [docs/contributing/development.md](docs/contributing/development.md): commands, tests, CI, releasing.
-- [ROADMAP.md](ROADMAP.md): priorities before release.
 - [src/README.md](src/README.md): where everything lives and what may import what.
 
 ## Where things live

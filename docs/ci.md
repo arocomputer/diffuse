@@ -51,8 +51,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 ```
 
-Replace `COMMIT` with the full ID of a Diffuse commit you've looked at, as there's no
-release yet. For another provider, change the name in **Configure** and the
+Replace `COMMIT` with the full ID of a Diffuse commit you've reviewed. For another provider, change the name in **Configure** and the
 [key variable](providers.md#api-keys) in **Review**.
 
 This exact file is a starting point, so [try it on a test pull request](#try-it-first).

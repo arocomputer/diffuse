@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/arocomputer/diffuse/src/store/home"
@@ -62,6 +63,54 @@ func (s service) installed() (bool, error) {
 		return false, fmt.Errorf("%s %w", s.path, errForeign)
 	}
 	return true, nil
+}
+
+// Running probes the review lock without holding it between status updates.
+func Running(base string) (bool, error) {
+	dir, err := os.Open(home.GitHubDir(base))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer dir.Close()
+	err = syscall.Flock(int(dir.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true, nil
+	}
+	return false, err
+}
+
+// CheckBinary compares the managed launch command with the current executable.
+func CheckBinary(base string) error {
+	s, err := locate(base)
+	if err != nil {
+		return err
+	}
+	if installed, err := s.installed(); !installed || err != nil {
+		return err
+	}
+	data, err := home.ReadFile(s.path, 65536)
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	expected, err := s.definition(exe, "")
+	if err != nil {
+		return err
+	}
+	for line := range strings.SplitSeq(expected, "\n") {
+		if strings.HasPrefix(line, "ExecStart=") || strings.HasPrefix(line, "<key>ProgramArguments") {
+			if !bytes.Contains(data, []byte("\n"+line+"\n")) {
+				return errors.New("service uses another binary. Run diffuse down then diffuse up with this installation")
+			}
+		}
+	}
+	return nil
 }
 
 // Enabled reports whether this home has automatic startup configured.

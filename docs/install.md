@@ -3,8 +3,8 @@
 Diffuse runs on macOS and Linux, on Intel and ARM. Reviews need Git and
 [Bun](https://bun.sh) 1.4.5 in an absolute directory on your `PATH`.
 
-**Diffuse hasn't had its first release yet.** Until it does, [build it from source](#from-source).
-Homebrew and the release archives will work once it's published.
+Check [GitHub Releases](https://github.com/arocomputer/diffuse/releases) for published
+versions. If the version you want is still in development, [build it from source](#from-source).
 
 ## From source
 
@@ -29,7 +29,7 @@ Once that passes, [run your first review](first.md).
 
 ## Homebrew
 
-After the first release, install Diffuse from
+Install a published version from
 [Aro’s Homebrew tap](https://github.com/arocomputer/homebrew-tap).
 
 ```sh
@@ -38,7 +38,7 @@ brew install arocomputer/tap/diffuse
 
 ## Release archives
 
-Each release will have an archive for `linux` and `darwin`, on `amd64` and `arm64`.
+Each release includes an archive for `linux` and `darwin`, on `amd64` and `arm64`.
 Check the archive before you install it. This example uses `v0.1.0` on an Apple silicon Mac.
 
 ```sh
@@ -70,8 +70,9 @@ It only replaces a copy you installed from a release archive, after checking its
 checksum. It doesn't verify the attestation. For Homebrew, Go or a source build it
 leaves the program alone and tells you how to update it.
 
-If this machine [reviews pull requests](machine.md), run `diffuse down` and then
-`diffuse up` after an update.
+If this machine [reviews pull requests](machine.md), finish active reviews
+and run `diffuse down` before updating. [Upgrade local data](settings.md#upgrading)
+and check `diffuse doctor` before restarting with `diffuse up`.
 
 ## Uninstalling
 

@@ -32,7 +32,7 @@ func TestBeginFinishRoundTripAndPrivatePermissions(t *testing.T) {
 	s := store(t)
 	id := "0123456789abcdef"
 	now := time.Unix(1000, 0).UTC()
-	if err := s.Begin(id, strings.Repeat("a", 40), now); err != nil {
+	if err := s.Begin(id, strings.Repeat("a", 40), Scope{}, now); err != nil {
 		t.Fatal(err)
 	}
 	record, err := s.Get(id)
@@ -55,7 +55,7 @@ func TestBeginFinishRoundTripAndPrivatePermissions(t *testing.T) {
 func TestRunningRecordOfADeadProcessIsInterrupted(t *testing.T) {
 	s := store(t)
 	id := "aaaaaaaaaaaaaaaa"
-	if err := s.Begin(id, strings.Repeat("a", 40), time.Now()); err != nil {
+	if err := s.Begin(id, strings.Repeat("a", 40), Scope{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	record, _ := s.Get(id)
@@ -70,7 +70,7 @@ func TestGetPrefixLatestListAndPrune(t *testing.T) {
 	head := strings.Repeat("b", 40)
 	base := time.Unix(2000, 0).UTC()
 	for i, id := range []string{"aaaa000000000001", "aaaa000000000002", "bbbb000000000003"} {
-		if err := s.Begin(id, head, base.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := s.Begin(id, head, Scope{}, base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Finish(id, result(report.Completed, 0), "", base.Add(time.Duration(i)*time.Second)); err != nil {
@@ -102,12 +102,12 @@ func TestFinishKeepsOnlyTheNewestRecordsAutomatically(t *testing.T) {
 	head := strings.Repeat("d", 40)
 	base := time.Unix(5000, 0).UTC()
 	running := "ffff000000000001"
-	if err := s.Begin(running, head, base.Add(-time.Hour)); err != nil {
+	if err := s.Begin(running, head, Scope{}, base.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < retain+5; i++ {
 		id := fmt.Sprintf("%016x", i+1)
-		if err := s.Begin(id, head, base.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := s.Begin(id, head, Scope{}, base.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Finish(id, result(report.Completed, 0), "", base.Add(time.Duration(i)*time.Second)); err != nil {
@@ -135,7 +135,7 @@ func TestUnknownSavedSeverityReadsAsUnrated(t *testing.T) {
 	saved := result(report.Completed, 2)
 	saved.Report.Findings[0].Severity = "high" // a word records used before P0-P2
 	saved.Report.Findings[1].Severity = report.P1
-	if err := s.Begin(id, strings.Repeat("a", 40), time.Unix(1000, 0)); err != nil {
+	if err := s.Begin(id, strings.Repeat("a", 40), Scope{}, time.Unix(1000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Finish(id, saved, "", time.Unix(1060, 0)); err != nil {
@@ -169,7 +169,7 @@ func TestFinishKeepsTheLogBesideTheRecord(t *testing.T) {
 	s := store(t)
 	id := "0123456789abcdef"
 	now := time.Unix(1000, 0).UTC()
-	if err := s.Begin(id, strings.Repeat("a", 40), now); err != nil {
+	if err := s.Begin(id, strings.Repeat("a", 40), Scope{}, now); err != nil {
 		t.Fatal(err)
 	}
 	r := result(report.Completed, 0)
@@ -182,7 +182,7 @@ func TestFinishKeepsTheLogBesideTheRecord(t *testing.T) {
 	if err != nil || string(data) != r.Log || info.Mode().Perm() != 0o600 {
 		t.Fatalf("log = %q %v %v", data, err, info)
 	}
-	if err := s.Begin(id, strings.Repeat("a", 40), now); err != nil {
+	if err := s.Begin(id, strings.Repeat("a", 40), Scope{}, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(s.LogPath(id)); !os.IsNotExist(err) {
@@ -198,7 +198,7 @@ func TestConcurrentReviewsHaveOneHistoryWriter(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			results <- s.Begin(id, "head", time.Now())
+			results <- s.Begin(id, "head", Scope{}, time.Now())
 		}()
 	}
 	close(start)

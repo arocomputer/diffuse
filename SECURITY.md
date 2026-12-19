@@ -15,6 +15,8 @@ contents may reach the provider. Use synthetic data and isolate the site,
 browser and network. Recordings are local unless you host them separately.
 Local reviews never contact the App service. The opt-in [machine watcher](docs/machine.md)
 uses `api.aro.computer/diffuse/github/token` for a repository-scoped bot token.
+With repositories connected, `doctor --online` also tests that exchange and revocation.
+The local activity snapshot includes PR titles and model IDs.
 Keep source, findings, provider credentials and personal GitHub tokens out of
 this exchange. Approve only trusted machines. A machine key authorizes requests
 for repository-wide PR and check writes while its [approval](docs/machine.md#approve-a-machine) remains valid.
@@ -45,10 +47,14 @@ Do not infer a response-time SLA from these reporting instructions.
   Rechecks also require a previously inspected line on the current head.
   The embedded Bun worker sends requests to the configured endpoint only, with
   redirects disabled, a private environment and header-only provider credentials.
-  There are no automatic retries or fallbacks. Provider
+  Retries stay on the selected endpoint. Provider
   requests, responses, tools and time are bounded.
-- Repository guidance (`.diffuse/rules.md`) is read from the base revision only,
+- Repository guidance (`.diffuse/AGENTS.md`) is read from the base revision only,
   bounded to 8 KiB of text, and cannot change disclosure, validation or exclusions.
+  Repository policy can further restrict source. Linked checkouts require an
+  explicit [operator grant](docs/guidance.md#linked-repositories). Their admitted
+  source can reach the reviewer and verifier. A report can describe linked
+  behavior, so grant access only when the publication audience is appropriate.
 - Posted GitHub text has mentions, images, media and iframe tags and HTML comments
   neutralized; markers that suppress a repeat or locate the summary are trusted only on
   comments by the publisher's own bot login; and publication refuses a review of any
@@ -60,7 +66,8 @@ operator’s filesystem privileges. See [how it works](docs/contributing/archite
 ## Current limitations and data handling
 
 Captured source is confidential input. Tracked secrets are **not** automatically
-removed. `review --dry-run` and saved reviews quote changed lines; source copied for diffing can
+removed. `review --dry-run` and saved reviews can quote changed lines and surrounding code.
+Source copied for diffing can
 remain in temporary storage after a forced kill or host failure. Private temp
 permissions and normal cleanup do not provide encrypted storage or guaranteed
 erasure. Review output before sharing it, and secure the host/temp volume.
@@ -77,8 +84,12 @@ describes the separate integration service. No source is intentionally uploaded 
 model endpoint, and `review --publish` posts findings to a GitHub pull
 request with the job's own token. Its heuristics can miss secrets, and provider retention policy
 is not enforced by local validation. See [how it works](docs/contributing/architecture.md).
-Saved reviews under `~/.diffuse/reviews` store source-bearing anchors and findings,
-not full trees or keys. Protect that directory and its backups.
+Saved reviews under `~/.diffuse/sessions` store repository and branch names,
+PR links, scope, findings, evidence and limited patch context. Protect that
+directory and its backups. `diffuse history` reads across checkouts within
+this private home. Only `history --github OWNER/REPO` requests published
+summaries from GitHub, using the operator's GitHub credentials. Remote
+summaries are display-only and are never passed to a model.
 
 ## Deployment boundaries
 

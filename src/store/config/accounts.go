@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -18,8 +19,9 @@ import (
 const maxAuthBytes = 1 << 20
 
 type account struct {
-	Key    string `json:"api_key"`
-	legacy bool
+	Key     string `json:"api_key,omitempty"`
+	Session *Plan  `json:"session,omitempty"`
+	legacy  bool
 }
 type accounts map[string]account
 
@@ -62,19 +64,33 @@ func readAccounts(path string) (accounts, error) {
 	if err != nil {
 		return nil, err
 	}
-	var entries map[string]map[string]string
+	var entries map[string]jsontext.Value
 	if json.Unmarshal(data, &entries) != nil || entries == nil {
 		return nil, invalidAuth
 	}
 	saved := accounts{}
-	for id, entry := range entries {
+	for id, raw := range entries {
+		if id == ChatGPT {
+			var entry struct {
+				Session Plan `json:"session"`
+			}
+			if len(raw) > 128<<10 || json.Unmarshal(raw, &entry, json.RejectUnknownMembers(true)) != nil || !entry.Session.valid() {
+				return nil, invalidAuth
+			}
+			saved[id] = account{Session: &entry.Session}
+			continue
+		}
+		var entry map[string]string
+		if json.Unmarshal(raw, &entry) != nil {
+			return nil, invalidAuth
+		}
 		a := account{Key: entry["api_key"]}
 		if len(entry) == 2 && entry["type"] == "api" {
 			a = account{Key: entry["key"], legacy: true}
 		} else if len(entry) != 1 {
 			return nil, invalidAuth
 		}
-		if p, ok := Find(id); !ok || p.Local || p.ID == ChatGPT || !ValidKey(a.Key) {
+		if p, ok := Find(id); !ok || p.Local || !ValidKey(a.Key) {
 			return nil, invalidAuth
 		}
 		saved[id] = a
@@ -92,10 +108,11 @@ func SavedProviders() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := readPlan(filepath.Join(dir, "chatgpt.key"))
+	p, err := accountPlan(dir, saved)
 	if err != nil {
 		return nil, err
 	}
+	delete(saved, ChatGPT)
 	if p.Access != "" {
 		saved[ChatGPT] = account{}
 	}
@@ -129,6 +146,11 @@ func updateAccounts(path string, change func(accounts) error) error {
 	if maps.Equal(before, saved) {
 		return nil
 	}
+	return writeAccounts(dir, path, saved)
+}
+
+// writeAccounts requires the exclusive home lock through read-back.
+func writeAccounts(dir *os.File, path string, saved accounts) error {
 	if len(saved) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -146,7 +168,11 @@ func updateAccounts(path string, change func(accounts) error) error {
 		return err
 	}
 	verified, err := readAccounts(path)
-	if err != nil || !maps.Equal(saved, verified) {
+	if err != nil {
+		return err
+	}
+	check, err := json.Marshal(verified, json.Deterministic(true), jsontext.WithIndent("  "))
+	if err != nil || !bytes.Equal(check, data) {
 		return errors.New("could not verify saved credentials")
 	}
 	return nil

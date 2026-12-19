@@ -1,29 +1,34 @@
   Keep a local history of code reviews
 
+  Partial review
+    AGENTS.md and docs/agents.md were
+    excluded and were not reviewed.
+
   Adds local review history under
   ~/.diffuse/reviews and a `review show`
   command that reopens a saved review.
   Records are trimmed to the newest 50
   per repository.
 
-  Partial review
-    AGENTS.md and docs/agents.md were
-    excluded and were not reviewed.
+  Findings · 3 issues (1 P0, 1 P1, 1 P2)
 
-  Findings (3)
-
-    [P0] Trimming can delete a review
-         that is still running
+  1. [P0] Trimming can delete a review
+          that is still running
     src/records/records.go:237
     If 50 newer reviews finish while an
     older one is still running, trim
     removes its record, so its Finish
     fails and the result is lost.
 
-    237 │ os.Remove(s.path(record.ID))
+    237  -         os.Remove(s.path(rec…
+    238  -     }
+    236  +     trimmed++
+  › 237  +     os.Remove(s.path(record.I
+           D))
+    238    }
 
-    [P1] Update ignores a download that
-         returns HTTP 500
+  2. [P1] Update ignores a download that
+          returns HTTP 500
     src/cli/update.go:23
     The status code is never checked, so
     a failed download is unpacked as if
@@ -35,8 +40,8 @@
 
     23 │ response, err := http.Get(url)
 
-    [P2] History failure message names
-         the wrong command
+  3. [P2] History failure message names
+          the wrong command
     src/cli/record.go:61
     The message says `diffuse review`
     for every caller, including `review
@@ -53,4 +58,3 @@
   Review
     main…HEAD · deepseek-v4.1-flash · 1m
     02s
-  Tokens     48210 in · 1907 out

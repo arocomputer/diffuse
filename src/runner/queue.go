@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/arocomputer/diffuse/src/engine"
@@ -49,10 +50,11 @@ func loadJob(path string, p github.Pull) (job, error) {
 }
 
 type runner struct {
-	review Review
-	dir    string
-	key    ed25519.PrivateKey
-	log    func(string, ...any)
+	activity Activity
+	review   Review
+	dir      string
+	key      ed25519.PrivateKey
+	log      func(string, ...any)
 }
 
 func (r repo) current(ctx context.Context, token string, p github.Pull) error {
@@ -72,7 +74,7 @@ const maxAttempts = 3
 var errIncomplete = errors.New("incomplete review")
 var errChanged = errors.New("pull request changed")
 
-func (w runner) process(ctx context.Context, r repo, p github.Pull, token, path string, j *job) error {
+func (w *runner) process(ctx context.Context, r repo, p github.Pull, token, path string, j *job) error {
 	if err := r.current(ctx, token, p); err != nil {
 		return err
 	}
@@ -120,7 +122,11 @@ func (w runner) process(ctx context.Context, r repo, p github.Pull, token, path 
 		if err := r.current(work, token, p); err != nil {
 			return err
 		}
-		result, err := w.review(work, dir, j.Base, target)
+		result, err := w.review(work, dir, j.Base, target, func(model string) {
+			w.activity.Active.Model = model
+			w.activity.Active.State = "Reviewing"
+			w.saveActivity()
+		})
 		if work.Err() != nil {
 			return errChanged
 		}
@@ -145,6 +151,9 @@ func (w runner) process(ctx context.Context, r repo, p github.Pull, token, path 
 	if err := r.current(ctx, token, p); err != nil {
 		return err
 	}
+	w.activity.Active.State = "Publishing"
+	w.activity.Active.Model = j.Pending.Profile.Model
+	w.saveActivity()
 	publish, finish := context.WithTimeout(ctx, 2*time.Minute)
 	defer finish()
 	published, err := github.Publish(publish, target, *j.Pending)
@@ -155,6 +164,7 @@ func (w runner) process(ctx context.Context, r repo, p github.Pull, token, path 
 		return errors.New("GitHub did not accept the review check")
 	}
 	outcome := j.Pending.Report.Outcome
+	w.published(string(outcome), j.Pending.Profile.Model, j.Pending.Report.IssueCount())
 	j.Pending = nil
 	j.Published = true
 	if outcome == report.Failed || outcome == report.Cancelled {
@@ -164,7 +174,7 @@ func (w runner) process(ctx context.Context, r repo, p github.Pull, token, path 
 	return nil
 }
 
-func (w runner) visit(ctx context.Context, r repo, p github.Pull, token string, manual bool) error {
+func (w *runner) visit(ctx context.Context, r repo, p github.Pull, token string, manual bool) error {
 	path := filepath.Join(w.dir, "jobs", fmt.Sprintf("%d-%d.json", r.ID, p.Number))
 	j, err := loadJob(path, p)
 	if err != nil {
@@ -173,9 +183,24 @@ func (w runner) visit(ctx context.Context, r repo, p github.Pull, token string, 
 	if manual && j.Attempts >= maxAttempts && j.Pending == nil {
 		j = job{Head: p.Head.SHA, Base: p.Base.SHA, Branch: p.Base.Ref}
 	}
+	if w.activity.Problems == nil {
+		w.activity.Problems = map[string]string{}
+	}
+	defer func() {
+		switch {
+		case j.Pending == nil && j.Attempts >= maxAttempts:
+			w.activity.Problems[r.Name] = "Failed"
+		case !j.Published && time.Now().Before(j.Retry) && w.activity.Problems[r.Name] == "":
+			w.activity.Problems[r.Name] = "Retry pending"
+		}
+	}()
 	if j.Published || !manual && (time.Now().Before(j.Retry) || j.Pending == nil && j.Attempts >= maxAttempts) {
 		return nil
 	}
+	title := strings.ToValidUTF8(p.Title[:min(len(p.Title), 256)], "")
+	w.activity.Active = &ReviewEvent{Repo: r.Name, Number: p.Number, Title: title, At: time.Now().UTC(), State: "Preparing"}
+	w.saveActivity()
+	defer func() { w.activity.Active = nil; w.saveActivity() }()
 	err = w.process(ctx, r, p, token, path, &j)
 	if ctx.Err() != nil || errors.Is(err, errChanged) {
 		return ctx.Err()
@@ -189,7 +214,7 @@ func (w runner) visit(ctx context.Context, r repo, p github.Pull, token string, 
 	return errors.Join(err, write(path, j))
 }
 
-func (w runner) sweep(ctx context.Context, repos []repo, cache map[int64][]page, once bool) error {
+func (w *runner) sweep(ctx context.Context, repos []repo, cache map[int64][]page, once bool) error {
 	token, err := credential(ctx)
 	if err != nil {
 		w.log("%v", err)
@@ -210,6 +235,7 @@ func (w runner) sweep(ctx context.Context, repos []repo, cache map[int64][]page,
 			last = err
 			continue
 		}
+		delete(w.activity.Problems, r.Name)
 		cache[r.ID] = pages
 		for _, page := range pages {
 			for _, p := range page.pulls {
@@ -232,16 +258,26 @@ func (w runner) sweep(ctx context.Context, repos []repo, cache map[int64][]page,
 	return last
 }
 
-func (w runner) loop(ctx context.Context, repos []repo, once bool) error {
+func (w *runner) loop(ctx context.Context, repos []repo, once bool) error {
 	cache := make(map[int64][]page)
 	for {
 		err := w.sweep(ctx, repos, cache, once)
+		if !once && ctx.Err() != nil {
+			return nil
+		}
+		a := &w.activity
+		a.ScanFailed = err != nil
+		a.Resume = time.Time{}
+		var limit limited
+		if errors.As(err, &limit) {
+			a.Resume = limit.until
+		}
+		w.saveActivity()
 		if once {
 			return err
 		}
 		delay := time.Minute
-		var limit limited
-		if errors.As(err, &limit) {
+		if !a.Resume.IsZero() {
 			delay = max(delay, time.Until(limit.until))
 			w.log("%v", limit)
 		}
@@ -253,8 +289,8 @@ func (w runner) loop(ctx context.Context, repos []repo, once bool) error {
 	}
 }
 
-// Review evaluates one pinned pull request. Publication belongs to the runner.
-type Review func(context.Context, string, string, github.Target) (engine.ReviewResult, error)
+// Review reports the chosen model synchronously before evaluating a pinned PR.
+type Review func(context.Context, string, string, github.Target, func(string)) (engine.ReviewResult, error)
 
 // Run processes configured repositories serially until cancellation or a single sweep.
 // The caller holds the machine lock for the duration.
@@ -267,6 +303,10 @@ func Run(ctx context.Context, dir string, once bool, review Review, log func(str
 		return errors.New("run diffuse setup first")
 	}
 	w := runner{dir: dir, key: ed25519.NewKeyFromSeed(m.Seed), log: log, review: review}
+	previous, _ := ReadActivity(dir)
+	w.activity = Activity{Started: time.Now().UTC(), Recent: previous.Recent, Hours: previous.Hours, Problems: map[string]string{}}
+	w.saveActivity()
+	defer func() { w.activity.Started = time.Time{}; w.saveActivity() }()
 	for _, r := range m.Repos {
 		log("Watching %s", r.Name)
 	}

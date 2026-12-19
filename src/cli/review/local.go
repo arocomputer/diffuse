@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
@@ -25,17 +26,45 @@ func localStore(ctx context.Context) (*reviews.Store, error) {
 	return reviews.Open(root)
 }
 
-func (o options) local(ctx context.Context, input *engine.Preparation) error {
-	if o.publish || o.noLocal {
+func (o *options) local(ctx context.Context, input *engine.Preparation) error {
+	if o.publish {
 		return nil
 	}
+	if !o.noLocal {
+		if err := personal(ctx, input); err != nil {
+			return err
+		}
+	}
+	if o.recheck != "" {
+		store, err := localStore(ctx)
+		if err != nil {
+			return err
+		}
+		record, err := store.Get(o.recheck)
+		if err != nil {
+			return err
+		}
+		o.prior = &record
+	}
+	return priorFindings(input, o.prior)
+}
+
+func personal(ctx context.Context, input *engine.Preparation) error {
 	dir, err := home.Dir()
 	if err != nil {
 		return err
 	}
-	data, err := home.ReadFile(filepath.Join(dir, "rules.md"), capture.MaxGuidanceBytes)
+	input.PersonalPath = "AGENTS.md"
+	data, err := home.ReadFile(filepath.Join(dir, input.PersonalPath), capture.MaxGuidanceBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		input.PersonalPath = "rules.md"
+		data, err = home.ReadFile(filepath.Join(dir, input.PersonalPath), capture.MaxGuidanceBytes)
+	}
+	if len(data) == 0 {
+		input.PersonalPath = ""
+	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("cannot read personal rules: %w", err)
+		return fmt.Errorf("cannot read personal instructions: %w", err)
 	}
 	input.LocalRules = string(data)
 	store, err := localStore(ctx)
@@ -45,12 +74,12 @@ func (o options) local(ctx context.Context, input *engine.Preparation) error {
 	if input.Feedback, err = store.Feedback(); err != nil {
 		return err
 	}
-	if o.recheck == "" {
+	return nil
+}
+
+func priorFindings(input *engine.Preparation, record *reviews.Record) error {
+	if record == nil {
 		return nil
-	}
-	record, err := store.Get(o.recheck)
-	if err != nil {
-		return err
 	}
 	if record.Result == nil {
 		return fmt.Errorf("review has no result")
@@ -77,6 +106,13 @@ func (o options) local(ctx context.Context, input *engine.Preparation) error {
 }
 
 func feedback(args []string, out, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprintln(out, "Usage: diffuse feedback\nChoose a local finding to accept, dismiss or clear. Open diffuse history to pick a specific run.")
+		return 0
+	}
+	if len(args) == 0 {
+		return pickFeedback(out, stderr, nil)
+	}
 	if !(len(args) == 3 && args[2] == "clear" || len(args) == 4 && (args[2] == "accept" || args[2] == "dismiss")) {
 		fmt.Fprintln(stderr, "Usage: diffuse review feedback ID NUMBER {accept|dismiss} 'reason'  or  diffuse review feedback ID NUMBER clear")
 		return 2
@@ -108,6 +144,6 @@ func feedback(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 3
 	}
-	fmt.Fprintf(out, "Updated local feedback for finding %d on review %s.\n", index, record.ID)
+	fmt.Fprintf(out, "Updated feedback for finding %d · %s\n", index, term.Text(f.Title))
 	return 0
 }

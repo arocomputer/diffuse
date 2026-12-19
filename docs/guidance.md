@@ -17,9 +17,9 @@ that each goroutine stops when its request context is cancelled.
 Generated files under `gen/` are not reviewed; the generator is.
 ```
 
-**Rules come from the branch you compare against**, or from the selected base with `--working` (normally `HEAD`). A pull
-request can't rewrite the rules for its own review, and new rules take effect once they're
-merged.
+**Rules and repository settings come from the base revision.** For a branch review
+this is the merge base. With `--working` it is normally `HEAD`. A pull request
+cannot change the rules for its own review.
 
 ## Rules for one folder
 
@@ -89,7 +89,7 @@ provider/model that may inspect it, including a separate verifier.
 }
 ```
 
-Use canonical absolute paths. For a published review, granting the source
+Use the absolute path that `git rev-parse --show-toplevel` prints for each checkout. For a published review, granting the source
 `team/api` means the PR audience can see findings informed by client code.
 Authorize only repositories that may share this information. Remove the
 grant to stop future captures. Existing reports and already captured reviews

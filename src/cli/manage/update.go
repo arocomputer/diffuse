@@ -48,9 +48,9 @@ var executablePath = os.Executable
 func update(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("update", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	check := flags.Bool("check", false, "report current and latest diffuse versions without changing anything")
+	check := flags.Bool("check", false, "report current and latest Diffuse versions without changing anything")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: diffuse update [--check]\n\nCheck GitHub for diffuse releases.")
+		fmt.Fprintln(stderr, "Usage: diffuse update [--check]\n\nCheck GitHub for Diffuse releases.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -115,7 +115,7 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 		return releaseURL(r.URL.String())
 	}}
 	t := term.New(out)
-	t.Begin("update")
+	t.Begin("Update")
 	stop := t.WorkingStep("Checking releases")
 	var metadata bytes.Buffer
 	status, err := fetchRelease(ctx, client, strings.TrimRight(base, "/")+"/repos/arocomputer/diffuse/releases/latest", &metadata, 1<<20)
@@ -124,14 +124,14 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 		return err
 	}
 	if !t.Interactive() {
-		fmt.Fprintf(out, "diffuse current: %s\n", term.Text(current))
+		fmt.Fprintf(out, "Diffuse current: %s\n", term.Text(current))
 	}
 	if status == http.StatusNotFound {
 		if t.Interactive() {
 			t.End("No published releases  " + t.Dim(term.Text(current)))
 			return nil
 		}
-		fmt.Fprintln(out, "diffuse latest: none (no published release)\nupdate available: no")
+		fmt.Fprintln(out, "Diffuse latest: none (no published release)\nupdate available: no")
 		return nil
 	}
 	var latest diffuseRelease
@@ -149,14 +149,14 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 			}
 			t.End("Up to date  " + t.Code(current))
 		} else {
-			fmt.Fprintf(out, "diffuse latest: %s\nupdate available: no (already current or newer; never downgrade)\n", latest.Tag)
+			fmt.Fprintf(out, "Diffuse latest: %s\nupdate available: no (already current or newer; never downgrade)\n", latest.Tag)
 		}
 		return nil
 	}
 	if t.Interactive() {
 		t.Note(t.Dim(term.Text(current)) + " → " + t.Code(latest.Tag))
 	} else {
-		fmt.Fprintf(out, "diffuse latest: %s\n", latest.Tag)
+		fmt.Fprintf(out, "Diffuse latest: %s\n", latest.Tag)
 	}
 	if !versioned {
 		if !t.Interactive() {
@@ -234,7 +234,7 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 		return errors.New("release archive is missing")
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != want {
-		return errors.New("release archive checksum mismatch; refusing to replace diffuse")
+		return errors.New("release archive checksum mismatch; refusing to replace Diffuse")
 	}
 	if _, err := download.Seek(0, io.SeekStart); err != nil {
 		return err
@@ -254,7 +254,7 @@ func updateDiffuse(ctx context.Context, current, executable, invoked string, che
 		t.Link()
 		t.End(t.Dim("Checksum verified · signature not verified"))
 	} else {
-		fmt.Fprintf(out, "diffuse updated to %s (checksum verified; signature not verified)\n", latest.Tag)
+		fmt.Fprintf(out, "Diffuse updated to %s (checksum verified; signature not verified)\n", latest.Tag)
 	}
 	return nil
 }
@@ -396,7 +396,7 @@ func replaceDiffuse(archive io.Reader, executable, member string) error {
 	for {
 		header, err := reader.Next()
 		if err == io.EOF {
-			return errors.New("release archive does not contain the diffuse binary")
+			return errors.New("release archive does not contain the Diffuse binary")
 		}
 		if err != nil {
 			return err
@@ -431,11 +431,11 @@ func replaceDiffuse(archive io.Reader, executable, member string) error {
 		// The binary is already replaced, so a failure is not wrapped as a permission error.
 		dir, err := os.Open(filepath.Dir(executable))
 		if err != nil {
-			return fmt.Errorf("diffuse was replaced but its directory could not be synced: %v", err)
+			return fmt.Errorf("Diffuse was replaced but its directory could not be synced: %v", err)
 		}
 		defer dir.Close()
 		if err := dir.Sync(); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOTSUP) {
-			return fmt.Errorf("diffuse was replaced but its directory could not be synced: %v", err)
+			return fmt.Errorf("Diffuse was replaced but its directory could not be synced: %v", err)
 		}
 		return nil
 	}

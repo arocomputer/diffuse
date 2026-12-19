@@ -24,9 +24,9 @@ var Interactive = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 var Input io.Reader = os.Stdin
 
 type Term struct {
-	out        io.Writer
-	tty, color bool
-	accent     lipgloss.Style
+	out                 io.Writer
+	tty, color          bool
+	accent, add, remove lipgloss.Style
 }
 
 func New(out io.Writer) *Term {
@@ -38,7 +38,7 @@ func New(out io.Writer) *Term {
 func With(out io.Writer, tty, color bool) *Term {
 	t := &Term{out: out, tty: tty, color: color}
 	if color {
-		t.accent = aroBlue()
+		t.setPalette()
 	}
 	return t
 }
@@ -50,11 +50,12 @@ func (t *Term) Interactive() bool { return t.tty }
 
 // Width respects a narrower COLUMNS setting and returns zero if neither size is known.
 func (t *Term) Width() int {
-	width, _ := t.size()
+	width, _ := t.Size()
 	return width
 }
 
-func (t *Term) size() (width, height int) {
+// Size returns the available display cells and rows, or zero when unknown.
+func (t *Term) Size() (width, height int) {
 	if file, ok := t.out.(*os.File); ok && t.tty {
 		width, height, _ = term.GetSize(int(file.Fd()))
 	}
@@ -64,10 +65,10 @@ func (t *Term) size() (width, height int) {
 	return width, height
 }
 
-// Header identifies the command once, above its prompts and results.
-func (t *Term) Header(command string) {
+// Header adds the product name to a screen title and stays silent in pipes.
+func (t *Term) Header(title string) {
 	if t.tty {
-		fmt.Fprintf(t.out, "\n%s%s  %s\n\n", indent, t.Bold("diffuse"), t.Code(command))
+		t.Heading("Diffuse " + title)
 	}
 }
 
@@ -198,4 +199,18 @@ func waitReadable(fd int, d time.Duration) bool {
 	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	n, err := unix.Poll(fds, int(d.Milliseconds()))
 	return err == nil && n > 0
+}
+
+// Age formats a recent event or elapsed interval for compact terminal lists.
+func Age(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh %02dm", int(d.Hours()), int(d.Minutes())%60)
+	case d >= time.Minute:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	default:
+		return fmt.Sprintf("%ds", max(0, int(d.Seconds())))
+	}
 }

@@ -45,6 +45,14 @@ func TestSaveKeyInIgnoredDotfilesDirectory(t *testing.T) {
 	if err := s.SaveKey("fixture"); err == nil {
 		t.Fatal("accepted an ignored key in an exposed directory")
 	}
+	if err := os.WriteFile(ignore, []byte("/alice/.diffuse/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DIFFUSE_HOME", filepath.Join(root, ":alice", ".diffuse"))
+	if err := s.SaveKey("fixture"); err == nil {
+		t.Fatal("Git interpreted the leading colon as pathspec syntax")
+	}
+	t.Setenv("DIFFUSE_HOME", "")
 	if err := os.WriteFile(ignore, []byte("/*\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

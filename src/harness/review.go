@@ -72,7 +72,7 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 		result.Report = report
 		return result
 	}
-	brief, contextFiles := newBrief(request, source, session.ChangedFiles())
+	brief := newBrief(request, source, session.ChangedFiles())
 	diff := session.InitialDiff(ctx, maxDiffBytes)
 	if c.show != nil {
 		if request.Verifying {
@@ -82,11 +82,7 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 			c.show(inspection("diff", diff))
 		}
 	}
-	var directory string
-	if len(contextFiles) > 0 {
-		paths, _ := json.Marshal(contextFiles)
-		directory = "Other readable head paths (untrusted data): " + string(paths)
-	}
+	directory := navigation(ctx, source, request)
 	input, err := json.Marshal(brief)
 	if err != nil || len(input)+len(directory)+len(diff.Text) > maxRequestBytes {
 		return fail("Review input exceeds request byte budget")
@@ -139,9 +135,8 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 		progress := len(brief.Request.ChangedFiles) > 1 || !coverage.Ready()
 		recovering := worker.step.Start == nil && worker.step.Reminder != ""
 		if !request.Verifying && coverage.Ready() && (worker.step.Start != nil || !delivered.Ready()) {
-			if leads := source.GoLeads(ctx, request.Lines); len(leads) > 0 {
-				data, _ := json.Marshal(leads)
-				worker.step.Reminder += "\nGo navigation hints (untrusted go_leads data): " + string(data) + "\nCheck a new write against the possible guard and any switch case that omits a controlling input. Trace the caller and compare the promised result. Discard unrelated matches."
+			if extra := hints(hintBudget-len(directory)-1, source.GoLeads(ctx, request.Lines)); extra != "" {
+				worker.step.Reminder += "\n" + extra
 			}
 		}
 		contextNote := worker.step.Reminder
@@ -261,7 +256,7 @@ func budgetNotice(coverage tools.Coverage, requests, calls, repeated int, left, 
 	return notice
 }
 
-func (c call) independent() bool { return c.Name == "read" || c.Name == "search" }
+func (c call) independent() bool { return c.Name == "read" || c.Name == "search" || c.Name == "code" }
 
 func (c call) inspection() bool { return c.independent() || c.Name == "diff" || c.Name == "browser" }
 

@@ -1,6 +1,7 @@
 package review
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -40,7 +41,7 @@ func printScope(stderr io.Writer, prepared *engine.Prepared, request report.Requ
 	printGuidance(stderr, prepared, request, "")
 }
 
-func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string) int {
+func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string, working bool) int {
 	request := prepared.Request()
 	if format == "json" {
 		encoder := json.NewEncoder(out)
@@ -57,9 +58,14 @@ func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string)
 	var text strings.Builder
 	if dest := term.New(out); dest.Interactive() {
 		t := term.With(&text, true, dest.Colored())
-		t.Header("preview")
-		t.Say("%s", term.Text(where))
-		t.Say("%s", t.Dim(fmt.Sprintf("%.12s → %.12s", request.Identity.BaseSHA, request.Identity.HeadSHA)))
+		t.Header("Preview")
+		width := renderWidth(dest.Width())
+		text.WriteString(wrap(where, width, "  ") + "\n")
+		target := fmt.Sprintf("%.12s", request.Identity.HeadSHA)
+		if working {
+			target = "Working tree"
+		}
+		t.Say("%s", t.Dim(fmt.Sprintf("%.12s → %s", request.Identity.BaseSHA, target)))
 		t.Blank()
 		excluded := make(map[string]bool, len(request.ExcludedFiles))
 		for _, path := range request.ExcludedFiles {
@@ -68,7 +74,9 @@ func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string)
 		t.Say("%s  %s", t.Bold(plural(len(request.ChangedFiles)-len(excluded), "file")), t.Dim(plural(len(request.Lines), "commentable line")))
 		for _, path := range request.ChangedFiles {
 			if !excluded[path] {
-				t.Say("  %s", term.Text(path))
+				for _, line := range term.Hardwrap(term.Text(path), width-4) {
+					t.Say("  %s", line)
+				}
 			}
 		}
 		for _, e := range prepared.Exclusions() {
@@ -121,19 +129,35 @@ func printGuidance(w io.Writer, prepared *engine.Prepared, request report.Reques
 		fmt.Fprintln(w, "Verification: separate model pass for findings")
 	}
 	if request.LocalRules != "" {
-		fmt.Fprintln(w, "Personal guidance: rules.md in Diffuse home")
+		fmt.Fprintf(w, "Personal guidance: %s in Diffuse home\n", request.PersonalPath)
 	}
 	if len(request.Feedback) > 0 {
 		fmt.Fprintf(w, "Local feedback: %d decision(s)\n", len(request.Feedback))
 	}
+	if suffix != "" {
+		for _, ref := range request.ContextFiles {
+			fmt.Fprintf(w, "Context: %s\n", term.Text(ref.Path))
+		}
+		if request.CodeMode {
+			fmt.Fprintln(w, "Experimental code mode enabled")
+		}
+	}
+	for _, link := range request.Links {
+		if link.Reason != "" {
+			fmt.Fprintf(w, "Linked repository: %s (%s, review will be partial)\n", term.Text(link.Repository), link.Reason)
+		} else if suffix != "" {
+			fmt.Fprintf(w, "Linked repository: %s @ %.12s\n", term.Text(link.Repository), link.Head)
+		}
+	}
+	guidePath := cmp.Or(request.GuidancePath, capture.GuidancePath)
 	if request.Guidance != "" {
-		fmt.Fprintf(w, "Guidance: %s%s\n", capture.GuidancePath, suffix)
+		fmt.Fprintf(w, "Guidance: %s%s\n", guidePath, suffix)
 	}
 	if why := prepared.GuidanceIgnored(); why != "" {
-		fmt.Fprintf(w, "Guidance ignored: %s in the base revision is not used because %s\n", capture.GuidancePath, why)
+		fmt.Fprintf(w, "Guidance ignored: %s in the base revision is not used because %s\n", guidePath, why)
 	}
 	for _, guide := range request.ScopedGuidance {
-		fmt.Fprintf(w, "Guidance: %s/%s%s\n", term.Text(guide.Directory), capture.GuidancePath, suffix)
+		fmt.Fprintf(w, "Guidance: %s/%s%s\n", term.Text(guide.Directory), cmp.Or(guide.Path, capture.GuidancePath), suffix)
 	}
 	for _, skip := range prepared.SkippedGuides() {
 		fmt.Fprintf(w, "Guidance ignored: %s (%s)\n", term.Text(skip.Path), skip.Reason)

@@ -51,7 +51,7 @@ Run the site somewhere isolated if that matters.
 ## Find the recording
 
 The result shows the path of a recording that a finding uses. Recordings are private
-WebM files under `~/.diffuse/videos`, up to 8 MiB each. Attempts that no finding uses
+WebM files under `~/.diffuse/data/recordings`, up to 8 MiB each. Attempts that no finding uses
 aren't kept. Delete recordings when you're done with them, as they can outlive the review.
 
 ## Share it on a pull request

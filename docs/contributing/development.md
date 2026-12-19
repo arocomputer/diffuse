@@ -153,6 +153,11 @@ configured.
 
 ## Terminal design
 
+Use **Diffuse** for the product and a single space in screen titles like
+**Diffuse History**. Use lowercase `diffuse` in executable commands, paths,
+the compact reviewer label and machine identifiers. In interactive keyboard
+hints, use ↵ for Enter and ⇥ for Tab. Keep Esc and Space spelled out.
+
 Keep terminal components in `src/cli/term`. Use the shared Lip Gloss styles for
 emphasis, muted details, actions and status. Aro blue marks actions, selections
 and activity. Truecolor terminals use the footer wordmark's hover colors from
@@ -227,8 +232,9 @@ Tags must be canonical `v0.MINOR.PATCH` (no leading zeroes, suffixes or prerelea
 2. Once `ci` passes on the merged commit, run the same command again on `main`. It asks
    Actions to release that exact commit: the tag job checks that main hasn't moved, CI
    passed, the changelog has notes and the tag is new, then tags it as `thearobot` from the
-   `Automations` environment. Add `--dry-run` to check and build all four archives, the
-   manifest and the formula without tagging.
+   `Automations` environment. After merging the changelog, use `scripts/release/release.sh --dry-run v0.MINOR.PATCH`
+   to check all four archives, the manifest and the formula without tagging.
+   A dry run with no matching changelog section stops before opening a PR.
 3. The tag starts the workflow again. **validate** checks the tag and runs `./x setup` and
    `./x check`. **build** makes and verifies each archive. **release** waits in the `Release`
    environment for the owner's approval, then writes the SBOM and `SHA256SUMS`, attests
@@ -282,7 +288,9 @@ file the release lists:
 version=v0.1.0                     # the release you're installing
 archive="diffuse_${version}_linux_amd64.tar.gz"  # choose your OS and architecture
 gh release download "$version" --repo arocomputer/diffuse -p "$archive" -p SHA256SUMS
-gh attestation verify "$archive" --repo arocomputer/diffuse
+gh attestation verify "$archive" --repo arocomputer/diffuse \
+  --signer-workflow arocomputer/diffuse/.github/workflows/release.yml \
+  --source-ref "refs/tags/$version"
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict
 ```
 

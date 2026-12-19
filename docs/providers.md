@@ -106,7 +106,7 @@ diffuse setup --provider custom --endpoint https://models.example.com/v1/chat/co
 ```
 
 Diffuse reads the key from `DIFFUSE_API_KEY`, or from the variable named by
-[`api_key_env`](settings.md#the-config-file). The address must use HTTPS unless it's on
+[`apiKeyEnv`](settings.md#the-config-file). The address must use HTTPS unless it's on
 your own machine, and the server must stream and support strict function tools.
 
 Gemini's native API, Azure's `api-key` header, Bedrock and Vertex request signing
