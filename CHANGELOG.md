@@ -15,6 +15,8 @@ each heading's colour, so keep to this shape.
 
 ## Unreleased
 
+## v0.1.0 · 2026-12-19
+
 The first release
 
 Diffuse reviews your code with a model you choose. It follows a change into the code that depends
