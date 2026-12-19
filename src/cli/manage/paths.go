@@ -63,16 +63,16 @@ func size(path string) (int64, bool) {
 	if !info.IsDir() {
 		return info.Size(), true
 	}
-	var total int64
+	var bytes int64
 	filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.Type().IsRegular() {
 			if info, err := entry.Info(); err == nil {
-				total += info.Size()
+				bytes = info.Size()
 			}
 		}
 		return nil
 	})
-	return total, true
+	return bytes, true
 }
 
 func human(n int64) string {
