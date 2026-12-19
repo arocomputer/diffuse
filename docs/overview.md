@@ -21,20 +21,24 @@ that expect an array now break on every search with no matches.
 
 ## Following it
 
-Diffuse starts with the diff, then uses read-only tools to search and read the rest of
-your code. Here it finds the handler, reads how it uses the result and checks whether
+Diffuse starts with the diff and a short list of likely callers, implementations,
+tests and contracts. It can search the remaining files on demand. Here it finds the handler, reads how it uses the result and checks whether
 anything turns `nil` back into an empty array on the way.
 
 If something does, there's nothing to report. If nothing does, the finding goes on
 the line you changed.
 
 ```text
-  [P1] Empty searches return null
-  search.go:7
-  When no names match, the handler encodes a nil slice as null. Clients
-  expect an array. Initialize hits to an empty slice.
+  1. [P1] Empty searches return null
+    search.go:7
+    When no names match, the handler encodes a nil slice as null. Clients
+    expect an array. Initialize hits to an empty slice.
 
-  7 │ var hits []string
+    6 6    func find() []string {
+    7    -     hits := []string{}
+  ›   7  +     var hits []string
+    8 8        return hits
+    9 9    }
 ```
 
 **Every finding has to quote a changed line exactly.** Diffuse checks the quote against
@@ -59,6 +63,6 @@ reviewer read all of it and reported nothing.
 
 Diffuse never edits your code or runs it. It sends the files it needs to
 [the provider you choose](providers.md), and you can
-[preview exactly what would go](privacy.md#check-before-you-send) first.
+[preview what it can read](privacy.md#check-before-you-send) first.
 
 [Run your first review](first.md) to see it on your own change.

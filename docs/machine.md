@@ -42,6 +42,9 @@ The service doesn't see variables from your shell, so use a saved provider key a
 GitHub CLI sign-in. In a container or under your own supervisor, run
 `diffuse up --foreground`. To check once and exit, run `diffuse up --once`.
 
+Use `diffuse status` to see the active reviewer, connected repositories and recent activity.
+To browse completed reviews on this machine, open [history](reviews.md#reopen-a-review).
+
 ## Add or remove a repository
 
 Stop the service first.
@@ -92,7 +95,7 @@ A token that was already issued can last up to an hour.
 
 ## What the machine keeps
 
-Its private key, a copy of the Git data and recent activity are in `~/.diffuse/watch`. Keep
+Its private key, a copy of the Git data and recent activity are in `~/.diffuse/data/github`. Keep
 that folder private. Your code goes to your provider. The App's service only handles
 permission to post, and never receives your code, findings or provider key.
 

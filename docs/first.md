@@ -24,26 +24,30 @@ edits you haven't committed, add `--working`.
 diffuse review
 ```
 
-While it works, you'll see the last few things it read or searched for. That view is
-temporary. The result replaces it, and might look like this.
+The terminal shows recent activity while Diffuse reads the change. When the
+review finishes, the report appears below it. The arrow marks the cited line.
 
 ```text
   Return a nil slice when no names match
 
   The search handler now sends null for an empty result.
 
-  Findings (1)
+  Changes recommended · 1 issue (1 P1)
 
-    [P1] Empty searches return null
+  1. [P1] Empty searches return null
     search.go:7
     When no names match, the handler encodes a nil slice as null. Clients
     expect an array. Initialize hits to an empty slice.
 
-    7 │ var hits []string
+    6 6    func find() []string {
+    7    -     hits := []string{}
+  ›   7  +     var hits []string
+    8 8        return hits
+    9 9    }
 
   Coverage   1 of 1 file reviewed
   Review     main…HEAD · deepseek-v4.1-flash · 34s
-  Reopen     diffuse review show 0123456789abcdef
+  Next       diffuse recheck
 ```
 
 ## Read the result
@@ -64,10 +68,11 @@ a warning that explains what's missing.
 
 ## Fix it and check again
 
-Change the code, then ask about the earlier findings. Use the ID from your own review.
+After committing the fix on the same branch, run `diffuse recheck`. If the fix is
+still in your working tree, include it with `--working`.
 
 ```sh
-diffuse review --working --recheck 0123456789abcdef
+diffuse recheck --working
 ```
 
 Diffuse looks at the current code and marks each earlier finding as fixed or still there.

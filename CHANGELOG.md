@@ -31,15 +31,24 @@ telemetry.
 - Use your ChatGPT plan, an API key, OpenCode, a local model in Ollama or LM Studio, or your own
   Chat Completions endpoint.
 - Hold back `.env` files, private keys, credential files and agent configuration by default.
-- Tell the reviewer about your project in `.diffuse/rules.md`. It's read from the base branch, so a
-  pull request can't rewrite the rules for its own review.
-- Add personal rules, and say why a finding was right or wrong with `diffuse review feedback`.
-- Check whether a fix worked with `--recheck`, and have a fresh session challenge new findings with
+- Guide reviews with `.diffuse/AGENTS.md`, exclude paths with `.diffuse/config.json` and
+  point to relevant contracts in `.diffuse/files.json`. Diffuse reads them from the base revision.
+- Follow likely callers and consumers in Go, TypeScript, JavaScript and Python. Approve
+  related local repositories for a specific checkout and model when a change crosses projects.
+- Add personal rules, and say why a finding was right or wrong with `diffuse feedback`.
+- Check whether a fix worked with `diffuse recheck`, and have a fresh session challenge new findings with
   `--verify`.
 - Choose stronger models for risky changes with `--level`, or let Diffuse pick by path and size.
-- Reopen earlier reviews with `diffuse review show`, as text, Markdown or JSON.
+- Browse local and GitHub reviews with `diffuse history`. Open a finding to see the
+  changed lines. Export a saved result as Markdown or JSON with `diffuse review show`.
+- Configure favorites, review models and verification in `~/.diffuse/config.json`.
 - Review pull requests from your own machine with `diffuse up`, or from GitHub Actions with
   `--publish`. Diffuse keeps one summary up to date, comments once on each finding and checks
   earlier findings again after a push. Reviewing from your own machine is limited to one GitHub
   installation for now.
 - Let the reviewer reproduce a UI bug on a local test site with `--site`, and keep the recording.
+
+### Fixed
+
+- Check the exact Git path before saving credentials, including directories whose names
+  start with a colon.

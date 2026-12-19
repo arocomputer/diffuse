@@ -17,6 +17,7 @@ diffuse review --base origin/main --format json
 | `--dry-run` | Show the files and destination, and send nothing |
 | `--instructions TEXT` | Add guidance for this review, up to 4,000 bytes |
 | `--level LEVEL` | Use the `default`, `medium` or `deep` [model](models.md#levels), or choose with `auto` |
+| `--verbose` | Show inspections, model selection, usage and the saved review ID |
 | `--verify` | [Check new findings](reviews.md#get-a-second-opinion) in a fresh session |
 | `--recheck ID` | [Check earlier findings](reviews.md#check-a-fix) from a saved review |
 | `--exclude-path PATH` | Hold back this exact file. Repeat for more. |
@@ -34,16 +35,24 @@ comments to. `--recheck` is for local reviews and can't be used with `--no-local
 ## Saved reviews
 
 ```sh
-diffuse review show
-diffuse review show REVIEW_ID --all
-diffuse review feedback REVIEW_ID 1 dismiss "The caller already checks this."
+diffuse history
+diffuse history --github OWNER/REPO
+diffuse recheck --working
+diffuse feedback
+diffuse review show --all
 ```
+
+**history** [opens saved reviews](reviews.md#reopen-a-review) across checkouts.
+Add `--github` for recent published summaries. Use `--format json` for scripts.
+
+**recheck** [checks earlier findings](reviews.md#check-a-fix) from the current
+branch. Use `--working` for an uncommitted fix and `--dry-run` to preview.
+
+**feedback** lets you [accept, dismiss or clear a decision](guidance.md#feedback-on-a-finding)
+on a local finding.
 
 **review show** reopens the newest review of the current commit, or the one you name.
 `--all` includes findings that were withdrawn. `--format` works as it does for a review.
-
-**review feedback** records why a finding was right (`accept`) or wrong (`dismiss`).
-`clear` removes it.
 
 ## Providers and settings
 
@@ -92,7 +101,8 @@ diffuse completions zsh
 diffuse version
 ```
 
-**doctor** checks your setup without calling a model. `--online` also
+**doctor** checks settings, sign-in, pending upgrades, repository context and
+automatic review readiness without calling a model. `--online` also
 [checks a key](providers.md#check-the-connection). `--format json` is for scripts.
 
 **paths** shows where Diffuse keeps its files and how big they are.

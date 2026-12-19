@@ -10,7 +10,10 @@ diffuse review --dry-run
 ```
 
 This lists the files in the review, the ones held back and why, the rules that apply, and
-which provider and model would receive them. It works offline.
+which provider and model would receive them. It works offline. Add `--format json`
+to see matched references and the exact commits of [linked repositories](guidance.md#linked-repositories).
+Approved linked files are available to the reviewer and any verifier. A finding
+on a public PR can reveal details of the linked implementation.
 
 Your provider can receive the change, any other file in the captured code that the reviewer
 reads or searches, your rules and instructions, and earlier findings. Its own terms decide what
@@ -32,7 +35,7 @@ change, the review is partial, because not all of the change was read.
 
 **This isn't a secret scanner.** It can miss a secret in an ordinary file, and it can hold
 back a harmless one. Use [`--exclude-path` and `--allow-path`](reviews.md#keep-files-out)
-to correct it. Symbolic links and changed binary files are never sent, even if you allow
+to correct it. Repository exclusions, symbolic links and changed binary files are never sent, even if you allow
 them.
 
 ## What the reviewer can do
@@ -55,15 +58,14 @@ finding against the real lines, but a model can still be persuaded to miss somet
 | Add or check a key | That provider |
 | Refresh the list of models | models.dev |
 | Run `diffuse update` | GitHub |
-| Post a review | GitHub |
+| Post a review or run `diffuse history --github OWNER/REPO` | GitHub |
 | Turn on [automatic reviews](machine.md) | GitHub, and Aro's service for permission to post |
 
 Aro's service never receives your code, findings, provider key or personal GitHub token.
 
 ## What is saved
 
-Reviews are saved on your computer and quote the lines they mention. They don't contain keys
-or whole files. Your settings and keys are beside them. See
+Saved reviews contain findings and excerpts of the diff. Treat them as private source code. Your settings and keys are beside them. See
 [where files are](settings.md#where-files-are), and [Uninstalling](install.md#uninstalling) to
 delete them.
 

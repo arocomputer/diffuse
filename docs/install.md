@@ -42,19 +42,23 @@ Each release will have an archive for `linux` and `darwin`, on `amd64` and `arm6
 Check the archive before you install it. This example uses `v0.1.0` on an Apple silicon Mac.
 
 ```sh
+(
+set -e
 version=v0.1.0
 archive="diffuse_${version}_darwin_arm64.tar.gz"
 gh release download "$version" --repo arocomputer/diffuse -p "$archive" -p SHA256SUMS
-gh attestation verify "$archive" --repo arocomputer/diffuse
-grep -F "  $archive" SHA256SUMS | sha256sum --check --strict
+gh attestation verify "$archive" --repo arocomputer/diffuse \
+  --signer-workflow arocomputer/diffuse/.github/workflows/release.yml \
+  --source-ref "refs/tags/$version"
+grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
 install -m 755 "${archive%.tar.gz}/diffuse" "$HOME/.local/bin/diffuse"
+)
 ```
 
 The attestation shows that Diffuse's release workflow built the archive. The checksum
-shows that it's the file the release lists. Stop if either check fails. On macOS,
-`sha256sum` comes with GNU coreutils.
+shows that it's the file the release lists. Stop if either check fails.
 
 ## Updating
 
