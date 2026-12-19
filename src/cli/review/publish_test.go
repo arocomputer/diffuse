@@ -298,7 +298,7 @@ func TestCommittedReviewKeepsMatchingPRLinkWithoutPublishing(t *testing.T) {
 		t.Fatalf("local review: %d %s %s", code, out, diagnostic)
 	}
 	t.Setenv("DIFFUSE_GITHUB_SHA", strings.Repeat("a", 40))
-	if code, saved, _ := invoke(t, "review", "show"); code != 0 || !strings.Contains(saved, link) || !strings.Contains(saved, ".log") {
+	if code, saved, _ := invoke(t, "review", "show", "--verbose"); code != 0 || !strings.Contains(saved, link) || !strings.Contains(saved, ".log") {
 		t.Fatalf("saved review: %d %s", code, saved)
 	}
 	if code, stale, _ := invoke(t, "review", "--base", "HEAD^"); code != 0 || strings.Contains(stale, link) {
@@ -323,8 +323,11 @@ func TestMachineReviewUsesIsolatedRevisionAndDefersPublication(t *testing.T) {
 		io.WriteString(w, "[]")
 	}))
 	defer api.Close()
-	result, err := Pull(t.Context(), dir, base, github.Target{API: api.URL, Repo: "org/project", Number: 1, HeadSHA: head, Token: "test"})
+	result, err := Pull(t.Context(), dir, base, github.Target{API: api.URL, Repo: "org/project", Number: 1, HeadSHA: head, Token: "test"}, nil)
 	if err != nil || result.Report.Identity.HeadSHA != head || result.Report.IssueCount() != 1 || calls.Load() != 1 {
 		t.Fatalf("machine review: %v, %s, %d calls", err, result.Report.Outcome, calls.Load())
+	}
+	if code, out, err := invoke(t, "history"); code != 0 || !strings.Contains(out, "org/project #1") || !strings.Contains(out, result.Report.Title) || calls.Load() != 1 {
+		t.Fatalf("machine review missing in offline history: %d %s %s", code, out, err)
 	}
 }

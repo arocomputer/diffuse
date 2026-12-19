@@ -13,10 +13,13 @@ import (
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
+	"github.com/arocomputer/diffuse/src/publish/github"
 	"github.com/arocomputer/diffuse/src/store/home"
 )
 
 type reviewView struct {
+	Transcript     string
+	Verbose        bool
 	PullRequestURL string
 	Scope          string
 	ID             string
@@ -42,11 +45,25 @@ func renderWidth(measured int) int {
 	return measured
 }
 
+func writeLink(text *strings.Builder, t *term.Term, width int, link string) {
+	if link == "" {
+		return
+	}
+	if !t.Colored() || term.Text(link) != link || (!strings.HasPrefix(link, "https://") && !strings.HasPrefix(link, "http://")) {
+		text.WriteString(wrap(link, width, "  ") + "\n")
+		return
+	}
+	for _, line := range term.Hardwrap(link, width-2) {
+		text.WriteString("  " + ansi.SetHyperlink(link) + t.Code(line) + ansi.ResetHyperlink() + "\n")
+	}
+}
+
 func renderReview(out io.Writer, t *term.Term, width int, view reviewView, result engine.ReviewResult) error {
 	rep := result.Report
 	facts := engine.NewView(result)
 	var text strings.Builder
-	if t.Interactive() {
+	text.WriteString(view.Transcript)
+	if t.Interactive() || view.Transcript != "" {
 		text.WriteByte('\n')
 	}
 	title := oneParagraph(rep.Title)
@@ -54,40 +71,36 @@ func renderReview(out io.Writer, t *term.Term, width int, view reviewView, resul
 		title = "Code review"
 	}
 	text.WriteString(t.Bold(wrap(title, width, "  ")) + "\n")
-	if link := view.PullRequestURL; link != "" {
-		if t.Colored() && term.Text(link) == link && (strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://")) {
-			for _, line := range term.Hardwrap(link, width-2) {
-				text.WriteString("  " + ansi.SetHyperlink(link) + t.Code(line) + ansi.ResetHyperlink() + "\n")
-			}
-		} else {
-			text.WriteString("  " + term.Text(link) + "\n")
+	writeLink(&text, t, width, view.PullRequestURL)
+	if rep.Outcome != report.Completed && facts.Assessment != "" {
+		paint := t.Danger
+		if rep.Outcome == report.Partial {
+			paint = t.Warning
+		}
+		text.WriteString("\n" + paint(t.Bold(wrap(facts.Assessment, width, "  "))) + "\n")
+		if rep.Reason != "" && !strings.EqualFold(rep.Reason, facts.Assessment) {
+			text.WriteString(wrap(oneParagraph(rep.Reason), width, "    ") + "\n")
 		}
 	}
 	if rep.Summary != "" {
 		text.WriteString("\n" + wrap(oneParagraph(rep.Summary), width, "  ") + "\n")
 	}
-
-	switch rep.Outcome {
-	case report.Completed:
-		if rep.IssueCount() == 0 {
-			text.WriteString("\n" + t.Bold(wrap("No findings recorded", width, "  ")) + "\n")
+	if rep.Outcome == report.Completed || facts.Issues != "" {
+		heading := facts.Assessment
+		if rep.Outcome != report.Completed {
+			heading = "Findings"
 		}
-	case report.Partial, report.Failed, report.Cancelled:
-		status := "Review " + string(rep.Outcome)
-		paint := t.Danger
-		if rep.Outcome == report.Partial {
-			status, paint = "Partial review", t.Warning
+		if facts.Issues != "" {
+			if term.Cells(heading+" · "+facts.Issues)+2 <= width {
+				heading += " · " + facts.Issues
+			} else {
+				heading += "\n" + facts.Issues
+			}
 		}
-		text.WriteString("\n  " + paint(t.Bold(status)) + "\n")
-		if rep.Reason != "" && !strings.EqualFold(rep.Reason, status) {
-			text.WriteString(wrap(oneParagraph(rep.Reason), width, "    ") + "\n")
-		}
+		text.WriteString("\n" + t.Bold(wrap(heading, width, "  ")) + "\n")
 	}
-	if len(facts.Findings) > 0 {
-		fmt.Fprintf(&text, "\n  %s\n", t.Bold(fmt.Sprintf("Findings (%d)", len(facts.Findings))))
-		for _, finding := range facts.Findings {
-			text.WriteString("\n" + renderFinding(t, width, finding))
-		}
+	for i, finding := range facts.Findings {
+		text.WriteString("\n" + renderFinding(t, width, i+1, finding, result.Excerpts.For(finding), view.PullRequestURL, rep.Identity))
 	}
 	if len(rep.Rechecks) > 0 {
 		text.WriteString("\n  " + t.Bold("Previous findings") + "\n")
@@ -108,7 +121,7 @@ func renderReview(out io.Writer, t *term.Term, width int, view reviewView, resul
 			text.WriteString(wrap(oneParagraph(v.Summary), width, "    ") + "\n")
 		}
 		for _, finding := range v.Unconfirmed {
-			text.WriteString("\n" + renderFinding(t, width, finding))
+			text.WriteString("\n" + renderFinding(t, width, 0, finding, result.Excerpts.For(finding), view.PullRequestURL, rep.Identity))
 		}
 	}
 	writeDetails(&text, t, width, view, result, facts)
@@ -128,7 +141,7 @@ func writeDetails(text *strings.Builder, t *term.Term, width int, view reviewVie
 		} else {
 			content = strings.TrimPrefix(content, indent)
 		}
-		if label == "Reopen" {
+		if label == "Next" {
 			content = t.Code(content)
 		}
 		text.WriteString(prefix + content + "\n")
@@ -146,22 +159,45 @@ func writeDetails(text *strings.Builder, t *term.Term, width int, view reviewVie
 	if view.Scope != "" {
 		run = append(run, oneParagraph(view.Scope))
 	}
-	if result.Profile.Model != "" {
+	if result.Profile.Model != "" && view.Transcript == "" {
 		run = append(run, oneParagraph(result.Profile.Model))
 	}
-	run = append(run, elapsed(result.Stats.ElapsedMillis))
-	detail("Review", strings.Join(run, " · "))
+	if view.Transcript == "" {
+		run = append(run, elapsed(result.Stats.ElapsedMillis))
+	}
+	if len(run) > 0 {
+		detail("Review", strings.Join(run, " · "))
+	}
+	if len(facts.Files) > 1 && (view.Verbose || len(facts.Findings) > 3) {
+		var files []string
+		for _, file := range facts.Files[:min(3, len(facts.Files))] {
+			files = append(files, fmt.Sprintf("%s (%d)", file.Path, file.Issues))
+		}
+		if len(facts.Files) > 3 {
+			files = append(files, fmt.Sprintf("+%d more", len(facts.Files)-3))
+		}
+		detail("Issues in", strings.Join(files, ", "))
+	}
 	if v := result.Verification; v != nil && v.Profile != nil && v.Profile.Digest != result.Profile.Digest {
 		detail("Verifier", oneParagraph(v.Profile.Model))
 	}
-	if result.Stats.UsageKnown {
+	if view.Verbose {
+		detail("Activity", fmt.Sprintf("%s · %s · %d retries", plural(result.Stats.Requests, "request"), plural(result.Stats.ToolCalls, "tool call"), result.Stats.Retries))
+		if model := result.Stats.ReportedModel; model != "" && model != result.Profile.Model {
+			detail("Reported", model)
+		}
+	}
+	if view.Verbose && result.Stats.UsageKnown {
 		detail("Tokens", fmt.Sprintf("%d in · %d out", result.Stats.PromptTokens, result.Stats.CompletionTokens))
 	}
-	if view.Log != "" {
+	if view.Verbose && view.Log != "" {
 		detail("Log", view.Log)
 	}
-	if view.ID != "" {
-		detail("Reopen", "diffuse review show "+view.ID)
+	if view.ID != "" && view.Verbose {
+		detail("Review ID", view.ID)
+	}
+	if view.ID != "" && view.PullRequestURL == "" && canRecheck(result.Report) {
+		detail("Next", "diffuse recheck")
 	}
 }
 
@@ -169,18 +205,33 @@ func oneParagraph(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-func renderFinding(t *term.Term, width int, finding report.Finding) string {
+func renderFinding(t *term.Term, width, index int, finding report.Finding, rows []capture.DiffLine, pull string, id report.ChangeIdentity) string {
 	var text strings.Builder
 	label := severityLabel(t, finding.Severity)
-	indent := strings.Repeat(" ", 4+term.Cells(label))
+	prefix := "    "
+	if index > 0 {
+		prefix = "  " + t.Dim(fmt.Sprintf("%d.", index)) + " "
+	}
+	indent := strings.Repeat(" ", term.Cells(prefix)+term.Cells(label))
 	title := wrap(oneParagraph(finding.Title), width, indent)
-	text.WriteString("    " + label + t.Bold(strings.TrimPrefix(title, indent)) + "\n")
+	text.WriteString(prefix + label + t.Bold(strings.TrimPrefix(title, indent)) + "\n")
 	location := fmt.Sprintf("%s:%d%s", finding.Path, finding.Line, finding.SideLabel())
-	text.WriteString(t.Code(wrap(location, width, "    ")) + "\n")
+	link := github.FindingURL(pull, id, finding)
+	for _, line := range term.Hardwrap(term.Text(location), width-4) {
+		line = t.Code(line)
+		if link != "" && t.Colored() && term.Text(link) == link {
+			line = ansi.SetHyperlink(link) + line + ansi.ResetHyperlink()
+		}
+		text.WriteString("    " + line + "\n")
+	}
 	text.WriteString(wrap(finding.Body, width, "    ") + "\n\n")
 	if finding.Recording != "" {
 		dir, _ := home.Dir()
-		text.WriteString(wrap("Recording · "+filepath.Join(dir, "videos", finding.Recording), width, "    ") + "\n")
+		text.WriteString(wrap("Recording · "+filepath.Join(dir, "data", "recordings", finding.Recording), width, "    ") + "\n")
+	}
+	if len(rows) > 0 {
+		text.WriteString(renderPatch(t, width, rows, finding))
+		return text.String()
 	}
 	number := strconv.Itoa(finding.Line)
 	evidence := term.Text(strings.Trim(finding.Evidence, " \t"))
@@ -189,6 +240,59 @@ func renderFinding(t *term.Term, width int, finding report.Finding) string {
 		number = strings.Repeat(" ", len(number))
 	}
 	return text.String()
+}
+
+func renderPatch(t *term.Term, width int, rows []capture.DiffLine, f report.Finding) string {
+	var b strings.Builder
+	digits, indent := 1, width
+	code := make([]string, len(rows))
+	for i, r := range rows {
+		code[i] = strings.TrimRight(term.Text(strings.TrimSuffix(r.Text, "\r")), " ")
+		if code[i] != "" {
+			indent = min(indent, len(code[i])-len(strings.TrimLeft(code[i], " ")))
+		}
+		digits = max(digits, len(strconv.Itoa(max(r.Head, r.Base))))
+	}
+	number := func(n int) string {
+		if n == 0 {
+			return strings.Repeat(" ", digits)
+		}
+		return fmt.Sprintf("%*d", digits, n)
+	}
+	for i, r := range rows {
+		if (i == 0 || i == len(rows)-1) && r.Base != 0 && r.Head != 0 && code[i] == "" {
+			continue
+		}
+		gutter := number(r.Base) + " " + number(r.Head)
+		sign := " "
+		if r.Base == 0 {
+			sign = "+"
+		} else if r.Head == 0 {
+			sign = "-"
+		}
+		if width < 50 {
+			gutter = number(r.Head)
+			if r.Head == 0 {
+				gutter = number(r.Base)
+			}
+		}
+		active := r.Head == f.Line && r.Base == 0 && !f.Removed || r.Base == f.Line && r.Head == 0 && f.Removed
+		prefix := "    " + t.Dim(gutter) + "  "
+		if active {
+			prefix = "  " + t.Code("›") + " " + t.Bold(gutter) + "  "
+		}
+		room := max(1, width-term.Cells(prefix)-2)
+		line := code[i][min(len(code[i]), indent):]
+		if !active {
+			line = ansi.Truncate(line, room, "…")
+		}
+		for _, part := range term.Hardwrap(line, room) {
+			b.WriteString(strings.TrimRight(prefix+t.Diff(sign, part), " ") + "\n")
+			prefix = strings.Repeat(" ", term.Cells(prefix))
+			sign = " "
+		}
+	}
+	return b.String()
 }
 
 func severityLabel(t *term.Term, severity report.Severity) string {

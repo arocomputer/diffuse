@@ -101,7 +101,7 @@ Use opencode to choose Zen or Go, or skip the menu with opencode-zen or opencode
 		return 2
 	}
 	t := term.New(stderr)
-	t.Header("login")
+	t.Header("Login")
 	id, err = chooseLogin(terminalPicker(t), current.Provider, id)
 	if err != nil {
 		return 130
@@ -159,7 +159,7 @@ func chooseOpenCodePlan(pick picker, current string) (string, error) {
 
 func login(path string, current config.Settings, id string, out, stderr io.Writer, offline bool) int {
 	var err error
-	next := config.Settings{Provider: id, Timeout: current.Timeout, Models: current.Models, ReviewModels: current.ReviewModels}
+	next := config.Settings{Provider: id, Schema: current.Schema, Repositories: current.Repositories, CodeMode: current.CodeMode, Timeout: current.Timeout, Models: current.Models, ReviewModels: current.ReviewModels}
 	if current.Provider == id {
 		next = current
 	}
@@ -229,6 +229,13 @@ func logout(id string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "Could not confirm revocation. Check connected apps in ChatGPT.")
 		}
 		return 0
+	}
+	if path, err := s.KeyPath(); err != nil {
+		fmt.Fprintln(stderr, "diffuse logout:", err)
+		return 1
+	} else if path == "" {
+		fmt.Fprintf(stderr, "diffuse logout: this configuration uses %s. Unset it to remove access.\n", s.APIKeyEnv)
+		return 2
 	}
 	if err := s.ForgetKey(); err != nil {
 		fmt.Fprintln(stderr, "diffuse logout:", err)

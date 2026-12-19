@@ -11,25 +11,29 @@ import (
 
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/report"
 	"github.com/arocomputer/diffuse/src/harness"
 )
 
 // runReview keeps ephemeral assistant text out of redirected and machine output.
-func runReview(ctx context.Context, t *term.Term, prepared *engine.Prepared, client, verifier *harness.Client) engine.ReviewResult {
-	if !t.Animated() {
-		return prepared.ReviewWithVerifier(ctx, client, verifier)
+func runReview(ctx context.Context, t *term.Term, prepared *engine.Prepared, client, verifier *harness.Client, verbose bool) (engine.ReviewResult, string) {
+	if !t.Animated() && !verbose {
+		return prepared.ReviewWithVerifier(ctx, client, verifier), ""
 	}
-	live := liveReview{term: t}
-	defer t.Progress(live.render)()
-	return prepared.ReviewWithVerifier(ctx, client.WithActivity(live.update), verifier.WithActivity(live.update))
+	live := liveReview{term: t, model: client.Profile().Model, verifier: verifier.Profile().Model, verbose: verbose}
+	stop := t.Progress(live.render)
+	result := prepared.ReviewWithVerifier(ctx, client.WithActivity(live.update), verifier.WithActivity(live.update))
+	stop()
+	return result, live.transcript(result, renderWidth(t.Width()))
 }
 
-// liveReview shares only the latest paragraph and three actions with the animation.
+// Only inspection metadata survives the live paragraph. The harness bounds tool calls.
 type liveReview struct {
-	term    *term.Term
-	mu      sync.Mutex
-	message string
-	recent  []harness.Activity
+	term                     *term.Term
+	mu                       sync.Mutex
+	model, verifier, message string
+	recent                   []harness.Activity
+	verbose                  bool
 }
 
 func (l *liveReview) update(a harness.Activity) {
@@ -38,17 +42,17 @@ func (l *liveReview) update(a harness.Activity) {
 	switch {
 	case a.Verifying:
 		l.message = "Verifying findings"
-		l.recent = nil
+		l.model = l.verifier
 	case a.Message != "":
 		l.message = strings.Join(strings.Fields(a.Message), " ")
 	case a.Tool != "":
 		if a.Tool == "read" && a.Path == "" {
 			return
 		}
-		if n := len(l.recent); n > 0 && l.recent[n-1] == a {
+		if n := len(l.recent); !l.verbose && n > 0 && l.recent[n-1] == a {
 			return
 		}
-		if len(l.recent) == 3 {
+		if !l.verbose && len(l.recent) == 3 {
 			l.recent = l.recent[1:]
 		}
 		l.recent = append(l.recent, a)
@@ -70,9 +74,12 @@ func (l *liveReview) render(spin string, age time.Duration, width, height int) s
 		return header
 	}
 	branch := "  " + t.Dim("│")
+	if l.model != "" && width >= 34 && height > 2 {
+		lines = append(lines, branch+"  "+t.Dim(ansi.Truncate(term.Text(l.model), width-5, "…")))
+	}
 	if l.message != "" {
 		body := strings.Split(wrap(l.message, width-5, ""), "\n")
-		n := min(3, height-1, len(body))
+		n := min(3, height-len(lines), len(body))
 		if len(body) > n {
 			body[n-1] = ansi.Truncate(body[n-1], width-6, "") + "…"
 		}
@@ -80,10 +87,39 @@ func (l *liveReview) render(spin string, age time.Duration, width, height int) s
 			lines = append(lines, branch+"  "+line)
 		}
 	}
-	count := min(len(l.recent), height-len(lines))
+	count := min(3, len(l.recent), height-len(lines))
 	if count > 0 && len(lines)+count < height {
 		lines = append(lines, branch)
 	}
+	lines = append(lines, l.actions(width, count)...)
+	return strings.Join(lines, "\n")
+}
+
+func (l *liveReview) transcript(result engine.ReviewResult, width int) string {
+	t := l.term
+	width = min(width, 68)
+	timer := elapsed(result.Stats.ElapsedMillis)
+	label := t.Code("✓") + "  Analyzed changes"
+	if result.Report.Outcome != report.Completed {
+		label = t.Warning("·") + "  Review activity"
+	}
+	header := "  " + ansi.Truncate(label, width-len(timer)-3, "…")
+	header += strings.Repeat(" ", width-term.Cells(header)-len(timer)) + t.Dim(timer)
+	lines := []string{header}
+	if model := result.Profile.Model; model != "" {
+		mark := "│"
+		if len(l.recent) == 0 {
+			mark = "╰"
+		}
+		lines = append(lines, "  "+t.Dim(mark+"  "+ansi.Truncate(term.Text(model), width-5, "…")))
+	}
+	lines = append(lines, l.actions(width, len(l.recent))...)
+	return strings.Join(lines, "\n") + "\n\n  " + t.Dim(strings.Repeat("─", width-2)) + "\n"
+}
+
+func (l *liveReview) actions(width, count int) []string {
+	t := l.term
+	var lines []string
 	for i, a := range l.recent[len(l.recent)-count:] {
 		name, detail := describe(a)
 		label := fmt.Sprintf("%-9s", name)
@@ -94,7 +130,7 @@ func (l *liveReview) render(spin string, age time.Duration, width, height int) s
 			lines = append(lines, "  "+t.Dim("├  "+label+detail))
 		}
 	}
-	return strings.Join(lines, "\n")
+	return lines
 }
 
 func describe(a harness.Activity) (string, string) {

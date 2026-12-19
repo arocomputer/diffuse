@@ -7,7 +7,6 @@ import (
 	"go/scanner"
 	"go/token"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -31,6 +30,7 @@ type SearchLine struct {
 
 // SearchResult carries one page. Truncated also flags clipped source previews.
 type SearchResult struct {
+	Paths     []string
 	Lines     []SearchLine
 	Next      int // Number of matches to skip on the next page, or zero at the end.
 	Truncated bool
@@ -52,6 +52,40 @@ func (s *Source) Search(ctx context.Context, q SearchQuery) (SearchResult, error
 	if q.Context < 0 || q.Context > maxContext || q.Offset < 0 {
 		return SearchResult{}, fmt.Errorf("context must be 0-8 and offset nonnegative")
 	}
+	entries := s.index[q.Side]
+	if q.Mode == "paths" {
+		if q.Context != 0 || len(q.Query) > 1024 || strings.ContainsAny(q.Query, "\n\r\x00") {
+			return SearchResult{}, fmt.Errorf("paths requires context 0 and a short path substring")
+		}
+		var result SearchResult
+		seen, used := 0, 0
+		for _, entry := range entries {
+			name := entry.Path
+			if !entry.Text || !strings.HasPrefix(name, q.Prefix) {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return SearchResult{}, err
+			}
+			if !strings.Contains(name, q.Query) {
+				continue
+			}
+			seen++
+			if seen <= q.Offset {
+				continue
+			}
+			if len(name)+1 > MaxToolBytes {
+				return SearchResult{}, fmt.Errorf("path exceeds byte limit")
+			}
+			if len(result.Paths) == 50 || used+len(name)+1 > MaxToolBytes {
+				result.Next, result.Truncated = seen-1, true
+				break
+			}
+			result.Paths = append(result.Paths, name)
+			used += len(name) + 1
+		}
+		return result, nil
+	}
 	var match lineMatcher
 	var resolve func(string, []byte) lineMatcher
 	if q.Mode == "references" {
@@ -62,24 +96,18 @@ func (s *Source) Search(ctx context.Context, q SearchQuery) (SearchResult, error
 	if err != nil {
 		return SearchResult{}, err
 	}
-	var names []string
-	for name := range files {
-		if strings.HasPrefix(name, q.Prefix) {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
 	var result SearchResult
 	seen, used := 0, 0
-	for _, name := range names {
+	for _, entry := range entries {
+		name := entry.Path
+		if !entry.Text || !strings.HasPrefix(name, q.Prefix) {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return SearchResult{}, err
 		}
 		data := files[name].Content
 		if resolve == nil && q.Mode != "regex" && !bytes.Contains(data, []byte(q.Query)) {
-			continue
-		}
-		if !textSource(data) {
 			continue
 		}
 		test := match
@@ -172,7 +200,7 @@ func (q SearchQuery) matcher() (lineMatcher, error) {
 		}
 		pattern = `(^|[^\pL\pN_])` + regexp.QuoteMeta(q.Query) + `([^\pL\pN_]|$)`
 	default:
-		return nil, fmt.Errorf("mode must be literal, regex, symbol or references")
+		return nil, fmt.Errorf("mode must be paths, literal, regex, symbol or references")
 	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {

@@ -15,8 +15,8 @@ var searchDefinition = Definition{
 	Schema: json.RawMessage(`{
  "type":"object","properties":{
  "side":{"type":"string","enum":["base","head"]},
- "query":{"type":"string","description":"literal: exact text, regex: Go pattern, symbol: a single identifier like Add, references: path#function like math.go#Add, app.py#run or cart.ts#price, or file.go#Type.Method for Go method candidates"},"path_prefix":{"type":"string"},
- "mode":{"type":"string","enum":["literal","regex","symbol","references"]},
+ "query":{"type":"string","description":"paths: filename substring (empty lists all, context 0), literal: exact text, regex: Go pattern, symbol: a single identifier like Add, references: path#name for Go functions/types, Python, JS or TS bindings, path#Type.Method for Go or Python method candidates"},"path_prefix":{"type":"string"},
+ "mode":{"type":"string","enum":["paths","literal","regex","symbol","references"]},
  "context":{"type":"integer","minimum":0,"maximum":8},
  "offset":{"type":"integer","minimum":0}},
  "required":["side","query","path_prefix","mode","context","offset"],"additionalProperties":false}`),
@@ -33,11 +33,22 @@ func (s *Session) search(ctx context.Context, arguments []byte) Result {
 	if err != nil {
 		switch q.Mode {
 		case "references":
-			return refuse("%v. Use query file.go#Function, file.go#Type.Method, module.py#function or module.ts#binding. For a name alone, use mode symbol", err)
+			return refuse("%v. Use query file.go#Function, file.go#Type, file.go#Type.Method, module.py#Class.method or module.js#binding. For a name alone, use mode symbol", err)
 		case "symbol":
 			return refuse("%v. Use one identifier like Add. For expressions or punctuation, use mode literal", err)
 		}
 		return refuse("%v", err)
+	}
+	return searchOutput(q, result)
+}
+
+func searchOutput(q capture.SearchQuery, result capture.SearchResult) Result {
+	if q.Mode == "paths" && len(result.Paths) > 0 {
+		text := strings.Join(result.Paths, "\n")
+		if result.Next > 0 {
+			text += fmt.Sprintf("\n[truncated: continue at offset=%d]", result.Next)
+		}
+		return Result{Text: text, MatchedFiles: len(result.Paths)}
 	}
 	if q.Mode == "references" && len(result.Lines) == 0 {
 		return Result{Text: "[no references in admitted files; try symbol for indirect uses]"}

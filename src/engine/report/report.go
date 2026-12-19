@@ -34,6 +34,7 @@ type ChangeIdentity struct {
 
 // DirectoryGuide applies to changes under one repository-relative directory.
 type DirectoryGuide struct {
+	Path      string `json:"path,omitempty"`
 	Directory string `json:"directory"`
 	Text      string `json:"text"`
 }
@@ -49,8 +50,28 @@ func (f Feedback) Valid() bool {
 	return validPath(f.Path) && (f.Decision == "accept" || f.Decision == "dismiss") && len(f.Reason) <= 500 && ValidTitle(f.Reason, 500)
 }
 
+// ContextFile points to an admitted document that can be read on demand.
+type ContextFile struct {
+	Path        string `json:"path"`
+	Description string `json:"description,omitempty"`
+}
+
+// Link identifies a committed read-only context tree or an unavailable request.
+type Link struct {
+	Repository string `json:"repository"`
+	Prefix     string `json:"prefix,omitempty"`
+	Head       string `json:"head,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
 // Request defines the changed lines eligible for findings and the review guidance.
 type Request struct {
+	GuidancePath  string         `json:"guidance_path,omitempty"`
+	Repositories  []string       `json:"repositories,omitempty"`
+	ContextFiles  []ContextFile  `json:"context_files,omitempty"`
+	Links         []Link         `json:"links,omitempty"`
+	CodeMode      bool           `json:"code_mode,omitempty"`
+	PersonalPath  string         `json:"personal_path,omitempty"`
 	Identity      ChangeIdentity `json:"identity"`
 	ChangedFiles  []string       `json:"changed_files"`
 	Lines         []ChangedLine  `json:"lines"`
@@ -171,11 +192,14 @@ type Report struct {
 	Findings      []Finding      `json:"findings"`
 }
 
+// Open identifies previous defects that still count toward the result.
+func (c Recheck) Open() bool { return c.Status == "persists" || c.Status == "regressed" }
+
 // IssueCount includes reconfirmed defects without reposting them as new findings.
 func (r Report) IssueCount() int {
 	n := len(r.Findings)
 	for _, check := range r.Rechecks {
-		if check.Status == "persists" || check.Status == "regressed" {
+		if check.Open() {
 			n++
 		}
 	}

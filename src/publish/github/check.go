@@ -1,9 +1,6 @@
 package github
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
@@ -25,17 +22,7 @@ func checkOutput(result engine.ReviewResult, view engine.View) (title, summary, 
 			conclusion = "success"
 		}
 	} else {
-		var rated []string
-		for _, severity := range []report.Severity{report.P0, report.P1, report.P2} {
-			if n := view.Count(severity); n > 0 {
-				rated = append(rated, fmt.Sprintf("%d %s", n, severity))
-			}
-		}
-		title = count(rep.IssueCount(), "issue")
-		if len(rated) > 0 {
-			title += " (" + strings.Join(rated, ", ") + ")"
-		}
-		title += " · "
+		title = view.Issues + " · "
 	}
 	title += coverage + " reviewed"
 	if rep.Outcome == report.Partial {

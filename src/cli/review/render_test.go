@@ -50,6 +50,7 @@ func ratedReview() engine.ReviewResult {
 			{Path: "src/cli/record.go", Line: 61, Severity: report.P2, Title: "History failure message names the wrong command", Body: "The message says `diffuse review` for every caller, including `review show`.", Evidence: "\t\tfmt.Fprintln(stderr, \"diffuse review: history unavailable, result will not be saved:\", err)"},
 		},
 	}
+	result.Excerpts = capture.Snapshot{Diffs: map[string]string{"src/records/records.go": "@@ -235,5 +235,4 @@\n \tfor _, record := range all[retain:] {\n-\t\tif !record.Running {\n-\t\t\tos.Remove(s.path(record.ID))\n-\t\t}\n+\t\ttrimmed++\n+\t\tos.Remove(s.path(record.ID))\n \t}\n"}}.Excerpts(result.Report.Findings)
 	result.Profile.Model = "deepseek-v4.1-flash"
 	result.Stats = engine.Stats{ElapsedMillis: 62_000, TokenUsage: engine.TokenUsage{UsageKnown: true, PromptTokens: 48_210, CompletionTokens: 1_907}}
 	result.ChangedFiles = []string{"AGENTS.md", "docs/agents.md", "src/cli/record.go", "src/cli/update.go", "src/records/records.go"}
@@ -73,7 +74,7 @@ func TestUnratedFindingHasNoPriorityLabel(t *testing.T) {
 		Findings: []report.Finding{{Path: "main.go", Line: 7, Title: "Empty input panics", Body: "No first item exists.", Evidence: "return items[0]"}},
 	}
 	plain := render(t, false, 80, reviewView{}, result)
-	if !strings.Contains(plain, "\n    Empty input panics\n    main.go:7\n") || strings.Contains(plain, "\x1b") {
+	if !strings.Contains(plain, "\n  1. Empty input panics\n    main.go:7\n") || strings.Contains(plain, "\x1b") {
 		t.Fatal(plain)
 	}
 }
@@ -112,6 +113,17 @@ func TestPullRequestLinkExcludesIndentOnEveryRow(t *testing.T) {
 	}
 	if label != link {
 		t.Fatalf("clickable text = %q, want %q", label, link)
+	}
+}
+
+func TestRemovedLinkUsesBaseAndKeepsIndentOutsideTheLink(t *testing.T) {
+	r := ratedReview()
+	r.Report.Identity = report.ChangeIdentity{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40)}
+	r.Report.Findings = []report.Finding{{Path: "lib/a b.go", Line: 21, Removed: true, Title: "Removed guard", Evidence: "guard()"}}
+	out := render(t, true, 48, reviewView{PullRequestURL: "https://github.com/pull/tools/pull/7"}, r)
+	link := "https://github.com/pull/tools/blob/" + r.Report.Identity.BaseSHA + "/lib/a%20b.go#L21"
+	if !strings.Contains(out, "\n    "+ansi.SetHyperlink(link)) || !strings.Contains(out, ansi.ResetHyperlink()+"\n") {
+		t.Fatal(out)
 	}
 }
 

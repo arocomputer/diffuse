@@ -8,12 +8,12 @@ import (
 
 // ReviewModels lists the operator-approved destinations for optional review modes.
 type ReviewModels struct {
-	Medium       string            `toml:"medium,omitempty"`
-	Deep         string            `toml:"deep,omitempty"`
-	Verification string            `toml:"verification,omitempty"`
-	Auto         bool              `toml:"auto,omitempty"`
-	Alternates   []string          `toml:"alternates,omitempty"`
-	Labs         map[string]string `toml:"labs,omitempty"`
+	Medium       string            `toml:"medium,omitempty" json:"medium,omitempty"`
+	Deep         string            `toml:"deep,omitempty" json:"deep,omitempty"`
+	Verification string            `toml:"verification,omitempty" json:"verification,omitempty"`
+	Auto         bool              `toml:"auto,omitempty" json:"auto,omitzero"`
+	Alternates   []string          `toml:"alternates,omitempty" json:"alternates,omitempty"`
+	Labs         map[string]string `toml:"labs,omitempty" json:"labs,omitempty"`
 }
 
 var labName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
@@ -32,19 +32,19 @@ func (r ReviewModels) validate(s Settings) error {
 	}
 	for _, id := range []string{r.Medium, r.Deep, r.Verification} {
 		if id != "" && !valid(id) {
-			return errors.New("review_models requires provider/model identifiers")
+			return errors.New("review requires provider/model identifiers")
 		}
 	}
 	seen := map[string]bool{}
 	for _, id := range r.Alternates {
 		if !valid(id) || seen[id] {
-			return errors.New("review_models.alternates requires distinct provider/model identifiers")
+			return errors.New("review.alternates requires distinct provider/model identifiers")
 		}
 		seen[id] = true
 	}
 	for id, lab := range r.Labs {
 		if !valid(id) || !ValidLab(lab) {
-			return errors.New("review_models.labs maps provider/model identifiers to lowercase lab names")
+			return errors.New("review.labs maps provider/model identifiers to lowercase lab names")
 		}
 	}
 	return nil

@@ -1,14 +1,12 @@
-// Package config resolves operator-owned provider settings from ~/.diffuse/config.toml. Provider keys live separately.
+// Package config resolves operator-owned provider settings from ~/.diffuse/config.json. Provider keys live separately.
 package config
 
 import (
-	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -19,13 +17,16 @@ import (
 
 // Settings selects the operator's default reviewer. APIKeyEnv holds a variable name.
 type Settings struct {
-	Provider     string       `toml:"provider,omitempty"`
-	Models       []string     `toml:"models,omitempty"`
-	Model        string       `toml:"model,omitempty"`
-	Endpoint     string       `toml:"endpoint,omitempty"`
-	APIKeyEnv    string       `toml:"api_key_env,omitempty"`
-	Timeout      string       `toml:"timeout,omitempty"`
-	ReviewModels ReviewModels `toml:"review_models,omitempty"`
+	Schema       string                `toml:"-"`
+	Repositories map[string]Repository `toml:"-"`
+	CodeMode     bool                  `toml:"-"`
+	Provider     string                `toml:"provider,omitempty"`
+	Models       []string              `toml:"models,omitempty"`
+	Model        string                `toml:"model,omitempty"`
+	Endpoint     string                `toml:"endpoint,omitempty"`
+	APIKeyEnv    string                `toml:"api_key_env,omitempty"`
+	Timeout      string                `toml:"timeout,omitempty"`
+	ReviewModels ReviewModels          `toml:"review_models,omitempty"`
 	// Protocol comes from the provider table and cannot be set in the file.
 	Protocol string `toml:"-"`
 }
@@ -43,18 +44,11 @@ func Path() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "config.toml"), nil
+	return filepath.Join(dir, "config.json"), nil
 }
 
-// Load returns empty settings for a missing file and rejects unknown keys.
-func Load(name string) (Settings, error) {
-	data, err := os.ReadFile(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return Settings{}, nil
-	}
-	if err != nil {
-		return Settings{}, err
-	}
+// loadTOML is only used while upgrading an existing installation.
+func loadTOML(name string, data []byte) (Settings, error) {
 	var file struct {
 		Settings
 		Kind string `toml:"kind"` // Older built-in configs used kind = "diffuse".
@@ -62,7 +56,7 @@ func Load(name string) (Settings, error) {
 	meta, err := toml.Decode(string(data), &file)
 	s := file.Settings
 	if err != nil {
-		return Settings{}, fmt.Errorf("%s: %v", name, err)
+		return Settings{}, fmt.Errorf("%s: invalid TOML settings", name)
 	}
 	for _, key := range meta.Undecoded() {
 		if top := key[0]; top == "default_profile" || top == "profile" {
@@ -89,18 +83,6 @@ func Load(name string) (Settings, error) {
 // Older configs may contain these limits. Only timeout remains configurable.
 var retired = map[string]bool{"max_requests": true, "max_tool_calls": true, "max_completion_tokens": true}
 
-// Save atomically writes the settings with private permissions.
-func Save(name string, s Settings) error {
-	if err := s.validate(); err != nil {
-		return err
-	}
-	var buffer bytes.Buffer
-	if err := toml.NewEncoder(&buffer).Encode(s); err != nil {
-		return err
-	}
-	return home.WriteFile(name, buffer.Bytes())
-}
-
 func (s Settings) validate() error {
 	if s.Provider == "" {
 		return ErrNotConfigured
@@ -119,7 +101,7 @@ func (s Settings) validate() error {
 	seen := map[string]bool{}
 	for _, id := range s.Models {
 		if !HostedModelID(id) || seen[id] {
-			return errors.New("models must contain distinct hosted provider/model identifiers")
+			return errors.New("favorites must contain distinct hosted provider/model identifiers")
 		}
 		seen[id] = true
 	}
@@ -127,7 +109,10 @@ func (s Settings) validate() error {
 		return errors.New("ChatGPT uses diffuse login chatgpt and cannot take an API key")
 	}
 	if s.APIKeyEnv != "" && !envName.MatchString(s.APIKeyEnv) {
-		return errors.New("invalid api_key_env")
+		return errors.New("invalid apiKeyEnv")
+	}
+	if err := s.validateContext(); err != nil {
+		return err
 	}
 	return s.ReviewModels.validate(s)
 }

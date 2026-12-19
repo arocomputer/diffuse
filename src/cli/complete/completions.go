@@ -17,13 +17,16 @@ type command struct {
 	values        map[string][]string
 }
 
-var reviewFlagNames = []string{"--base", "--working", "--level", "--author-lab", "--site", "--video-url", "--no-local", "--recheck", "--verify", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
+var reviewFlagNames = []string{"--base", "--working", "--level", "--author-lab", "--site", "--video-url", "--no-local", "--recheck", "--verify", "--verbose", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
 
 var catalog = []command{
 	{"disconnect", "stop watching a repository", nil, []string{"github"}, nil},
 	{"connect", "register a repository", nil, []string{"github"}, nil},
 	{"up", "watch pull requests", []string{"--foreground", "--once"}, nil, nil},
-	{"status", "show watched repositories", nil, nil, nil},
+	{"status", "show automatic reviews", []string{"--watch"}, nil, nil},
+	{"history", "browse reviews", []string{"--github", "--format"}, nil, nil},
+	{"recheck", "revisit findings", slices.DeleteFunc(slices.Clone(reviewFlagNames), func(s string) bool { return s == "--publish" || s == "--no-local" || s == "--recheck" }), nil, nil},
+	{"feedback", "rate a finding", nil, nil, nil},
 	{"logs", "show review activity", nil, nil, nil},
 	{"down", "stop automatic reviews", nil, nil, nil},
 	{"settings", "manage reviewer settings", []string{"--refresh"}, nil, nil},
@@ -36,9 +39,9 @@ var catalog = []command{
 	{"login", "sign in and select a provider", []string{"--offline", "--list", "--migrate"}, append(config.LoginProviders(), "opencode-zen"), nil},
 	{"logout", "sign out of a provider", nil, append(config.LoginProviders(), "opencode-zen"), nil},
 	{"doctor", "check the reviewer works", []string{"--format", "--online"}, config.LoginProviders()[1:], nil},
-	{"update", "update diffuse", []string{"--check"}, nil, nil},
+	{"update", "update Diffuse", []string{"--check"}, nil, nil},
 	{"uninstall", "remove reviews, keys, cache and config with --all", []string{"--dry-run", "--all", "--yes"}, nil, nil},
-	{"paths", "show where diffuse keeps things", nil, nil, nil},
+	{"paths", "show where Diffuse keeps things", nil, nil, nil},
 	{"completions", "print a shell completion script", nil, []string{"bash", "zsh", "fish"}, nil},
 	{"version", "print the version", nil, nil, nil},
 }

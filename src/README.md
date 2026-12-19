@@ -6,20 +6,23 @@ The root `main.go` delegates to `cli`. Follow a review from
 
 The CLI separates [flags](cli/review/flags.go), [model selection](cli/review/models.go), [local output](cli/review/output.go)
 and [PR publishing](cli/review/publish.go). [Review identity](store/reviews/identity.go)
-keys saved results by the prepared request and execution profiles. [History](store/reviews/reviews.go)
+keys saved results by the prepared request, scope and execution profiles. [History](store/reviews/reviews.go)
 serializes record and log updates across processes. Model calls run outside the lock.
+The [history browser](cli/review/browser.go) opens saved reports through the
+review renderer. Explicit [GitHub history](runner/history.go) reads published
+summaries with the operator's account.
 
 | Package | Responsibility |
 | --- | --- |
 | `cli` | Dispatch commands and report exit status |
-| `cli/watch`, `cli/service` | Automatic review commands, process lock, logs and native user services |
-| `runner` | Machine registration, GitHub polling, isolated Git objects and publication retries |
+| `cli/watch`, `cli/service` | Automatic review commands, process lock, [status](cli/watch/status.go), logs and native user services |
+| `runner` | Machine registration, GitHub polling, isolated Git objects, [local activity](runner/activity.go) and publication retries |
 | `cli/review` | Capture options, preview, saved reviews, rendering and publication |
 | `cli/manage`, `cli/complete`, `cli/term` | Reviewer settings, sign-in, provider verification, doctor, local installation, completions and terminal output |
 | `harness` | Configure one provider per session, assemble the brief, run bounded turns and dispatch complete batches |
 | `harness/tools` | Read, search and diff frozen source, check evidence, record findings and measure coverage |
 | `engine` | Prepare the change, validate the result and derive the view for renderers |
-| `engine/capture` | Git, frozen source, diffs, guidance and disclosure filtering |
+| `engine/capture` | Git, frozen source, diffs, [local excerpts](engine/capture/excerpts.go), guidance and disclosure filtering |
 | `engine/report` | Pure change identity, finding, fingerprint and report contracts |
 | `store/config`, `store/home`, `store/reviews` | Operator settings, model catalog cache, saved credentials, private file writes and local history |
 | `publish/github` | GitHub API, duplicate suppression, summaries, inline comments and checks |
@@ -43,7 +46,8 @@ stays out of the worker.
 ## Editing the harness
 
 - Change judgment in [brief.md](harness/brief.md) and first-turn data in
-  [brief.go](harness/brief.go). Go navigation hints come from
+  [brief.go](harness/brief.go). Ranked locations come from
+  [rank.go](engine/capture/rank.go) and Go navigation hints from
   [leads.go](engine/capture/leads.go). The review loop in
   [review.go](harness/review.go) tracks inspection progress.
 - Change provider configuration in [client.go](harness/client.go), presets

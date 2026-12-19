@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/token"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -19,8 +18,11 @@ func references(files map[string]File, query string) (func(string, []byte) lineM
 	}
 	file, name := query[:i], query[i+1:]
 	recv, method, qualified := strings.Cut(name, ".")
-	if !token.IsIdentifier(recv) || qualified && (path.Ext(file) != ".go" || !token.IsIdentifier(method)) {
-		return nil, fmt.Errorf("use path#function or file.go#Type.Method")
+	if scriptStem(file) != file && strings.Contains(recv, "$") {
+		recv = strings.ReplaceAll(recv, "$", "_")
+	}
+	if !token.IsIdentifier(recv) || qualified && (path.Ext(file) != ".go" && path.Ext(file) != ".py" || !token.IsIdentifier(method)) {
+		return nil, fmt.Errorf("use path#identifier or a Go or Python path#Type.Method")
 	}
 	data := files[file].Content
 	if len(data) == 0 || !textSource(data) {
@@ -29,12 +31,12 @@ func references(files map[string]File, query string) (func(string, []byte) lineM
 	switch path.Ext(file) {
 	case ".go":
 		return goReferences(files, file, name)
-	case ".ts", ".tsx":
-		return tsReferences(file, name, data)
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts":
+		return tsReferences(files, file, name, data)
 	case ".py":
 		return pythonReferences(file, name, data)
 	}
-	return nil, fmt.Errorf("references supports Go, TypeScript and Python; use symbol for other identifiers")
+	return nil, fmt.Errorf("references supports Go, TypeScript, JavaScript and Python; use symbol for other identifiers")
 }
 
 // modulePath finds the closest captured go.mod. Never run go list or resolve
@@ -70,6 +72,9 @@ func goReferences(files map[string]File, decl, name string) (func(string, []byte
 		return goMethods(origin, decl, recv, method)
 	}
 	found := false
+	if obj := origin.Scope.Lookup(name); obj != nil && obj.Kind == ast.Typ {
+		found = true
+	}
 	for _, node := range origin.Decls {
 		if fn, ok := node.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == name {
 			found = true
@@ -77,7 +82,7 @@ func goReferences(files map[string]File, decl, name string) (func(string, []byte
 		}
 	}
 	if !found {
-		return nil, fmt.Errorf("no package function with that name; try symbol")
+		return nil, fmt.Errorf("no package function or type with that name; try symbol")
 	}
 	names := goWrappers(origin, name)
 	dir, pkg := path.Dir(decl), origin.Name.Name
@@ -116,7 +121,7 @@ func goReferences(files map[string]File, decl, name string) (func(string, []byte
 		matches := func(expr ast.Expr) bool {
 			switch v := ast.Unparen(expr).(type) {
 			case *ast.Ident:
-				return direct && names[v.Name] && (v.Obj == nil || file == decl && v.Obj.Kind == ast.Fun)
+				return direct && names[v.Name] && (v.Obj == nil || file == decl && (v.Obj.Kind == ast.Fun || v.Obj.Kind == ast.Typ))
 			case *ast.SelectorExpr:
 				id, ok := v.X.(*ast.Ident)
 				return ok && aliases[id.Name] && id.Obj == nil && names[v.Sel.Name]
@@ -181,63 +186,4 @@ func markGoUses(f *ast.File, matches func(ast.Expr) bool, mark func(*ast.Ident))
 			}
 		}
 	}
-}
-
-var pythonWord = regexp.MustCompile(`[\pL\pN_.]+`)
-
-// pythonReferences follows simple direct imports and aliases. Python binding
-// is dynamic, so results are candidates for inspection.
-func pythonReferences(decl, name string, data []byte) (func(string, []byte) lineMatcher, error) {
-	if !regexp.MustCompile(`(?m)^(?:async\s+)?def[ \t]+` + name + `[ \t]*\(`).Match(data) {
-		return nil, fmt.Errorf("no module function with that name; try symbol")
-	}
-	module := strings.ReplaceAll(strings.TrimSuffix(decl, ".py"), "/", ".")
-	return func(file string, data []byte) lineMatcher {
-		if !strings.HasSuffix(file, ".py") || !bytes.Contains(data, []byte(name)) {
-			return nil
-		}
-		names := map[string]bool{}
-		if file == decl {
-			names[name] = true
-		}
-		for line := range strings.SplitSeq(string(data), "\n") {
-			line, _, _ = strings.Cut(line, "#")
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
-				continue
-			}
-			mod := fields[1]
-			if mod != module && !(path.Dir(file) == path.Dir(decl) && mod == "."+strings.TrimSuffix(path.Base(decl), ".py")) {
-				continue
-			}
-			alias := ""
-			if len(fields) >= 4 && fields[len(fields)-2] == "as" {
-				alias = fields[len(fields)-1]
-				fields = fields[:len(fields)-2]
-			}
-			if len(fields) == 4 && fields[0] == "from" && fields[2] == "import" && fields[3] == name {
-				if alias == "" {
-					alias = name
-				}
-				names[alias] = true
-			}
-			if len(fields) == 2 && fields[0] == "import" {
-				if alias == "" {
-					alias = module
-				}
-				names[alias+"."+name] = true
-			}
-		}
-		if len(names) == 0 {
-			return nil
-		}
-		return func(_ int, line []byte) bool {
-			for _, word := range pythonWord.FindAll(line, -1) {
-				if names[string(word)] {
-					return true
-				}
-			}
-			return false
-		}
-	}, nil
 }

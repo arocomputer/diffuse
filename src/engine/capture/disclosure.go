@@ -15,8 +15,9 @@ import (
 
 // Policy specifies operator overrides for exact repository paths.
 type Policy struct {
-	Allow []string
-	Deny  []string
+	Allow     []string
+	Deny      []string
+	PriorDeny []string // Saved exclusions still apply if a file disappears and later returns.
 }
 
 // Exclusion records withheld context without quoting sensitive content.
@@ -27,6 +28,10 @@ type Exclusion struct {
 
 // Disclose filters both revisions and binds the admitted bytes and exclusions to the change identity.
 func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
+	cfg, exclude, err := policyFor(input.BaseFiles)
+	if err != nil {
+		return Snapshot{}, nil, err
+	}
 	allow, deny := map[string]bool{}, map[string]bool{}
 	for i, list := range [][]string{policy.Allow, policy.Deny} {
 		target := allow
@@ -41,6 +46,12 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 			}
 			target[name] = true
 		}
+	}
+	for _, name := range policy.PriorDeny {
+		if !safePath(name) {
+			return Snapshot{}, nil, fmt.Errorf("invalid saved disclosure path")
+		}
+		deny[name] = true
 	}
 	for name := range allow {
 		if deny[name] {
@@ -74,7 +85,9 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 			return Snapshot{}, nil, fmt.Errorf("unsafe disclosure path")
 		}
 		reason := ""
-		if deny[name] {
+		if exclude != nil && exclude.MatchString(name) {
+			reason = "repository policy"
+		} else if deny[name] {
 			reason = "operator policy"
 		} else if input.BaseFiles[name].Mode == symlinkMode || input.Files[name].Mode == symlinkMode {
 			reason = "symlink"
@@ -87,7 +100,7 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 		if reason != "" {
 			excluded = append(excluded, Exclusion{name, reason})
 			withheld[name] = true
-			if name == GuidancePath && out.Request.Guidance != "" {
+			if (name == out.Request.GuidancePath || out.Request.GuidancePath == "" && name == GuidancePath) && out.Request.Guidance != "" {
 				out.Request.Guidance = ""
 				out.GuidanceIgnored = reason
 				if deny[name] {
@@ -123,22 +136,41 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 			out.Request.Lines = append(out.Request.Lines, line)
 		}
 	}
-	out.directoryGuides(ordered, withheld)
+	out.directoryGuides(ordered, withheld, input.BaseFiles)
+	out.Request.Repositories = cfg.Context.Repositories
+	if !deny[referencesFile] && (exclude == nil || !exclude.MatchString(referencesFile)) {
+		if err := out.referencesFor(input.BaseFiles, withheld); err != nil {
+			return Snapshot{}, nil, err
+		}
+	}
 	policy.Allow = append([]string(nil), policy.Allow...)
 	sort.Strings(policy.Allow)
 	policy.Deny = append([]string(nil), policy.Deny...)
 	sort.Strings(policy.Deny)
 	out.Request.Identity.ContextDigest = contextDigest(out.BaseFiles, out.Files, &policy, excluded)
+	if _, ok := input.BaseFiles[policyFile]; ok || len(out.Request.ContextFiles) > 0 {
+		data, _ := json.Marshal([]any{out.Request.Identity.ContextDigest, cfg, out.Request.ContextFiles})
+		sum := sha256.Sum256(data)
+		out.Request.Identity.ContextDigest = hex.EncodeToString(sum[:])
+	}
 	return out, excluded, nil
 }
 
 // directoryGuides only considers admitted base files above an admitted change.
 // The root brief gets first use of the budget, followed by directory path order.
-func (s *Snapshot) directoryGuides(paths []string, withheld map[string]bool) {
+func (s *Snapshot) directoryGuides(paths []string, withheld map[string]bool, base map[string]File) {
 	s.Request.ScopedGuidance = nil
 	left := MaxGuidanceBytes - len(s.Request.Guidance)
 	for _, name := range paths {
 		prefix, ok := strings.CutSuffix(name, "/"+GuidancePath)
+		legacy := ""
+		if !ok {
+			prefix, ok = strings.CutSuffix(name, "/"+legacyGuide)
+			if _, exists := base[prefix+"/"+GuidancePath]; exists {
+				continue
+			}
+			legacy = legacyGuide
+		}
 		file := s.BaseFiles[name]
 		if !ok || len(file.Content) == 0 {
 			continue
@@ -155,7 +187,7 @@ func (s *Snapshot) directoryGuides(paths []string, withheld map[string]bool) {
 			if why != "" {
 				s.SkippedGuides = append(s.SkippedGuides, Exclusion{name, why})
 			} else {
-				s.Request.ScopedGuidance = append(s.Request.ScopedGuidance, report.DirectoryGuide{Directory: prefix, Text: string(file.Content)})
+				s.Request.ScopedGuidance = append(s.Request.ScopedGuidance, report.DirectoryGuide{Directory: prefix, Path: legacy, Text: string(file.Content)})
 				left -= size
 			}
 			break
@@ -182,13 +214,14 @@ func CheckGuidance(text string) error {
 func sensitive(name string, contents ...[]byte) string {
 	lower := strings.ToLower(name)
 	base := path.Base(lower)
-	if strings.Contains("/"+lower, "/.diffuse/") && !strings.HasSuffix("/"+lower, "/"+GuidancePath) {
+	guide := strings.HasSuffix("/"+name, "/"+GuidancePath) || strings.HasSuffix("/"+name, "/"+legacyGuide)
+	if _, tail, ok := strings.Cut("/"+lower, "/.diffuse/"); ok && (!guide || strings.Contains(tail, "/")) {
 		return "private Diffuse data"
 	}
 	if base == ".env" || strings.HasPrefix(base, ".env.") || base == "credentials" || base == "credentials.json" || base == "auth.json" || base == "id_rsa" || base == "id_ed25519" || strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") || strings.HasSuffix(base, ".p12") {
 		return "sensitive path"
 	}
-	if base == "agents.md" || base == "claude.md" || base == "opencode.json" || base == "opencode.jsonc" || strings.Contains("/"+lower, "/.claude/") || strings.Contains("/"+lower, "/.opencode/") || strings.Contains("/"+lower, "/.codex/") || base == ".mcp.json" {
+	if base == "agents.md" && !guide || base == "claude.md" || base == "opencode.json" || base == "opencode.jsonc" || strings.Contains("/"+lower, "/.claude/") || strings.Contains("/"+lower, "/.opencode/") || strings.Contains("/"+lower, "/.codex/") || base == ".mcp.json" {
 		return "agent configuration"
 	}
 	for _, content := range contents {

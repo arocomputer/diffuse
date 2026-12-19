@@ -1,9 +1,9 @@
 package term
 
 // Begin opens a connected group of terminal steps. Close it with End.
-func (t *Term) Begin(command string) {
+func (t *Term) Begin(title string) {
 	if t.tty {
-		t.Say("%s  %s %s", t.Dim("╭"), t.Bold("diffuse"), t.Code(command))
+		t.Say("%s  %s", t.Dim("╭"), t.Bold("Diffuse "+title))
 		t.Link()
 	}
 }

@@ -71,6 +71,10 @@ func TestRegistrationKeepsMachineKeyLocalAndStable(t *testing.T) {
 	if _, err := Connect(t.Context(), path, "org/project", false); err != nil || !revoked {
 		t.Fatal("authorization check failed")
 	}
+	revoked = false
+	if err := CheckAccess(t.Context(), path); err != nil || !revoked {
+		t.Fatal("doctor did not revoke its grant", err)
+	}
 	m, err := load(path)
 	if err != nil || len(m.Repos) != 1 {
 		t.Fatalf("registration: %v", err)
@@ -134,6 +138,7 @@ func TestRetryPublishesSavedReviewWithoutRunningModelOrDuplicatingSummary(t *tes
 	path := filepath.Join(dir, "jobs", "42-7.json")
 	j, _ := loadJob(path, p)
 	j.Pending = &engine.ReviewResult{}
+	j.Pending.Profile.Model = "selected"
 	j.Pending.Report = report.Report{Outcome: report.Completed, Identity: report.ChangeIdentity{HeadSHA: j.Head, BaseSHA: j.Base}}
 	if err := write(path, j); err != nil {
 		t.Fatal(err)
@@ -202,6 +207,10 @@ func TestRetryPublishesSavedReviewWithoutRunningModelOrDuplicatingSummary(t *tes
 			t.Fatal(err)
 		}
 	}
+	a, err := ReadActivity(dir)
+	if err != nil || a.Active != nil || len(a.Recent) != 1 || a.Recent[0].Model != "selected" || a.Hours[a.Recent[0].At.Unix()/3600] != 1 {
+		t.Fatalf("publication count: %+v, %v", a, err)
+	}
 	if grants != 2 || revoked != 2 || checks != 2 || posts != 1 {
 		t.Fatalf("grants %d revoked %d checks %d posts %d", grants, revoked, checks, posts)
 	}
@@ -261,5 +270,28 @@ func TestAdminApprovalUsesRegisteredSigningKeyAndBindsMachine(t *testing.T) {
 	signature, err := base64.RawURLEncoding.DecodeString(proof.Signature)
 	if err != nil || !ed25519.Verify(key.Public().(ed25519.PublicKey), []byte(message), signature) {
 		t.Fatal("invalid administrator approval")
+	}
+}
+
+func TestSummariesReadsOnlyPublishedReviewsForTheRequestedRepo(t *testing.T) {
+	t.Setenv("GH_TOKEN", "fixture")
+	stub(t, func(r *http.Request) (*http.Response, error) {
+		if r.Method != "GET" || r.URL.Path != "/repos/org/project/issues/comments" || r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Fatalf("unexpected GitHub request %s %s", r.Method, r.URL)
+		}
+		var comments []map[string]any
+		for i, path := range []string{"org/project/pull/1", "org/another/pull/2", "org/project/issues/3", "org/project/pull/4", "org/project/pull/4"} {
+			login := "diffuse-agent[bot]"
+			if i == 0 {
+				login = "unrelated[bot]"
+			}
+			comments = append(comments, map[string]any{"html_url": "https://github.com/" + path + "#issuecomment-23", "user": map[string]string{"login": login, "type": "Bot"}, "body": fmt.Sprintf("## Run %d\n\nChanges recommended\n\n<!-- diffuse:summary --><!-- diffuse:reviews:1 -->", i)})
+		}
+		body, _ := json.Marshal(comments)
+		return response(200, string(body)), nil
+	})
+	got, err := Summaries(t.Context(), "org/project")
+	if err != nil || len(got) != 1 || got[0].Title != "Run 3" || got[0].URL != "https://github.com/org/project/pull/4" || got[0].Body != "Changes recommended" {
+		t.Fatalf("summaries: %+v %v", got, err)
 	}
 }

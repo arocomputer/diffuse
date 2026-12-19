@@ -133,7 +133,7 @@ func (s *Session) Call(ctx context.Context, name string, arguments []byte) Resul
 	switch name {
 	case "browser":
 		return s.browser(ctx, arguments)
-	case "read", "search":
+	case "read", "search", "code":
 		result := s.Inspect(ctx, name, arguments)
 		s.RecordInspection(result)
 		return result
@@ -195,6 +195,11 @@ func (s *Session) Inspect(ctx context.Context, name string, arguments []byte) Re
 		return refuse("tool arguments exceed %d bytes", maxArgumentBytes)
 	}
 	switch name {
+	case "code":
+		if !s.request.CodeMode {
+			return refuse("code mode is disabled")
+		}
+		return s.code(ctx, arguments)
 	case "search":
 		return s.search(ctx, arguments)
 	case "read":

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
@@ -65,7 +66,7 @@ func setup(args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "diffuse setup: pass --provider ("+providerIDs()+" or custom)")
 			return 2
 		}
-		t.Header("setup")
+		t.Header("Setup")
 		var err error
 		if profile, err = chooseProvider(terminalPicker(t), ask, *model); err != nil {
 			fmt.Fprintln(stderr, "diffuse setup:", err)
@@ -77,7 +78,15 @@ func setup(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse setup:", err)
 		return 3
 	}
-	if current, err := config.Load(path); err == nil {
+	current, err := config.Load(path)
+	if err != nil {
+		if _, exists := os.Lstat(path); !os.IsNotExist(exists) {
+			fmt.Fprintln(stderr, "diffuse setup:", err)
+			return 2
+		}
+	} else {
+		profile.Schema = current.Schema
+		profile.Repositories, profile.CodeMode = current.Repositories, current.CodeMode
 		profile.ReviewModels, profile.Models, profile.Timeout = current.ReviewModels, current.Models, current.Timeout
 	}
 	resolved, err := profile.Resolve()

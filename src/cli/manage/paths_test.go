@@ -9,9 +9,9 @@ import (
 
 func TestPathsShowsWhereThingsLiveAndHowBig(t *testing.T) {
 	directory := seed(t)
-	os.RemoveAll(filepath.Join(directory, "reviews"))
+	os.RemoveAll(filepath.Join(directory, "sessions"))
 	code, out, _ := invoke(t, "paths")
-	for _, want := range []string{directory, "reviews", "not created yet", "config.toml"} {
+	for _, want := range []string{directory, "sessions", "not created yet", "config.json"} {
 		if code != 0 || !strings.Contains(out, want) {
 			t.Fatalf("paths lacks %q (exit %d): %s", want, code, out)
 		}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/store/config"
+	"github.com/arocomputer/diffuse/src/store/reviews"
 )
 
 type pathFlags []string
@@ -26,30 +27,46 @@ func validFormat(format string) bool {
 }
 
 type options struct {
+	selected                   func(string)
+	prior                      *reviews.Record
+	resume                     bool
 	directory                  string
 	level, authorLab           string
 	site, videoBase, recheck   string
-	noLocal, verify            bool
+	noLocal, verify, verbose   bool
 	base, instructions, format string
 	working, publish, dryRun   bool
 	allow, deny                pathFlags
 }
 
 func (o *options) parse(args []string, stderr io.Writer) error {
-	flags := flag.NewFlagSet("review", flag.ContinueOnError)
+	name := "review"
+	if o.resume {
+		name = "recheck"
+	}
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&o.level, "level", "", "review level: default, medium, deep or auto")
-	flags.StringVar(&o.authorLab, "author-lab", "", "lab that wrote the change, for cross-lab review")
-	flags.StringVar(&o.base, "base", "", "base revision (default branch)")
+	flags.StringVar(&o.authorLab, "author-lab", "", "author lab for reviewer selection")
+	baseHelp := "base revision (default branch)"
+	if o.resume {
+		baseHelp = "base revision (defaults to the saved base commit)"
+	}
+	flags.StringVar(&o.base, "base", "", baseHelp)
 	flags.BoolVar(&o.working, "working", false, "review uncommitted changes, including untracked files")
 	flags.StringVar(&o.instructions, "instructions", "", "review instructions (up to 4000 bytes)")
 	flags.StringVar(&o.site, "site", "", "record browser checks on an isolated http://127.0.0.1:PORT site")
 	flags.StringVar(&o.videoBase, "video-url", "", "HTTPS directory serving your recorded videos (requires --site)")
-	flags.StringVar(&o.recheck, "recheck", "", "reassess findings from a saved local review ID")
-	flags.BoolVar(&o.noLocal, "no-local", false, "omit personal rules and repository feedback")
+	if !o.resume {
+		flags.StringVar(&o.recheck, "recheck", "", "reassess a specific saved review")
+		flags.BoolVar(&o.noLocal, "no-local", false, "omit personal rules and repository feedback")
+	}
+	flags.BoolVar(&o.verbose, "verbose", false, "show all inspections, usage and review ID in text output")
 	flags.BoolVar(&o.verify, "verify", false, "double-check new findings in a fresh model session")
 	flags.StringVar(&o.format, "format", "text", "output format: text, markdown or json")
-	flags.BoolVar(&o.publish, "publish", false, "post a review of committed changes on the current GitHub PR")
+	if !o.resume {
+		flags.BoolVar(&o.publish, "publish", false, "post a review of committed changes on the current GitHub PR")
+	}
 	flags.BoolVar(&o.dryRun, "dry-run", false, "preview files and destination offline")
 	flags.Var(&o.allow, "allow-path", "allow an exact sensitive path (repeatable; may disclose secrets)")
 	flags.Var(&o.deny, "exclude-path", "withhold this exact file (repeatable)")

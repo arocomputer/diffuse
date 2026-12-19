@@ -419,8 +419,8 @@ func TestExcludedGuidanceNeverReachesTheRequest(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, ".diffuse"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, ".diffuse/rules.md", "Private conventions.\n")
-	fixtureGit(t, dir, "add", ".diffuse/rules.md")
+	write(t, dir, GuidancePath, "Private conventions.\n")
+	fixtureGit(t, dir, "add", GuidancePath)
 	fixtureGit(t, dir, "commit", "-qm", "guidance")
 	snapshot, err := Capture(context.Background(), dir, Options{})
 	if err != nil {

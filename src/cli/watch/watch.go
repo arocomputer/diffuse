@@ -1,7 +1,6 @@
 package watch
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -45,6 +44,10 @@ func command(args []string, out io.Writer) error {
 		if len(args) != 3 || args[1] != "github" || !runner.ValidName(args[2]) {
 			return fmt.Errorf("usage: diffuse %s github OWNER/REPO", op)
 		}
+	case "status":
+		if len(args) > 2 || len(args) == 2 && args[1] != "--watch" {
+			return errors.New("usage: diffuse status [--watch]")
+		}
 	case "up":
 		if len(args) > 2 || len(args) == 2 && args[1] != "--foreground" && args[1] != "--once" {
 			return errors.New("usage: diffuse up [--foreground|--once]")
@@ -59,7 +62,10 @@ func command(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(base, "watch")
+	dir := home.GitHubDir(base)
+	if op == "status" {
+		return status(base, dir, out, len(args) == 2)
+	}
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -122,9 +128,6 @@ func command(args []string, out io.Writer) error {
 	names, err := runner.Repositories(dir)
 	if err != nil {
 		return err
-	}
-	if op == "status" {
-		return status(base, logs, names, busy, out)
 	}
 	if busy {
 		return errors.New("Diffuse is running, use diffuse down first")
@@ -210,37 +213,6 @@ func serve(ctx context.Context, cancel context.CancelFunc, dir, logs string, out
 		defer os.Remove(ready)
 	}
 	return runner.Run(ctx, dir, op == "up --once", review.Pull, log)
-}
-
-func status(base, logs string, names []string, busy bool, out io.Writer) error {
-	enabled, err := service.Enabled(base)
-	if err != nil {
-		return err
-	}
-	state := "Stopped"
-	if busy {
-		state = "Running"
-	}
-	if enabled && !busy {
-		state = "Service unavailable"
-	}
-	t := term.New(out)
-	t.Say("  %s", state)
-	if settings, err := config.Current(); err == nil {
-		t.Say("  %s", term.Text(settings.Provider+" · "+settings.Model))
-	}
-	for _, name := range names {
-		t.Say("  %s", name)
-	}
-	data, err := home.ReadFile(logs, 1<<20)
-	if err == nil && len(bytes.TrimSpace(data)) > 0 {
-		lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
-		last := string(lines[len(lines)-1])
-		if !strings.HasSuffix(last, "  Stopped") {
-			t.Say("  %s", t.Dim(term.Text(last)))
-		}
-	}
-	return nil
 }
 
 func connect(ctx context.Context, dir, name string, out io.Writer) error {

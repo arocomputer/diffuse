@@ -18,6 +18,7 @@ const clippedLineBytes = 1 << 10
 type Source struct {
 	base, head map[string]File
 	diffs      map[string]string
+	index      map[string][]Entry
 }
 
 // Entry describes captured context without disclosing its full content.
@@ -41,35 +42,44 @@ type ReadResult struct {
 	Truncated bool         `json:"truncated"`
 }
 
-// NewSource clones a trusted admitted snapshot so callers cannot mutate tool input.
+// NewSource freezes both revisions and indexes their text files. Identical
+// head entries reuse the base copy and its text classification within this review.
 func NewSource(snapshot Snapshot) *Source {
-	clone := func(files map[string]File) map[string]File {
-		out := make(map[string]File, len(files))
-		for name, file := range files {
-			file.Content = bytes.Clone(file.Content)
-			out[name] = file
+	s := &Source{base: make(map[string]File, len(snapshot.BaseFiles)), head: make(map[string]File, len(snapshot.Files)), diffs: maps.Clone(snapshot.Diffs), index: make(map[string][]Entry, 2)}
+	base := make([]Entry, 0, len(snapshot.BaseFiles))
+	head := make([]Entry, 0, len(snapshot.Files))
+	for name, f := range snapshot.BaseFiles {
+		f.Content = bytes.Clone(f.Content)
+		s.base[name] = f
+		entry := Entry{"base", name, f.Mode, len(f.Content), textSource(f.Content)}
+		base = append(base, entry)
+		if current, ok := snapshot.Files[name]; ok && bytes.Equal(f.Content, current.Content) {
+			current.Content = f.Content
+			s.head[name] = current
+			entry.Side, entry.Mode = "head", current.Mode
+			head = append(head, entry)
 		}
-		return out
 	}
-	return &Source{base: clone(snapshot.BaseFiles), head: clone(snapshot.Files), diffs: maps.Clone(snapshot.Diffs)}
+	for name, f := range snapshot.Files {
+		if _, ok := s.head[name]; ok {
+			continue
+		}
+		f.Content = bytes.Clone(f.Content)
+		s.head[name] = f
+		head = append(head, Entry{"head", name, f.Mode, len(f.Content), textSource(f.Content)})
+	}
+	s.index["base"], s.index["head"] = base, head
+	for _, entries := range s.index {
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
+	}
+	return s
 }
 
-// Manifest returns deterministic admitted file metadata, not live checkout paths.
+// Manifest returns an owned copy of the snapshot's sorted path index.
 func (s *Source) Manifest() []Entry {
-	var entries []Entry
-	for _, side := range []string{"base", "head"} {
-		files, _ := s.files(side)
-		for name, file := range files {
-			entries = append(entries, Entry{side, name, file.Mode, len(file.Content), textSource(file.Content)})
-		}
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].Side != entries[j].Side {
-			return entries[i].Side < entries[j].Side
-		}
-		return entries[i].Path < entries[j].Path
-	})
-	return entries
+	base, head := s.index["base"], s.index["head"]
+	out := make([]Entry, 0, len(base)+len(head))
+	return append(append(out, base...), head...)
 }
 
 // Line returns an exact one-based source line without allocating a full line table.

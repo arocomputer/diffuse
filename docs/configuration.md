@@ -1,25 +1,47 @@
 # Configuration
 
-Diffuse stores your reviewer settings in `~/.diffuse/config.toml`
-(`DIFFUSE_HOME` relocates the directory; it must be absolute). Edit the file by hand
-or use `diffuse settings`. Running `diffuse setup` replaces the default reviewer
-and preserves the shortlist, timeout and review models from a valid configuration. The directory is
-created `0700` and the file `0600`, written atomically. Unknown keys are errors, so a typo
-cannot silently change how a review runs, and a config in the old multi-profile format
-says so and asks you to run `diffuse setup`.
+Diffuse stores personal settings in `~/.diffuse/config.json`. Set `DIFFUSE_HOME`
+to an absolute directory to relocate everything. Edit the file directly or
+use `diffuse settings`. Use the [personal JSON schema](config.schema.json)
+for editor completion. A minimal configuration selects a provider and model
+in a single string.
 
-Files in a reviewed repository never configure execution, and known agent-configuration
-paths are withheld from the model. The one repository file Diffuse reads on purpose,
-`.diffuse/rules.md`, is guidance for the reviewer, taken from the base revision
-([usage](usage.md#repository-guidance)); it cannot change how a review runs.
+```json
+{ "model": "chatgpt/gpt-6.1-terra" }
+```
 
-**Upgrading** — Existing `kind = "diffuse"` configurations still load. Other
-reviewer kinds require `diffuse setup --provider <id>`. Existing sign-in files
-are left untouched. Drop `--reviewer diffuse` from scripts and
-remove `verify` from the config. The optional `--verify` flag enables a
-[fresh assessment](usage.md#rechecking-and-verifying) for that run only.
-Personal rules belong in [rules.md](usage.md#personal-rules-and-feedback)
-under the Diffuse home directory. Browser support requires [separate setup](browser.md).
+Use `{"provider":"openai"}` to follow a preset's default model instead.
+Only the first slash separates the provider from the model. Diffuse rejects
+unknown and duplicate keys. Files are written atomically with mode 0600
+under a private directory. `diffuse setup` replaces the default reviewer
+and keeps favorites, timeout, review assignments and context grants.
+
+[Repository configuration](usage.md#context-files) has a separate, restricted
+schema. Repositories can supply instructions and context or add exclusions.
+Only personal settings can authorize destinations or enable experiments.
+
+## Upgrading
+
+Finish active reviews and stop automatic reviews with `diffuse down` before
+upgrading. `diffuse doctor` reports pending moves. A normal command such as
+`diffuse history` migrates the old storage layout. Previews leave files in place.
+Valid `config.toml` settings are converted once, with the original retained.
+Existing JSON takes precedence, including errors. Check for conflicts before
+removing old files. Keep every copy private.
+
+| Previous home entry | Current location |
+| --- | --- |
+| `config.toml` | `config.json` |
+| `chatgpt.key` | ChatGPT session in `auth.json` |
+| `rules.md` | `AGENTS.md` |
+| `reviews/` | `sessions/` |
+| `watch/` | `data/github/` |
+| `videos/` | `data/recordings/` |
+| `cache/` | `data/cache/` |
+
+The GitHub directory contains private machine credentials and pending jobs.
+Only the model catalog cache is disposable. Run `diffuse up` when you want to
+resume automatic reviews.
 
 ## Providers
 
@@ -45,7 +67,7 @@ change the built-in defaults and destinations.
 | `opencode`, `opencode-go` | `OPENCODE_API_KEY` | `claude-sonnet-5-5`, `kimi-k3.1-pro` |
 | `google`, `xai`, `deepseek`, `mistral` | `GOOGLE_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY` | `gemini-4-argon`, `grok-4.7`, `deepseek-v4-pro`, `mistral-large-4` |
 | `ollama`, `lmstudio` | none (a local server on `127.0.0.1`) | name the model you have loaded |
-| `custom` | `api_key_env` (default `DIFFUSE_API_KEY`) | name it, with `--endpoint` (your own Chat Completions URL) |
+| `custom` | `apiKeyEnv` (default `DIFFUSE_API_KEY`) | name it, with `--endpoint` (your own Chat Completions URL) |
 
 Defaults are mid-priced flagship models chosen by hand, not "the newest": the newest tool
 calling model is often the cheapest tier, a free preview or an experiment. The generator
@@ -65,15 +87,15 @@ Choose **Done** or press Esc at the top level to exit.
 2. Choose **Refresh models** to fetch public metadata from models.dev.
    You can do this separately with `diffuse settings --refresh`. No provider
    key or repository content goes to models.dev. The last successful download
-   stays in `~/.diffuse/cache/models.json`. A fresh installation works offline
+   stays in `~/.diffuse/data/cache/models.json`. A fresh installation works offline
    with the built-in choices. ChatGPT choices come from the last sign-in.
 3. Open **Default model**. Type part of a provider or model ID, use ↑ and ↓
    to move and press Enter to switch. Esc clears the search first, then goes
    back. The picker shows hosted providers with a saved key or an environment
    variable. Use `diffuse setup` for a local server or custom URL.
-4. Use **Models** to shorten that list. Space toggles a model and Enter
-   saves the shortlist. Clear every selection to show all connected models.
-   A shortlist never changes the active reviewer or triggers automatic fallback.
+4. Use **Favorites** to shorten that list. Space toggles a model and Enter
+   saves your favorites. Clear every selection to show all connected models.
+   Favorites only affect the picker.
 5. Choose **Review timeout** to change the deadline. **Disconnect a provider**
    removes only its saved entry after confirmation. If an environment key is
    still set, unset it separately.
@@ -81,7 +103,9 @@ Choose **Done** or press Esc at the top level to exit.
 The catalog contributes model IDs, context sizes and reasoning support for
 non-deprecated models with text input, text output and tools. A listed model
 may still be unavailable to your account or incompatible with streaming.
-The picker keeps manually configured and shortlisted IDs available offline.
+The picker keeps manually configured and favorite IDs available offline.
+Favorites appear first with a star. Completed reviews in your
+Diffuse home put recently used models next. This only affects the picker.
 Catalog entries cannot change the endpoint, protocol or credential source.
 
 ## Review models
@@ -92,23 +116,24 @@ model** first. Clear an assignment to use the default for automatic levels or
 the current reviewer for verification.
 
 For example, if your ChatGPT plan lists these models, you can use the following
-settings in `~/.diffuse/config.toml`. Keep top-level settings above the table.
+settings in `~/.diffuse/config.json`.
 
-```toml
-provider = "chatgpt"
-model = "gpt-6.1-terra"
-
-[review_models]
-medium = "chatgpt/gpt-6.2-sol"
-deep = "chatgpt/gpt-6.3-astra"
-verification = "chatgpt/gpt-6.2-sol"
-auto = false
+```json
+{
+  "model": "chatgpt/gpt-6.1-terra",
+  "review": {
+    "medium": "chatgpt/gpt-6.2-sol",
+    "deep": "chatgpt/gpt-6.3-astra",
+    "verification": "chatgpt/gpt-6.2-sol",
+    "auto": false
+  }
+}
 ```
 
 - `diffuse review --level medium` and `--level deep` require an assignment.
   `--level default` pins your usual model. Each pin disables automatic selection.
-- `diffuse review --level auto --dry-run` previews the choice and its reason.
-  Enable **Automatic levels** (`auto = true`) to apply this on every unpinned run.
+- `diffuse review --level auto --dry-run` previews the choice. Add `--verbose` for the reason.
+  Enable **Auto** (`"auto": true`) to apply this on every unpinned run.
   Selection runs locally without a model request. Only disclosed changes count.
   Authentication, authorization, permission, credential and migration path
   components trigger deep review, as do 15 files or 1,000 changed lines.
@@ -120,29 +145,33 @@ auto = false
 
 A model ID starts with the provider and a slash. The remaining model name
 can contain slashes. Each provider uses its own credentials. Only the default
-provider inherits its configured key variable or custom URL. Changing the
-shortlist leaves existing assignments intact. Diffuse checks fixed destinations
+provider inherits its configured key variable or custom URL. Editing favorites
+keeps existing assignments intact. Diffuse checks fixed destinations
 before capture. When selection depends on the change, the chosen reviewer is
 checked after local capture. Preview the destination before
 enabling automation, especially when levels use different providers.
 
+`diffuse status` shows **Auto** for automatic levels or alternate reviewers.
+Only automatic levels and alternatives on eligible providers appear there. Each run shows the single model
+selected for that change. A separate verifier appears only when it runs.
+
 ### Cross-lab review
 
-Use **Cross-lab alternatives** to allow a different lab to review work when
+Use **Alternate reviewers** to allow a different lab to review work when
 the selected reviewer and author appear to come from the same lab. Clear
 the list to disable it. For example, on a multi-lab gateway, add a list
-like this under `[review_models]`, using IDs available on your account.
+like this inside `review`, using IDs available on your account.
 
-```toml
-alternates = ["opencode/claude-sonnet-5-5", "opencode/gpt-6.1-terra"]
-
-[review_models.labs]
-"opencode/team-alias" = "moonshot"
+```json
+{
+  "alternates": ["opencode/claude-sonnet-5-5", "opencode/gpt-6.1-terra"],
+  "labs": { "opencode/team-alias": "moonshot" }
+}
 ```
 
 Diffuse considers alternatives in file order after selecting the level.
 The first known different lab wins, regardless of tier or price. The picker
-keeps existing order and appends new selections in catalog order. Use the
+keeps existing order and appends new selections in picker order. Use the
 optional `labs` table to identify aliases or a new lab by exact model ID.
 For example, GPT and Codex map to `openai`, Claude to `anthropic`, Gemini to
 `google`, Kimi to `moonshot`, Qwen to `alibaba` and GLM to `zai`. The gateway
@@ -183,9 +212,9 @@ Diffuse uses [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sha
 and lists models available to that account. The first login selects the first
 visible model. Use `diffuse setup --provider chatgpt --model <id>` to choose another
 eligible model. Plan requests consume subscription usage. This provider ignores
-API key variables and rejects `api_key_env`. Use `diffuse login openai` for API billing.
+API key variables and rejects `apiKeyEnv`. Use `diffuse login openai` for API billing.
 
-Diffuse saves the session unencrypted in `~/.diffuse/chatgpt.key` with
+Diffuse saves the session unencrypted in `~/.diffuse/auth.json` with
 the private permissions described below. Keep it on this host. Reviews renew
 expiring tokens under a lock. `diffuse doctor` checks the local session offline.
 `diffuse logout chatgpt` requests revocation and clears local tokens even if
@@ -229,11 +258,11 @@ directory uses `0700`. Programs running as you can read every entry.
 Keep it out of shared or synced directories. For encrypted storage, use a
 secret manager and an environment variable. A nonempty environment key
 takes precedence over the saved account. Custom URLs, local providers and
-nonstandard `api_key_env` names use environment variables only.
+nonstandard `apiKeyEnv` names use environment variables only.
 
 If your home directory is a Git checkout, ignore the entire `/.diffuse/`
 directory. Every enclosing repository must ignore the directory and
-credential files (`auth.json` and `chatgpt.key`). Login checks before prompting and before saving. Tracked files
+credential file (`auth.json`). Login checks before prompting and before saving. Tracked files
 are refused even if an ignore rule matches them.
 
 ## Check an account
@@ -280,21 +309,34 @@ The overall review deadline and byte budgets apply to every model.
 Choose a preset or specify a custom Chat Completions URL. Only `custom`
 accepts an endpoint override. A local endpoint may omit a key.
 
-```toml
-# The built-in reviewer with a preset provider
-provider = "openrouter"               # an id from the table above, or "custom"
-models = ["openrouter/anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol"] # optional shortlist
-model = "anthropic/claude-sonnet-5.5" # optional when the provider has a default model
-api_key_env = "OPENROUTER_API_KEY"    # optional; the variable's name, never the key
-timeout = "5m"                        # optional, see below
+```json
+{
+  "model": "openrouter/anthropic/claude-sonnet-5.5",
+  "favorites": ["openrouter/anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol"],
+  "apiKeyEnv": "OPENROUTER_API_KEY",
+  "timeout": "5m"
+}
 ```
 
-```toml
-# The built-in reviewer with your own Chat Completions URL
-provider = "custom"
-endpoint = "http://127.0.0.1:8000/v1/chat/completions"
-model = "my-model"
+```json
+{
+  "model": "custom/my-model",
+  "endpoint": "http://127.0.0.1:8000/v1/chat/completions"
+}
 ```
+
+### Experimental code mode
+
+Set `"experimental": {"codeMode": true}` in personal settings to let the
+reviewer filter a page of search results locally. This is disabled by default.
+The tool interprets up to eight literal filters on contiguous source windows.
+`path` and `skip-path` select files, while `near` and `omit` filter by text.
+For example, `skip-path _test.go` followed by `near Encode(` selects candidate
+serialization paths. A filter can hide important counterexamples.
+
+Each invocation uses one search under the normal tool budget and a two-second
+deadline. The language offers no shell, general-purpose code execution,
+network or host file operations. Only visible complete lines count as evidence.
 
 ## Provider protocols
 
@@ -352,4 +394,4 @@ environment, an isolated temporary `HOME`, no global or system configuration and
 ambient `GIT_*` overrides. Do not put keys in arguments, images, test fixtures or
 manifests.
 
-Review history lives under `~/.diffuse/reviews` ([usage](usage.md#saved-reviews)).
+Review history lives under `~/.diffuse/sessions` ([usage](usage.md#saved-reviews)).

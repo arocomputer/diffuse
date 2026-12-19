@@ -11,12 +11,13 @@ import (
 )
 
 func goMethods(origin *ast.File, decl, receiver, name string) (func(string, []byte) lineMatcher, error) {
-	found := false
+	var signature *ast.FuncType
+	abstract := false
 	for _, node := range origin.Decls {
 		switch d := node.(type) {
 		case *ast.FuncDecl:
 			if d.Recv != nil && len(d.Recv.List) > 0 && d.Name.Name == name && receiverName(d.Recv.List[0].Type) == receiver {
-				found = true
+				signature = d.Type
 			}
 		case *ast.GenDecl:
 			for _, spec := range d.Specs {
@@ -27,15 +28,19 @@ func goMethods(origin *ast.File, decl, receiver, name string) (func(string, []by
 				if iface, ok := typ.Type.(*ast.InterfaceType); ok {
 					for _, field := range iface.Methods.List {
 						if len(field.Names) == 1 && field.Names[0].Name == name {
-							found = true
+							signature, _ = field.Type.(*ast.FuncType)
+							abstract = true
 						}
 					}
 				}
 			}
 		}
 	}
-	if !found {
+	if signature == nil {
 		return nil, fmt.Errorf("no such method or interface member; try symbol")
+	}
+	compatible := func(sig *ast.FuncType) bool {
+		return sig != nil && sig.Params.NumFields() == signature.Params.NumFields() && sig.Results.NumFields() == signature.Results.NumFields()
 	}
 	return func(file string, data []byte) lineMatcher {
 		if !strings.HasSuffix(file, ".go") || !bytes.Contains(data, []byte(name)) || !token.IsExported(name) && path.Dir(file) != path.Dir(decl) {
@@ -50,17 +55,22 @@ func goMethods(origin *ast.File, decl, receiver, name string) (func(string, []by
 		mark := func(id *ast.Ident) { lines[fs.PositionFor(id.Pos(), false).Line-1] = true }
 		markGoUses(f, func(expr ast.Expr) bool {
 			sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
-			return ok && sel.Sel.Name == name
+			if !ok || sel.Sel.Name != name {
+				return false
+			}
+			typ := concreteParameter(f, sel.X)
+			return abstract || typ == "" || typ == receiver
 		}, mark)
 		for n := range ast.Preorder(f) {
 			switch d := n.(type) {
 			case *ast.FuncDecl:
-				if d.Recv != nil && d.Name.Name == name {
+				if d.Recv != nil && len(d.Recv.List) > 0 && d.Name.Name == name && compatible(d.Type) && (abstract || receiverName(d.Recv.List[0].Type) == receiver) {
 					mark(d.Name)
 				}
 			case *ast.InterfaceType:
 				for _, field := range d.Methods.List {
-					if len(field.Names) == 1 && field.Names[0].Name == name {
+					sig, _ := field.Type.(*ast.FuncType)
+					if len(field.Names) == 1 && field.Names[0].Name == name && compatible(sig) {
 						mark(field.Names[0])
 					}
 				}
@@ -68,6 +78,32 @@ func goMethods(origin *ast.File, decl, receiver, name string) (func(string, []by
 		}
 		return func(i int, _ []byte) bool { return lines[i] }
 	}, nil
+}
+
+// concreteParameter rules out an unrelated receiver only when a local
+// declaration proves the parameter has a different concrete type.
+func concreteParameter(f *ast.File, x ast.Expr) string {
+	id, ok := x.(*ast.Ident)
+	if !ok || id.Obj == nil {
+		return ""
+	}
+	field, ok := id.Obj.Decl.(*ast.Field)
+	if !ok {
+		return ""
+	}
+	name := receiverName(field.Type)
+	obj := f.Scope.Lookup(name)
+	if obj == nil {
+		return ""
+	}
+	spec, ok := obj.Decl.(*ast.TypeSpec)
+	if !ok {
+		return ""
+	}
+	if _, ok := spec.Type.(*ast.StructType); ok {
+		return name
+	}
+	return ""
 }
 
 func receiverName(expr ast.Expr) string {

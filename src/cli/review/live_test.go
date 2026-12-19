@@ -9,6 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
+	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/report"
 	"github.com/arocomputer/diffuse/src/harness"
 )
 
@@ -47,5 +49,21 @@ func TestLiveReviewBoundsUntrustedOutput(t *testing.T) {
 				t.Fatalf("wrapped at %d cells: %q", width, line)
 			}
 		}
+	}
+}
+
+func TestTranscriptKeepsOnlyRecentInspectionsAndSelectedModel(t *testing.T) {
+	live := liveReview{term: term.With(io.Discard, true, false)}
+	live.update(harness.Activity{Message: "Still checking."})
+	for _, name := range []string{"old", "one", "two", "three"} {
+		live.update(harness.Activity{Tool: "read", Path: name})
+	}
+	var result engine.ReviewResult
+	result.Profile.Model = "chosen"
+	result.Report.Outcome = report.Completed
+	result.Stats.ElapsedMillis = 32000
+	final := live.transcript(result, 40)
+	if strings.Contains(final, "Still checking") || strings.Contains(final, "old") || strings.Count(final, "Read") != 3 || !strings.Contains(final, "chosen") || !strings.Contains(final, "32s") {
+		t.Fatal(final)
 	}
 }

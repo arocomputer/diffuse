@@ -133,7 +133,7 @@ func TestRecordedBrowserReview(t *testing.T) {
 		t.Fatalf("%d %s %s", status, text, diagnostic)
 	}
 	f := saved.Report.Findings[0]
-	video, err := os.ReadFile(filepath.Join(dir, "videos", f.Recording))
+	video, err := os.ReadFile(filepath.Join(dir, "data", "recordings", f.Recording))
 	if err != nil || len(video) < 1000 || fmt.Sprintf("%x.webm", sha256.Sum256(video)) != f.Recording || outside.Load() || write.Load() {
 		t.Fatalf("recording %v, bytes %d, outside %t, write %t", err, len(video), outside.Load(), write.Load())
 	}

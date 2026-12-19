@@ -23,6 +23,7 @@ GitHub CLI installed.
 
 ```sh
 diffuse status
+diffuse status --watch
 diffuse logs
 diffuse down
 diffuse connect github OWNER/REPO
@@ -46,9 +47,17 @@ approved machine. Use `diffuse up --once` for a single sweep.
 Stop automatic reviews before changing the repository list. Disconnecting
 removes the local selection and its saved approval. The private machine key,
 cached Git objects, recent events and pending results live under
-`~/.diffuse/watch/` (or `$DIFFUSE_HOME/watch/`). Keep this directory private.
+`~/.diffuse/data/github/` (or `$DIFFUSE_HOME/data/github/`). Keep this directory private.
 Disconnecting preserves history and cached data. See
 [housekeeping](usage.md#housekeeping) for removal.
+
+The local dashboard reads `data/github/activity.json`. It shows the active PR and
+selected reviewer, the three most recent publications and hourly publication
+counts for the current hour and the preceding 23 hours. The file contains
+PR titles, repository names, numbers, model IDs, times, states and issue counts.
+It starts collecting when the updated reviewer runs. Failed publication attempts
+do not count. Use `diffuse logs` for errors or [doctor](usage.md#diagnostics)
+to check access.
 
 The watcher checks GitHub directly about a minute after each sweep, using
 conditional requests. It skips drafts and forks and processes one PR at a
@@ -112,7 +121,7 @@ works independently of the shared App.
 Use one reviewed workflow across repositories. Pin the Diffuse version,
 select a provider and give the job access to a repository or organization
 secret limited to participating repositories. Keep review guidance in
-`.diffuse/rules.md` on the base branch. A team that already runs a GitHub
+`.diffuse/AGENTS.md` on the base branch. A team that already runs a GitHub
 App can supply its installation token and set `DIFFUSE_BOT_LOGIN` to its
 bot login. Changing bot identity starts a separate comment history.
 
@@ -125,6 +134,23 @@ the same summary shows a reassessment. Push during a run and verify that
 the old run stops publishing. Also open a ready pull request to check
 the `opened` event. Check permissions and event filters if a run is absent.
 
+## Reading published reviews
+
+`diffuse history` lists locally saved reviews across checkouts, including
+automatic reviews made with the same Diffuse home. This works offline.
+
+Run `diffuse history --github OWNER/REPO` to browse that repository's saved PR
+reviews alongside recent summaries published elsewhere. Diffuse uses
+`GH_TOKEN` or your `gh auth login` session on GitHub.com. Your account needs
+read access to repository issue comments. The command reads up to the 300
+most recently updated issue and PR comments, keeping the latest marked
+summary per PR by Diffuse Agent or GitHub Actions. Older PRs may be absent.
+
+GitHub updates the summary in place. Only saved local runs have full reports
+and earlier versions. Published summaries stay in memory for the session.
+They cannot supply findings or feedback to a model. Press Enter to read one
+in the terminal or `o` to visit its PR.
+
 ## What it posts
 
 - One **summary comment** per pull request, created on the first run and edited in
@@ -135,7 +161,8 @@ the `opened` event. Check permissions and event filters if a run is absent.
   The findings table lists
   priority, failure and a link to the exact source line on the reviewed commit
   (base for removals, head for additions). Previous findings get their own section.
-  Expand **Coverage** for reviewed, partial and withheld paths. The footer
+  “Changes recommended” includes new and persistent issues.
+  Expand **Coverage** for issue counts by file and reviewed, partial and withheld paths. The footer
   identifies the review number and short head SHA.
 - One pull request **review** (event `COMMENT`, never an approval or a change request)
   with one inline comment per *new* finding. Additions use the head line (`RIGHT`)

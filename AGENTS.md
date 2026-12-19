@@ -12,7 +12,6 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 - [docs/usage.md](docs/usage.md), [docs/configuration.md](docs/configuration.md),
   [docs/how-it-works.md](docs/how-it-works.md): the product, as built.
 - [docs/development.md](docs/development.md): commands, tests, CI, releasing.
-- [ROADMAP.md](ROADMAP.md): priorities before release.
 - [src/README.md](src/README.md): where everything lives and what may import what.
 
 ## Where things live
