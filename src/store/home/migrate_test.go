@@ -8,8 +8,12 @@ import (
 )
 
 func TestMigrationResumesWithoutSplittingGitHubHistory(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("DIFFUSE_HOME", dir)
+	base := t.TempDir()
+	t.Setenv("DIFFUSE_HOME", base)
+	dir, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
 	old := filepath.Join(dir, "watch", "git", "17")
 	next := filepath.Join(dir, "data", "github", "git", "17")
 	if err := os.MkdirAll(old, 0700); err != nil {

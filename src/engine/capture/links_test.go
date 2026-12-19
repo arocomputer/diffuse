@@ -10,7 +10,10 @@ import (
 )
 
 func TestLinkPinsOnlyFilteredCommittedContent(t *testing.T) {
-	dir := fixture(t)
+	dir, err := filepath.EvalSymlinks(fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(filepath.Join(dir, ".diffuse"), 0700); err != nil {
 		t.Fatal(err)
 	}

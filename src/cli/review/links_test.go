@@ -12,7 +12,8 @@ import (
 
 func TestPreviewRequiresEveryLinkedDestination(t *testing.T) {
 	isolatedHome(t)
-	root, client := fixture(t), fixture(t)
+	root := fixtureGit(t, fixture(t), "rev-parse", "--show-toplevel")
+	client := fixtureGit(t, fixture(t), "rev-parse", "--show-toplevel")
 	t.Chdir(root)
 	if err := os.Mkdir(".diffuse", 0700); err != nil {
 		t.Fatal(err)
