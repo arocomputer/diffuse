@@ -1,4 +1,4 @@
-package watch
+package runner
 
 import (
 	"crypto/ed25519"
@@ -6,12 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/report"
@@ -38,10 +42,14 @@ func TestRegistrationKeepsMachineKeyLocalAndStable(t *testing.T) {
 	t.Setenv("DIFFUSE_HOME", dir)
 	t.Setenv("GH_TOKEN", "local-only")
 	var assertion string
+	accepted := false
 	revoked := false
 	stub(t, func(req *http.Request) (*http.Response, error) {
 		auth := req.Header.Get("Authorization")
 		if req.URL.String() == exchange && strings.HasPrefix(auth, "Machine ") {
+			if !accepted {
+				return response(401, ""), nil
+			}
 			assertion = strings.TrimPrefix(auth, "Machine ")
 			return response(200, `{"token":"write","login":"sample[bot]"}`), nil
 		}
@@ -54,16 +62,15 @@ func TestRegistrationKeepsMachineKeyLocalAndStable(t *testing.T) {
 		}
 		return response(200, `{"id":42,"full_name":"org/project","owner":{"id":3}}`), nil
 	})
-	args := []string{"connect", "github", "org/project"}
-	var out strings.Builder
-	if err := command(args, &out); err != nil || assertion != "" {
-		t.Fatalf("local registration: %v", err)
-	}
-	first := out.String()
-	if err := command(args, &out); err != nil || !revoked {
-		t.Fatalf("verification: %v, revoked %t", err, revoked)
-	}
 	path := filepath.Join(dir, "watch")
+	first, err := Connect(t.Context(), path, "org/project", false)
+	if err == nil || first == "" {
+		t.Fatal("unexpected enrollment")
+	}
+	accepted = true
+	if _, err := Connect(t.Context(), path, "org/project", false); err != nil || !revoked {
+		t.Fatal("authorization check failed")
+	}
 	m, err := load(path)
 	if err != nil || len(m.Repos) != 1 {
 		t.Fatalf("registration: %v", err)
@@ -202,5 +209,57 @@ func TestRetryPublishesSavedReviewWithoutRunningModelOrDuplicatingSummary(t *tes
 	next, err := loadJob(path, p)
 	if err != nil || next.Published || next.Pending != nil {
 		t.Fatal("old result followed a new head")
+	}
+}
+
+func TestAdminApprovalUsesRegisteredSigningKeyAndBindsMachine(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring := agent.NewKeyring()
+	if err := ring.Add(agent.AddedKey{PrivateKey: key}); err != nil {
+		t.Fatal(err)
+	}
+	sshKey, err := ssh.NewPublicKey(key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	socket, err := net.Listen("unix", "agent.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	t.Setenv("SSH_AUTH_SOCK", "agent.sock")
+	go func() {
+		c, err := socket.Accept()
+		if err == nil {
+			defer c.Close()
+			agent.ServeAgent(ring, c)
+		}
+	}()
+	stub(t, func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/user":
+			return response(200, `{"login":"octo","id":91}`), nil
+		case "/users/octo/ssh_signing_keys":
+			return response(200, fmt.Sprintf(`[{"key":%q}]`, ssh.MarshalAuthorizedKey(sshKey))), nil
+		default:
+			t.Fatal("unexpected API request")
+			return nil, nil
+		}
+	})
+	r := repo{ID: 42, Name: "org/project"}
+	r.Owner.ID = 3
+	public, machineKey, _ := ed25519.GenerateKey(nil)
+	proof, err := r.approve(t.Context(), "fixture", machineKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := exchange + "\norg/project\n3\n42\nocto\n91\n" + encode(public)
+	signature, err := base64.RawURLEncoding.DecodeString(proof.Signature)
+	if err != nil || !ed25519.Verify(key.Public().(ed25519.PublicKey), []byte(message), signature) {
+		t.Fatal("invalid administrator approval")
 	}
 }

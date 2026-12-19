@@ -27,7 +27,7 @@ var catalog = []command{
 	{"logs", "show review activity", nil, nil, nil},
 	{"stop", "stop automatic reviews", nil, nil, nil},
 	{"settings", "manage reviewer settings", []string{"--refresh"}, nil, nil},
-	{"setup", "configure the model provider", []string{"--provider", "--model", "--endpoint"}, nil, map[string][]string{
+	{"setup", "configure reviews and GitHub", []string{"--provider", "--model", "--endpoint"}, nil, map[string][]string{
 		"--provider": providerChoices(),
 	}},
 	{"review", "review your changes", reviewFlagNames, []string{"show", "feedback"}, map[string][]string{

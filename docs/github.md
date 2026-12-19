@@ -6,40 +6,49 @@ publish directly to GitHub.
 
 ## Review on your machine
 
-This pilot needs an approved machine and the shared **Diffuse Agent** App
-installed on the selected repository. Use a trusted Linux or macOS host
-with Git, Bun and your usual Diffuse provider configuration. The machine
-does not need GitHub Actions, an inbound port or its own GitHub App.
+Install the shared [Diffuse Agent](https://github.com/apps/diffuse-agent) on
+the selected repository. The current deployment accepts one trusted GitHub
+installation. Use a trusted Linux or macOS account with Git, Bun and the
+GitHub CLI installed.
 
-1. Run `diffuse doctor` under the account that will run reviews. For example,
-   use `diffuse login opencode-go` if that is your provider and it needs setup.
-2. Sign in locally with `gh auth login --hostname github.com --web`. On a
-   headless machine, open the device link on another computer. Alternatively,
-   supply a repository-scoped `GH_TOKEN` with Contents and Pull requests read
-   access. Keep this credential on the machine.
-3. Run `diffuse connect github OWNER/REPO` for each selected repository.
-   Send the **public** approval to the [App operator](#machine-approval).
-   Once approved, repeat the command. Diffuse verifies access by requesting
-   and immediately revoking a bot token without running a model or posting.
-4. Run `diffuse start --once` to review eligible open PRs, including existing
-   ones. This can incur provider charges and publish to GitHub.
-   Use `diffuse start` for ongoing reviews or `diffuse start --foreground`
-   under a service manager. Background mode lasts until stopped or the host
-   exits. Use a service manager for automatic restarts after reboot.
+1. Run `diffuse setup`. Keep your current provider or choose one and sign in.
+   Select **Automatic** and sign in to GitHub if prompted. On a server, open
+   the device link on another computer.
+2. Choose a repository. If prompted, [approve the machine](#machine-approval).
+   Diffuse tests publishing access by requesting and immediately revoking a
+   bot token. This step makes no model calls and publishes nothing.
+3. Select **Start now** or run `diffuse start` later. This enables reviews for
+   **all connected repositories**, including eligible PRs already open.
+   Reviews can incur provider charges and publish to GitHub.
 
 ```sh
 diffuse status
 diffuse logs
 diffuse stop
+diffuse connect github OWNER/REPO
 diffuse disconnect github OWNER/REPO
 ```
 
-Stop the watcher before changing the repository list. Disconnecting removes
-the local selection. Ask the operator to remove the corresponding approval
-as well. The private machine key, cached Git objects, recent events and pending
-results live under `~/.diffuse/watch/` (or `$DIFFUSE_HOME/watch/`).
-Keep this directory private. Disconnecting preserves local history and
-cached data. See [housekeeping](usage.md#housekeeping) for removal.
+`diffuse start` installs and enables a user service running the same binary
+with `start --foreground`. On Linux, systemd starts `diffuse.service` with
+your user manager. Use a persistent user manager (lingering) to run after
+logout and at boot. On macOS, launchd loads `computer.aro.diffuse` at login
+in your GUI session. Both restart on failure. `diffuse stop` disables
+automatic startup. Stop and start again after replacing the binary.
+
+Use saved provider credentials and GitHub CLI sign-in for background
+reviews. Service definitions record executable locations and the Diffuse
+home. They never copy shell credentials. In containers or under another
+supervisor, run `diffuse start --foreground` directly. A repository-scoped
+`GH_TOKEN` with Contents and Pull requests read access works for an already
+approved machine. Use `diffuse start --once` for a single sweep.
+
+Stop automatic reviews before changing the repository list. Disconnecting
+removes the local selection and its saved approval. The private machine key,
+cached Git objects, recent events and pending results live under
+`~/.diffuse/watch/` (or `$DIFFUSE_HOME/watch/`). Keep this directory private.
+Disconnecting preserves history and cached data. See
+[housekeeping](usage.md#housekeeping) for removal.
 
 The watcher checks GitHub directly about a minute after each sweep, using
 conditional requests. It skips drafts and forks and processes one PR at a
@@ -59,25 +68,41 @@ A lost response after GitHub accepts a write can still cause a repeated check.
 
 ### Machine approval
 
-For the App operator only. Verify the machine and repository with the
-repository administrator through a trusted channel. Compare the numeric
-owner and repository IDs with GitHub and verify the public key on the
-intended machine. Never approve an unsolicited registration.
+Only approve trusted machines. A connected machine can publish as the shared
+bot throughout the selected repository. A stolen copy of its identity and
+approval can do the same until access is revoked.
 
-Merge each approved entry into the `MACHINE_KEYS` JSON text variable on
-the `diffuse` Worker. Each repository has one approved machine. The value
-is `owner ID:repository ID:base64url public key`. Use the exact repository
-name and case from the registration. The existing `INSTALLATION_ID` must
-also match. Remove the entry to revoke new exchanges. An issued token can
-remain valid for up to an hour.
+**GitHub administrators.** Select **Sign with SSH** to approve this machine
+with an Ed25519 [GitHub signing key](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account)
+loaded in your SSH agent. The agent signs the exchange URL, repository,
+owner and repository IDs, approver login and ID, and machine public key.
+The private signing key stays with your SSH agent. The machine keeps the
+signed approval and needs the agent only during enrollment.
 
-A machine signs a one-minute assertion with Ed25519. The Worker verifies the
-signature, audience, repository and owner, rejects reused assertions, checks
-the live installation and grants PR and Checks write access to that repository
-only. The watcher requests revocation after each attempt. A trusted machine can
-act as the bot throughout the repository. Do not approve untrusted machines.
-The Worker receives no provider credentials, personal GitHub tokens, code or
-findings.
+The Worker rechecks the repository identity, administrator role and registered
+signing key on each exchange. Its `APPROVALS` rate limit allows ten
+administrator-based exchanges per minute per client IP at each Cloudflare
+location. Explicit machine pins and Actions use independent authentication. To revoke access, remove the signing key
+from GitHub, remove the administrator role or remove the repository from the
+App installation. These changes can affect other machines. Disconnecting
+locally cannot revoke a copied approval.
+
+**App operator.** For machines without a signing key, choose **Request
+approval** and share the public registration with the operator. Verify the
+machine and numeric owner and repository IDs with the administrator over
+a trusted channel. Merge the entry into the Worker's `MACHINE_KEYS` JSON
+text variable. The value is `owner ID:repository ID:base64url public key`.
+Repeat `diffuse connect github OWNER/REPO` to verify. An explicit entry
+takes precedence over administrator approval. Set its value to `disabled`
+to block machine access to that repository. Removing an entry allows fresh
+or existing administrator approvals again.
+
+Every exchange requires a fresh, single-use Ed25519 assertion valid for
+one minute. The Worker checks the installation and grants PR and Checks
+write access only to the selected repository. Diffuse requests revocation
+after each attempt. Issued tokens can remain valid for up to an hour.
+The Worker receives no personal GitHub tokens, provider credentials,
+reviewed source or findings.
 
 ## Connecting a team
 
@@ -283,7 +308,7 @@ not start the build, upload recordings or give the browser the GitHub token.
 
 ## Optional Diffuse GitHub App
 
-The pilot supports one trusted installation of **Diffuse Agent**. The App
+The Worker supports one trusted installation of **Diffuse Agent**. The App
 operator [configures the App](#configure-the-app) once. Teams can then use
 [an approved machine](#review-on-your-machine) or the
 [reusable workflow](../.github/workflows/review.yml) to publish as the bot.
@@ -337,9 +362,9 @@ These steps are for the shared App operator. Teams install the existing App.
      wrangler secret put APP_PRIVATE_KEY --config src/services/wrangler.jsonc
    ```
 
-3. For machine reviews, set [`MACHINE_KEYS`](#machine-approval).
+3. For machine reviews, see [machine approval](#machine-approval).
    For Actions, set `WORKFLOW_SHA` to the reviewed 40-character commit
-   of the reusable workflow. Leave unused methods unset.
+   of the reusable workflow. Leave `WORKFLOW_SHA` unset to disable Actions exchanges.
 4. Exercise a disposable PR using the checks in [Connecting a team](#connecting-a-team).
    Verify the bot login, revocation, removal and suspension before expanding
    access. Remove `WORKFLOW_SHA` to disable new Actions exchanges. Revoke existing

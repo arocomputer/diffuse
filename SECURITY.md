@@ -17,7 +17,9 @@ Local reviews never contact the App service. The opt-in [machine watcher](docs/g
 uses `api.aro.computer/diffuse/github/token` for a repository-scoped bot token.
 Keep source, findings, provider credentials and personal GitHub tokens out of
 this exchange. Approve only trusted machines. A machine key authorizes requests
-for repository-wide PR and check writes until the operator revokes its approval.
+for repository-wide PR and check writes while its [approval](docs/github.md#machine-approval) remains valid.
+An SSH approval depends on the administrator retaining their role and signing key.
+Disconnecting locally does not invalidate stolen copies.
 Protect the watch directory as you would a private clone and a signing key. There is no
 published v2 release/support matrix or bug bounty.
 Do not infer a response-time SLA from these reporting instructions.

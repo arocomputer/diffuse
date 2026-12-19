@@ -9,6 +9,9 @@
     { "pattern": "api.aro.computer/diffuse", "zone_name": "aro.computer" },
     { "pattern": "api.aro.computer/diffuse/*", "zone_name": "aro.computer" }
   ],
+  "ratelimits": [
+    { "name": "APPROVALS", "namespace_id": "1086", "simple": { "limit": 10, "period": 60 } }
+  ],
   "durable_objects": { "bindings": [{ "name": "TICKETS", "class_name": "Ticket" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ticket"] }],
   "observability": { "enabled": true, "redact_query_string": true }

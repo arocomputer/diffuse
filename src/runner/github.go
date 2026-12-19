@@ -1,5 +1,5 @@
-// Package watch runs GitHub reviews on the operator's machine.
-package watch
+// Package runner runs GitHub reviews on the operator's machine.
+package runner
 
 import (
 	"context"
@@ -23,6 +23,9 @@ import (
 const api = "https://api.github.com"
 const exchange = "https://api.aro.computer/diffuse/github/token"
 
+// ErrUnapproved indicates the App needs an administrator approval.
+var ErrUnapproved = errors.New("machine approval required")
+
 var client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func credential(ctx context.Context) (string, error) {
@@ -45,11 +48,15 @@ func encode(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 func (r repo) assertion(key ed25519.PrivateKey, now time.Time) string {
 	var nonce [16]byte
 	rand.Read(nonce[:])
-	claims, _ := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"sub": r.Name, "aud": exchange, "jti": encode(nonce[:]),
 		"iat": now.Unix(), "exp": now.Unix() + 60,
 		"repository_id": fmt.Sprint(r.ID), "repository_owner_id": fmt.Sprint(r.Owner.ID),
-	})
+	}
+	if r.Approval != nil {
+		payload["approval"] = r.Approval
+	}
+	claims, _ := json.Marshal(payload)
 	unsigned := encode([]byte(`{"alg":"EdDSA","typ":"JWT"}`)) + "." + encode(claims)
 	return unsigned + "." + encode(ed25519.Sign(key, []byte(unsigned)))
 }
@@ -64,6 +71,9 @@ func (r repo) grant(ctx context.Context, key ed25519.PrivateKey) (github.Target,
 		return github.Target{}, errors.New("cannot reach Diffuse Agent")
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == 401 || resp.StatusCode == 403 && r.Approval != nil {
+		return github.Target{}, ErrUnapproved
+	}
 	if resp.StatusCode != 200 {
 		return github.Target{}, fmt.Errorf("Diffuse Agent HTTP %d, check installation and machine approval", resp.StatusCode)
 	}
@@ -182,4 +192,29 @@ func fetch(ctx context.Context, dir, token, name, base, head string) error {
 		return err
 	}
 	return run("update-ref", "--no-deref", "HEAD", head)
+}
+
+// CheckGitHub checks local GitHub authentication without returning credentials.
+func CheckGitHub(ctx context.Context) error {
+	_, err := credential(ctx)
+	return err
+}
+
+// Choices returns recently active repositories visible to the local GitHub account.
+func Choices(ctx context.Context) ([]string, error) {
+	token, err := credential(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var list []repo
+	if _, _, err := get(ctx, token, "/user/repos?sort=pushed&per_page=100", "", &list); err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, r := range list {
+		if ValidName(r.Name) {
+			names = append(names, r.Name)
+		}
+	}
+	return names, nil
 }

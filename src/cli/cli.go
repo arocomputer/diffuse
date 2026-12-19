@@ -32,7 +32,7 @@ func help(out io.Writer) {
 	row("login", "Connect a provider")
 	row("logout", "Disconnect a provider")
 	row("settings", "Models, accounts and timeout")
-	row("setup", "Configure a reviewer")
+	row("setup", "Configure reviews and GitHub")
 	t.Blank()
 	row("doctor", "Check configuration")
 	row("paths", "Local files and sizes")
@@ -54,7 +54,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"logs":        watch.Run,
 	"stop":        watch.Run,
 	"settings":    manage.Run,
-	"setup":       manage.Run,
+	"setup":       setup,
 	"login":       manage.Run,
 	"logout":      manage.Run,
 	"doctor":      manage.Run,

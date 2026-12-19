@@ -38,7 +38,7 @@ require streaming and tool calls. The CLI embeds the TypeScript worker. The
 [CI job](docs/github.md) needs Bun and no package install in the reviewed source.
 
 For automatic PR reviews on a trusted machine, see the
-[Diffuse Agent pilot](docs/github.md#review-on-your-machine). It uses the
+[Diffuse Agent setup](docs/github.md#review-on-your-machine). It uses the
 machine's existing provider settings. [Running in CI](docs/github.md#workflow)
 is a separate option.
 

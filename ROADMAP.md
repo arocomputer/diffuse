@@ -27,8 +27,10 @@ permissions, draft and ready events, inline placement, deduplication on rerun,
 reassessment after a fix and stale head handling. A scripted provider kept
 the model responses deterministic. The runs used the workflow token.
 
-Pilot [automatic reviews on one trusted machine](docs/github.md#review-on-your-machine)
-with the shared GitHub App. Verify sign-in, publication, restart recovery and
-revocation on a disposable PR before expanding access. Replace operator key
-approval with verified administrator enrollment before opening registration
-to other organizations. Keep [CI](docs/github.md#workflow) optional.
+[Automatic reviews](docs/github.md#review-on-your-machine) use the same review engine
+on a trusted machine. [PR #87](https://github.com/arocomputer/diffuse/pull/87)
+verified draft handling, inline reporting, duplicate suppression and reassessment
+through the shared App. The operator approved that machine directly.
+
+Before expanding beyond one installation, verify administrator enrollment and
+revocation on a second trusted machine. Keep [CI](docs/github.md#workflow) optional.

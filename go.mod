@@ -10,6 +10,7 @@ require (
 	github.com/arocomputer/ai/go v0.0.0-20261218031804-e71d4190ab80
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 )

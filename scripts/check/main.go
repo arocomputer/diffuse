@@ -140,8 +140,10 @@ var imports = map[string][]string{
 	"publish/github": {"engine", "engine/report"},
 	"cli/term":       {},
 	"cli/review":     {"store/home", "cli/term", "cli/manage", "harness", "engine", "engine/report", "engine/capture", "publish/github", "store/config", "store/reviews"},
-	"cli/manage":     {"cli/term", "harness", "store/config", "store/home"},
-	"cli/watch":      {"cli/review", "cli/term", "store/home", "store/config", "engine", "engine/report", "publish/github"},
+	"cli/manage":     {"cli/service", "cli/term", "harness", "store/config", "store/home"},
+	"cli/watch":      {"cli/review", "cli/term", "store/home", "store/config", "runner", "cli/service"},
+	"cli/service":    {"store/home"},
+	"runner":         {"store/home", "engine", "engine/report", "publish/github"},
 	"cli/complete":   {"store/config"},
 	"cli":            nil,
 }

@@ -1,4 +1,4 @@
-package watch
+package runner
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/arocomputer/diffuse/src/cli/review"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/report"
 	"github.com/arocomputer/diffuse/src/publish/github"
@@ -50,9 +49,10 @@ func loadJob(path string, p github.Pull) (job, error) {
 }
 
 type runner struct {
-	dir string
-	key ed25519.PrivateKey
-	log func(string, ...any)
+	review Review
+	dir    string
+	key    ed25519.PrivateKey
+	log    func(string, ...any)
 }
 
 func (r repo) current(ctx context.Context, token string, p github.Pull) error {
@@ -120,7 +120,7 @@ func (w runner) process(ctx context.Context, r repo, p github.Pull, token, path 
 		if err := r.current(work, token, p); err != nil {
 			return err
 		}
-		result, err := review.Pull(work, dir, j.Base, target)
+		result, err := w.review(work, dir, j.Base, target)
 		if work.Err() != nil {
 			return errChanged
 		}
@@ -251,4 +251,25 @@ func (w runner) loop(ctx context.Context, repos []repo, once bool) error {
 		case <-time.After(delay):
 		}
 	}
+}
+
+// Review evaluates one pinned pull request. Publication belongs to the runner.
+type Review func(context.Context, string, string, github.Target) (engine.ReviewResult, error)
+
+// Run processes configured repositories serially until cancellation or a single sweep.
+// The caller holds the machine lock for the duration.
+func Run(ctx context.Context, dir string, once bool, review Review, log func(string, ...any)) error {
+	m, err := load(dir)
+	if err != nil {
+		return err
+	}
+	if len(m.Repos) == 0 {
+		return errors.New("run diffuse setup first")
+	}
+	w := runner{dir: dir, key: ed25519.NewKeyFromSeed(m.Seed), log: log, review: review}
+	for _, r := range m.Repos {
+		log("Watching %s", r.Name)
+	}
+	defer log("Stopped")
+	return w.loop(ctx, m.Repos, once)
 }

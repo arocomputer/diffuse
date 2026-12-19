@@ -26,7 +26,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 | Change review tools | `src/harness/tools/` |
 | Drive a disposable test site | [browser guide](docs/browser.md) and `src/harness/tools/browser.go` |
 | Publish findings on a PR | `src/publish/github/` |
-| Run automatic reviews on a machine | `src/cli/watch/` and the [machine pilot](docs/github.md#review-on-your-machine) |
+| Run automatic reviews on a machine | `src/runner/`, `src/cli/service/` and the [machine guide](docs/github.md#review-on-your-machine) |
 | Change the GitHub App endpoints | `src/services/` and [Worker operations](docs/github.md#worker-operations) |
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root

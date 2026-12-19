@@ -1,20 +1,22 @@
 package watch
 
 import (
+	"bytes"
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/arocomputer/diffuse/src/cli/review"
+	"github.com/arocomputer/diffuse/src/cli/service"
 	"github.com/arocomputer/diffuse/src/cli/term"
+	"github.com/arocomputer/diffuse/src/runner"
 	"github.com/arocomputer/diffuse/src/store/config"
 	"github.com/arocomputer/diffuse/src/store/home"
 )
@@ -40,7 +42,7 @@ func command(args []string, out io.Writer) error {
 			}
 			args = append(args, name)
 		}
-		if len(args) != 3 || args[1] != "github" || !validName(args[2]) {
+		if len(args) != 3 || args[1] != "github" || !runner.ValidName(args[2]) {
 			return fmt.Errorf("usage: diffuse %s github OWNER/REPO", op)
 		}
 	case "start":
@@ -73,24 +75,24 @@ func command(args []string, out io.Writer) error {
 		_, err = out.Write(data)
 		return err
 	}
-	var lock *os.File
-	child := op == "start --foreground" && os.Getenv("DIFFUSE_START_PIPE") == "3"
-	if child {
-		syscall.CloseOnExec(4)
-		lock = os.NewFile(4, "watch")
-		here, err := os.Stat(dir)
-		if lock == nil || err != nil {
-			return errors.New("missing startup lock")
-		}
-		inherited, err := lock.Stat()
-		if err != nil || !os.SameFile(here, inherited) {
-			return errors.New("invalid startup lock")
-		}
-	} else {
-		lock, err = os.Open(dir)
+	if op == "start" || op == "stop" || op == "connect" || op == "disconnect" {
+		control, err := os.Open(base)
 		if err != nil {
 			return err
 		}
+		defer control.Close()
+		if err := syscall.Flock(int(control.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			return errors.New("another Diffuse setup or service change is in progress")
+		}
+	}
+	if op == "stop" {
+		if err := service.Stop(base); err != nil {
+			return err
+		}
+	}
+	lock, err := os.Open(dir)
+	if err != nil {
+		return err
 	}
 	defer lock.Close()
 	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
@@ -116,20 +118,13 @@ func command(args []string, out io.Writer) error {
 		}
 		return errors.New("shutdown still pending, check diffuse status")
 	}
-	m, err := load(dir)
+
+	names, err := runner.Repositories(dir)
 	if err != nil {
 		return err
 	}
 	if op == "status" {
-		label := "Stopped"
-		if busy {
-			label = "Running"
-		}
-		fmt.Fprintln(out, "  "+label)
-		for _, r := range m.Repos {
-			fmt.Fprintln(out, "  "+r.Name)
-		}
-		return nil
+		return status(base, logs, names, busy, out)
 	}
 	if busy {
 		return errors.New("Diffuse is running, use diffuse stop first")
@@ -137,42 +132,42 @@ func command(args []string, out io.Writer) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if op == "connect" {
-		return m.connect(ctx, dir, args[2], out)
+		return connect(ctx, dir, args[2], out)
 	}
 	if op == "disconnect" {
-		for i, r := range m.Repos {
-			if strings.EqualFold(args[2], r.Name) {
-				m.Repos = append(m.Repos[:i], m.Repos[i+1:]...)
-				if err := write(filepath.Join(dir, "machine.key"), m); err != nil {
-					return err
-				}
-				fmt.Fprintln(out, "  Stopped watching "+r.Name+". Revoke its machine approval with the App operator.")
-				return nil
-			}
-		}
-		return errors.New("repository is not connected")
-	}
-	if !child {
-		if err := os.Remove(stop); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := runner.Disconnect(dir, args[2]); err != nil {
 			return err
 		}
+		fmt.Fprintln(out, "  Disconnected "+args[2]+". Revoke the machine approval separately.")
+		return nil
 	}
-	if len(m.Repos) == 0 {
-		return errors.New("run diffuse connect github OWNER/REPO first")
-	}
-	if _, err := config.Current(); err != nil {
+	if err := os.Remove(stop); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if op == "start" {
-		if _, err := credential(ctx); err != nil {
-			return err
-		}
-		return detach(dir, lock, out)
+	if len(names) == 0 {
+		return errors.New("run diffuse setup first")
 	}
-	return serve(ctx, cancel, m, dir, logs, out, op)
+	if op == "start" {
+		return start(ctx, base, dir, lock, out)
+	}
+	return serve(ctx, cancel, dir, logs, out, op)
 }
 
-func serve(ctx context.Context, cancel context.CancelFunc, m machine, dir, logs string, out io.Writer, op string) error {
+func preflight(ctx context.Context) error {
+	settings, err := config.Current()
+	if err != nil {
+		return err
+	}
+	if settings.NeedsKey() {
+		key, _, err := settings.Credential()
+		if err != nil || key == "" {
+			return errors.New("sign in with diffuse login or configure the provider for this process")
+		}
+	}
+	return runner.CheckGitHub(ctx)
+}
+
+func serve(ctx context.Context, cancel context.CancelFunc, dir, logs string, out io.Writer, op string) error {
 	stop := filepath.Join(dir, "stop")
 	go func() {
 		tick := time.NewTicker(time.Second)
@@ -200,53 +195,104 @@ func serve(ctx context.Context, cancel context.CancelFunc, m machine, dir, logs 
 			fmt.Fprintln(out, "Cannot write events log")
 		}
 	}
-	w := runner{dir: dir, key: ed25519.NewKeyFromSeed(m.Seed), log: log}
-	if os.Getenv("DIFFUSE_START_PIPE") == "3" && op == "start --foreground" {
-		os.Unsetenv("DIFFUSE_START_PIPE")
-		ready := os.NewFile(3, "ready")
-		if ready == nil {
-			return errors.New("missing startup pipe")
+	ready := filepath.Join(dir, "ready")
+	if err := preflight(ctx); err != nil {
+		if op == "start --foreground" {
+			home.WriteFile(ready, []byte("failed"))
 		}
-		_, err := ready.Write([]byte{1})
-		ready.Close()
-		if err != nil {
+		log("%v", err)
+		return err
+	}
+	if op == "start --foreground" {
+		if err := home.WriteFile(ready, []byte("ready")); err != nil {
 			return err
 		}
+		defer os.Remove(ready)
 	}
-	for _, r := range m.Repos {
-		log("Watching %s", r.Name)
-	}
-	defer log("Stopped")
-	return w.loop(ctx, m.Repos, op == "start --once")
+	return runner.Run(ctx, dir, op == "start --once", review.Pull, log)
 }
 
-func detach(dir string, lock *os.File, out io.Writer) error {
-	exe, err := os.Executable()
+func status(base, logs string, names []string, busy bool, out io.Writer) error {
+	enabled, err := service.Enabled(base)
 	if err != nil {
 		return err
 	}
-	rd, wr, err := os.Pipe()
-	if err != nil {
-		return err
+	state := "Stopped"
+	if busy {
+		state = "Running"
 	}
-	defer rd.Close()
-	cmd := exec.Command(exe, "start", "--foreground")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Dir = dir
-	cmd.ExtraFiles = []*os.File{wr, lock}
-	cmd.Env = append(os.Environ(), "DIFFUSE_START_PIPE=3")
-	err = cmd.Start()
-	wr.Close()
-	if err != nil {
-		return err
+	if enabled && !busy {
+		state = "Service unavailable"
 	}
-	rd.SetReadDeadline(time.Now().Add(15 * time.Second))
-	if _, err := io.ReadFull(rd, make([]byte, 1)); err != nil {
-		cmd.Process.Kill()
-		cmd.Wait()
-		return errors.New("startup failed, try diffuse start --foreground")
+	t := term.New(out)
+	t.Say("  %s", state)
+	if settings, err := config.Current(); err == nil {
+		t.Say("  %s", term.Text(settings.Provider+" · "+settings.Model))
 	}
-	cmd.Process.Release()
-	fmt.Fprintln(out, "  Diffuse started")
+	for _, name := range names {
+		t.Say("  %s", name)
+	}
+	data, err := home.ReadFile(logs, 1<<20)
+	if err == nil && len(bytes.TrimSpace(data)) > 0 {
+		lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+		last := string(lines[len(lines)-1])
+		if !strings.HasSuffix(last, "  Stopped") {
+			t.Say("  %s", t.Dim(term.Text(last)))
+		}
+	}
 	return nil
+}
+
+func connect(ctx context.Context, dir, name string, out io.Writer) error {
+	t := term.New(out)
+	approval, err := runner.Connect(ctx, dir, name, false)
+	if errors.Is(err, runner.ErrUnapproved) && t.Interactive() && term.Interactive() {
+		choice, selectErr := t.Select("Approve this machine for "+name+"?", []term.Choice{
+			{Label: "Sign with SSH", Detail: "Use your GitHub administrator signing key"},
+			{Label: "Request approval", Detail: "Show the public registration for the App operator"},
+		}, 0, os.Stdin)
+		if selectErr != nil {
+			return selectErr
+		}
+		if choice == 0 {
+			approval, err = runner.Connect(ctx, dir, name, true)
+		}
+	}
+	if err == nil {
+		t.OK("Connected", name)
+	} else if approval != "" {
+		t.Say("  Public approval for the App operator  %s", approval)
+	}
+	return err
+}
+
+func start(ctx context.Context, base, dir string, lock *os.File, out io.Writer) error {
+	if err := preflight(ctx); err != nil {
+		return err
+	}
+	ready := filepath.Join(dir, "ready")
+	if err := os.Remove(ready); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := lock.Close(); err != nil {
+		return err
+	}
+	if err := service.Start(base); err != nil {
+		return err
+	}
+	for range 300 {
+		select {
+		case <-ctx.Done():
+			return errors.Join(ctx.Err(), service.Stop(base))
+		case <-time.After(100 * time.Millisecond):
+		}
+		if data, err := home.ReadFile(ready, 64); err == nil {
+			if string(data) == "ready" {
+				fmt.Fprintln(out, "  Diffuse started")
+				return nil
+			}
+			break
+		}
+	}
+	return errors.Join(errors.New("startup failed, check diffuse logs or try diffuse start --foreground"), service.Stop(base))
 }

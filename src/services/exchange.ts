@@ -1,4 +1,5 @@
 // Exchange a pinned machine or GitHub-hosted review identity for one repository's publishing token.
+import { approval, type Admin } from "./approval.js"
 import { createRemoteJWKSet, importJWK, importPKCS8, jwtVerify, SignJWT } from "jose"
 
 const issuer = "https://token.actions.githubusercontent.com"
@@ -12,6 +13,7 @@ export type App = {
   INSTALLATION_ID?: string
   WORKFLOW_SHA?: string
   MACHINE_KEYS?: string
+  APPROVALS?: { limit(input: { key: string }): Promise<{ success: boolean }> }
   TICKETS?: { getByName(name: string): { fetch(url: string): Promise<Response> } }
 }
 
@@ -68,16 +70,17 @@ async function identity(jwt: string, sha: string) {
     !Number.isSafeInteger(Number(p.repository_id))
   )
     return null
-  return { jti: p.jti, repo: p.repository, id: Number(p.repository_id), owner: p.repository_owner_id }
+  return { jti: p.jti, repo: p.repository, id: Number(p.repository_id), owner: p.repository_owner_id, admin: undefined }
 }
 
 async function machine(request: Request, jwt: string, approvals: string) {
   const repo = request.headers.get("X-Diffuse-Repository")
-  if (!repo || !/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return null
-  const pin = JSON.parse(approvals)[repo]
-  if (typeof pin !== "string" || !/^[1-9]\d*:[1-9]\d*:[A-Za-z0-9_-]{43}$/.test(pin)) return null
-  const [owner, id, x] = pin.split(":")
-  if (!Number.isSafeInteger(Number(id))) return null
+  if (!repo || !/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(repo) || /\/\.{1,2}$/.test(repo)) return null
+  const pins = JSON.parse(approvals)
+  const pin = Object.entries(pins).find(([name]) => name.toLowerCase() === repo.toLowerCase())?.[1]
+  const approved = pin === undefined ? await approval(jwt, audience, repo) : pinned(pin)
+  if (!approved) return null
+  const { owner, id, x, admin } = approved
   const key = await importJWK({ kty: "OKP", crv: "Ed25519", x }, "EdDSA")
   const { payload } = await jwtVerify(jwt, key, {
     algorithms: ["EdDSA"],
@@ -93,7 +96,14 @@ async function machine(request: Request, jwt: string, approvals: string) {
     !/^[A-Za-z0-9_-]{22}$/.test(payload.jti)
   )
     return null
-  return { jti: "machine:" + x + ":" + payload.jti, repo, owner, id: Number(id) }
+  return { jti: "machine:" + x + ":" + payload.jti, repo, owner, id: Number(id), admin }
+}
+
+function pinned(pin: unknown) {
+  if (typeof pin !== "string" || !/^[1-9]\d*:[1-9]\d*:[A-Za-z0-9_-]{43}$/.test(pin)) return null
+  const [owner, id, x] = pin.split(":")
+  if (!Number.isSafeInteger(Number(id)) || !x || !owner || !id) return null
+  return { owner, id, x, admin: undefined }
 }
 
 // Keep both kinds of bearer token on api.github.com even if a repository moves.
@@ -111,6 +121,22 @@ function github(path: string, token: string, method = "GET", body?: object) {
     },
     body: JSON.stringify(body),
   })
+}
+
+async function administrator(repo: string, id: number, token: string, admin: Admin) {
+  const path = "/repos/" + repo
+  const identity = await github(path, token)
+  if (!identity.ok) return false
+  const current = await identity.json()
+  if (current.id !== id || current.full_name !== repo) return false
+  const role = await github(path + "/collaborators/" + admin.login + "/permission", token)
+  if (!role.ok) return false
+  const account = await role.json()
+  if (account.permission !== "admin" || String(account.user?.id) !== admin.user) return false
+  const keys = await github("/users/" + admin.login + "/ssh_signing_keys?per_page=100", token)
+  if (!keys.ok) return false
+  const entries = await keys.json()
+  return Array.isArray(entries) && entries.some((entry) => entry.key === admin.key)
 }
 
 function scoped(
@@ -149,14 +175,18 @@ export async function exchange(request: Request, app: App) {
   if (!auth || auth.length > 16384) return deny(401)
   let job
   if (auth.startsWith("Machine ")) {
-    if (!MACHINE_KEYS) return deny(503)
-    job = await machine(request, auth.slice(8), MACHINE_KEYS).catch(() => null)
+    job = await machine(request, auth.slice(8), MACHINE_KEYS ?? "{}").catch(() => null)
   } else if (auth.startsWith("Bearer ")) {
     if (!WORKFLOW_SHA || !/^[0-9a-f]{40}$/.test(WORKFLOW_SHA)) return deny(503)
     job = await identity(auth.slice(7), WORKFLOW_SHA).catch(() => null)
   }
   if (!job) return deny(401)
   try {
+    if (job.admin) {
+      if (!app.APPROVALS) return deny(503)
+      const key = request.headers.get("CF-Connecting-IP") ?? "unknown"
+      if (!(await app.APPROVALS.limit({ key })).success) return deny(429)
+    }
     const ticket = await TICKETS.getByName(job.jti).fetch("https://ticket/")
     if (!ticket.ok) return deny(403)
     const key = await importPKCS8(APP_PRIVATE_KEY, "RS256")
@@ -185,10 +215,13 @@ export async function exchange(request: Request, app: App) {
     const grant = await minted.json()
     const { token } = grant
     if (typeof token !== "string" || !token) return deny(502)
-    if (!scoped(grant, job.id)) {
+    const valid = scoped(grant, job.id)
+    const allowed = valid && (!job.admin ||
+      await administrator(job.repo, job.id, token, job.admin).catch(() => false))
+    if (!allowed) {
       const revoked = await github("/installation/token", token, "DELETE").catch(() => null)
       if (!revoked?.ok) console.error("GitHub did not confirm revocation of the rejected grant")
-      return deny(502)
+      return deny(valid ? 403 : 502)
     }
     return Response.json({ token, login: installation.app_slug + "[bot]" })
   } catch {
