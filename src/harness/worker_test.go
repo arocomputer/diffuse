@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,11 +11,11 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
-func replayResponses(t *testing.T, end string) report.Report {
+func replayResponses(t *testing.T, end string, unavailable bool) report.Report {
 	t.Helper()
 	t.Setenv("GITHUB_TOKEN", "must-stay-in-parent")
 	original := workerSource
-	t.Cleanup(func() { workerSource = original })
+	defer func() { workerSource = original }()
 	workerSource = `
  let n = 0
  globalThis.fetch = async (url, init) => {
@@ -24,8 +25,12 @@ func replayResponses(t *testing.T, end string) report.Report {
        !body.stream || body.store || body.max_output_tokens !== 4096 || body.tools.map(t => t.name).join() !== "read,search,diff,report,finish")
      throw Error("bad request")
    const first = n++ === 0
-   if (!first && !body.input.some(x => x.type==="function_call_output" && x.call_id==="1" && x.output.includes("after")))
+   if (!first && body.input.filter(x => x.type==="function_call_output" && x.call_id==="1" && x.output.includes("after")).length !== 1)
      throw Error("read was not replayed")
+   if (n === 2 && ` + strconv.FormatBool(unavailable) + `)
+     return new Response("private failure", {status:503,headers:{"Retry-After":"0"}})
+   if (n === 3 && (!init.body.includes("Completed tool calls: 1") || init.body.includes("private failure")))
+     throw Error("missing or unsafe progress")
    const item = {type:"function_call",call_id:String(n),name:first?"read":"finish",
      arguments: first ? '` + readHead + `' : '` + finishOne + `'}
    const event = data => "data: "+JSON.stringify(data)+"\n\n"
@@ -36,7 +41,11 @@ func replayResponses(t *testing.T, end string) report.Report {
    return new Response(events)
  }
  ` + original
-	client, err := New(Config{Protocol: Responses, Endpoint: "https://example.invalid/v1/responses", Model: "test", APIKey: "fake", Timeout: 5 * time.Second})
+	requests := 2
+	if unavailable {
+		requests++
+	}
+	client, err := New(Config{Protocol: Responses, Endpoint: "https://example.invalid/v1/responses", Model: "test", APIKey: "fake", Timeout: 5 * time.Second, MaxRequests: requests})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,23 +54,25 @@ func replayResponses(t *testing.T, end string) report.Report {
 	if err := report.Validate(request, result.Report); err != nil {
 		t.Fatal(err)
 	}
-	if result.Stats.Requests != 2 || strings.Contains(result.Log, "Bearer fake") {
+	if result.Stats.Requests != requests || strings.Contains(result.Log, "Bearer fake") {
 		t.Fatalf("unexpected worker result: %+v", result)
 	}
-	if end == "done" && (!result.Stats.UsageKnown || result.Stats.ReportedModel != "actual" || result.Stats.ReceivedBytes <= 0) {
+	if end == "done" && (result.Stats.UsageKnown == unavailable || result.Stats.ReportedModel != "actual" || result.Stats.ReceivedBytes <= 0) {
 		t.Fatalf("missing provider metadata: %+v", result.Stats)
 	}
 	return result.Report
 }
 
 func TestResponsesWorkerReplaysReadBeforeReportAndFinish(t *testing.T) {
-	if r := replayResponses(t, "done"); r.Outcome != report.Completed || len(r.Findings) != 1 || r.Findings[0].Evidence != "after" {
-		t.Fatalf("unexpected report: %+v", r)
+	for _, unavailable := range []bool{false, true} {
+		if r := replayResponses(t, "done", unavailable); r.Outcome != report.Completed || len(r.Findings) != 1 || r.Findings[0].Evidence != "after" {
+			t.Fatalf("unexpected report: %+v", r)
+		}
 	}
 }
 
 func TestResponsesWorkerRejectsTruncatedFinish(t *testing.T) {
-	if r := replayResponses(t, `""`); r.Outcome != report.Partial || len(r.ReviewedFiles) != 1 || len(r.Findings) != 0 {
+	if r := replayResponses(t, `""`, false); r.Outcome != report.Partial || len(r.ReviewedFiles) != 1 || len(r.Findings) != 0 {
 		t.Fatalf("unexpected report: %+v", r)
 	}
 }
@@ -73,7 +84,7 @@ func TestResponsesWorkerRejectsUnsafeFinish(t *testing.T) {
 		"refusal":      `event({type:"response.refusal.done"}) + done`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if r := replayResponses(t, end); r.Outcome != report.Partial || len(r.ReviewedFiles) != 1 || len(r.Findings) != 0 {
+			if r := replayResponses(t, end, false); r.Outcome != report.Partial || len(r.ReviewedFiles) != 1 || len(r.Findings) != 0 {
 				t.Fatalf("unexpected report: %+v", r)
 			}
 		})
@@ -81,7 +92,7 @@ func TestResponsesWorkerRejectsUnsafeFinish(t *testing.T) {
 }
 
 func TestResponsesWorkerBoundsStream(t *testing.T) {
-	if r := replayResponses(t, `":" + "x".repeat(1 << 20) + "\n\n" + done`); r.Outcome != report.Partial {
+	if r := replayResponses(t, `":" + "x".repeat(1 << 20) + "\n\n" + done`, false); r.Outcome != report.Partial {
 		t.Fatalf("unexpected report: %+v", r)
 	}
 }

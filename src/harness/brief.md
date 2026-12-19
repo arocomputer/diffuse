@@ -35,6 +35,9 @@ non-default input in each against the promised behavior.
 go_leads suggests Go callers, tests, switch cases and conditions that
 mention a field written by the patch. Names can match unrelated types.
 These hints grant no evidence. Inspect the actual code before reporting.
+When a failure returns the same value as an empty success, follow both paths
+to the final output. Check whether the caller can still signal incomplete work.
+A warning may reach a different audience than the result.
 
 Batch independent checks (up to eight calls). Prefer a short read or
 search with context. Use path#function or path#Type.Method for references.

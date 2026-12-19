@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/report"
 )
 
@@ -58,7 +59,8 @@ func TestMessagesReplaysSignedBlocksAndGroupsResults(t *testing.T) {
 		messagesTurn(call{"1", "read", readHead}, call{"2", "search", searchHead}),
 		messagesTurn(call{"3", "report", reportArgs("wrong")}),
 		messagesTurn(call{"4", "report", reportArgs("after")}, call{"5", "finish", finishOne}))
-	if r.Report.Outcome != report.Completed || len(r.Report.Findings) != 1 || !r.Stats.UsageKnown || r.Stats.PromptTokens != 54 || r.Stats.CompletionTokens != 12 {
+	want := engine.TokenUsage{PromptTokens: 54, CachedInputTokens: 18, CacheWriteTokens: 6, CompletionTokens: 12, UsageKnown: true}
+	if r.Report.Outcome != report.Completed || len(r.Report.Findings) != 1 || r.Stats.TokenUsage != want {
 		t.Fatalf("result: %+v", r)
 	}
 	last := string(bodies[2])
@@ -69,14 +71,22 @@ func TestMessagesReplaysSignedBlocksAndGroupsResults(t *testing.T) {
 	}
 }
 
+func TestMessagesResumeInterruptedFirstTurn(t *testing.T) {
+	lost := messagesTurn(call{"lost", "finish", finishDone})
+	r, bodies := replay(t, Config{Protocol: Messages, MaxRequests: 2},
+		strings.TrimSuffix(lost, "data: {\"type\":\"message_stop\"}\n\n"),
+		messagesTurn(call{"new", "finish", finishDone}))
+	if !r.Concluded || r.Stats.Retries != 1 || r.Stats.ToolCalls != 1 || len(bodies) != 2 ||
+		!strings.Contains(string(bodies[1]), "No prior tool results") || strings.Contains(string(bodies[1]), `"id":"lost"`) {
+		t.Fatal(r.Report, r.Stats)
+	}
+}
+
 func TestMessagesRejectsIncompleteFinish(t *testing.T) {
 	finish := messagesTurn(call{"2", "finish", finishDone})
-	for _, reason := range []string{"max_tokens", "refusal", "pause_turn", "stop_sequence", "end_turn", "missing-stop"} {
+	for _, reason := range []string{"max_tokens", "refusal", "pause_turn", "stop_sequence", "end_turn"} {
 		t.Run(reason, func(t *testing.T) {
 			body := strings.Replace(finish, `"stop_reason":"tool_use"`, `"stop_reason":"`+reason+`"`, 1)
-			if reason == "missing-stop" {
-				body = strings.TrimSuffix(finish, "data: {\"type\":\"message_stop\"}\n\n")
-			}
 			r, _ := replay(t, Config{Protocol: Messages}, messagesTurn(call{"1", "read", readHead}), body)
 			if r.Report.Outcome != report.Partial || r.Concluded {
 				t.Fatal(r.Report)

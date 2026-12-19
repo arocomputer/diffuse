@@ -222,10 +222,15 @@ model = "my-model"
 ## Provider protocols
 
 The `diffuse` reviewer speaks three protocols, chosen by the provider. They share one
-bounded loop, the same review tools and the same report validation. Endpoints must be HTTPS (or literal loopback HTTP); URL
-credentials, queries and fragments are rejected; there are no redirects, proxies,
-retries or fallbacks. A missing credential for a hosted endpoint fails before any source is
-captured.
+bounded loop, the same review tools and the same report validation. Endpoints
+must be HTTPS or literal loopback HTTP. Diffuse rejects URL credentials,
+queries, fragments and redirects. It uses no proxy or fallback provider.
+Missing credentials stop the run before any model request.
+
+On a temporary provider error or an interrupted stream, Diffuse can
+[resume the current turn](how-it-works.md#provider-worker) up to twice
+within the existing request and time limits. Each attempt sends the
+retained conversation to the same endpoint and can incur provider charges.
 
 Install [Bun](https://bun.sh) 1.4.5 in a trusted absolute directory on `PATH`
 for every built-in provider, including existing configurations. The embedded

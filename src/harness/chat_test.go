@@ -313,16 +313,16 @@ func TestProseGetsOneReminder(t *testing.T) {
 func TestInterruptedChatKeepsOnlyEarlierFindings(t *testing.T) {
 	finish := chatTurn(call{"3", "finish", finishDone})
 	for name, end := range map[string]string{
-		"truncated":  strings.Replace(finish, `"finish_reason":"tool_calls"`, `"finish_reason":"length"`, 1),
-		"refused":    strings.Replace(finish, `"delta":{`, `"delta":{"refusal":"no",`, 1),
-		"malformed":  "data: {\n\n",
-		"oversized":  ":" + strings.Repeat("x", maxResponseBytes) + "\n\n" + finish,
-		"unfinished": strings.Replace(finish, `"finish_reason":"tool_calls"`, `"finish_reason":null`, 1),
+		"truncated": strings.Replace(finish, `"finish_reason":"tool_calls"`, `"finish_reason":"length"`, 1),
+		"refused":   strings.Replace(finish, `"delta":{`, `"delta":{"refusal":"no",`, 1),
+		"malformed": "data: {\n\n",
+		"oversized": ":" + strings.Repeat("x", maxResponseBytes) + "\n\n" + finish,
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, _ := replay(t, Config{}, chatTurn(call{"1", "read", readHead}), chatTurn(call{"2", "report", reportArgs("after")}), end)
-			if name == "truncated" && r.Report.Reason != "Provider reached the completion token limit" {
-				t.Fatalf("lost stop reason: %s", r.Report.Reason)
+			if name == "truncated" && (r.Report.Reason != "Provider reached the completion token limit" ||
+				!r.Stats.UsageKnown || r.Stats.PromptTokens != 30 || r.Stats.CompletionTokens != 15) {
+				t.Fatalf("lost stop reason or usage: %s, %+v", r.Report.Reason, r.Stats)
 			}
 			if r.Report.Outcome != report.Partial || len(r.Report.Findings) != 1 || r.Concluded {
 				t.Fatalf("interrupted: %+v", r)
@@ -372,15 +372,49 @@ func TestOversizedInputFailsBeforeDisclosure(t *testing.T) {
 	}
 }
 
+func TestResumeKeepsAcceptedWorkAndDropsTheInterruptedBatch(t *testing.T) {
+	unfinished := strings.Replace(chatTurn(call{"lost", "finish", finishOne}), `"finish_reason":"tool_calls"`, `"finish_reason":null`, 1)
+	retry := strings.Replace(chatTurn(call{"more", "read", readHead}), `"prompt_tokens":10`, `"prompt_tokens":10,"prompt_tokens_details":{"cached_tokens":7}`, 1)
+	result, bodies := replay(t, Config{MaxRequests: 5},
+		chatTurn(call{"read", "read", readHead}), chatTurn(call{"finding", "report", reportArgs("after")}),
+		unfinished, retry, chatTurn(call{"end", "finish", finishOne}))
+	if !result.Concluded || result.Stats.Requests != 5 || result.Stats.Retries != 1 || result.Stats.ToolCalls != 4 ||
+		len(result.Report.Findings) != 1 || result.Stats.UsageKnown {
+		t.Fatalf("interrupted review: %+v", result)
+	}
+	want := engine.TokenUsage{PromptTokens: 10, CachedInputTokens: 7, CompletionTokens: 5, UsageKnown: true}
+	if result.Stats.RetryUsage == nil || *result.Stats.RetryUsage != want || result.Stats.PromptTokens != 40 ||
+		result.Stats.CachedInputTokens != 7 || result.Stats.CompletionTokens != 20 {
+		t.Fatalf("retry usage: %+v, total: %+v", result.Stats.RetryUsage, result.Stats.TokenUsage)
+	}
+	resumed := string(bodies[3])
+	if strings.Count(resumed, "Example defect") != 1 || strings.Contains(resumed, "lost") ||
+		!strings.Contains(resumed, "Accepted new findings: 1") || !strings.Contains(resumed, "requests=2") ||
+		!strings.Contains(resumed, "Completed tool calls: 2") || strings.Contains(string(bodies[4]), "Interrupted reply") {
+		t.Fatal("recovery duplicated work, lost progress or persisted into the next turn")
+	}
+}
+
 func TestProviderRedirectsAndErrorsStayPrivate(t *testing.T) {
 	request, source := reviewInput()
-	for _, status := range []int{302, 401, 429, 500} {
+	for _, tc := range []struct {
+		status, attempts int
+		after, code      string
+	}{
+		{302, 1, "0", ""},
+		{401, 1, "0", ""},
+		{429, 1, "0", "insufficient_quota"},
+		{429, 1, "3600", "rate_limit_exceeded"},
+		{429, 3, "0", "rate_limit_exceeded"},
+		{500, 3, "0", ""},
+	} {
 		var calls atomic.Int32
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			calls.Add(1)
 			w.Header().Set("Location", "/elsewhere")
-			w.WriteHeader(status)
-			fmt.Fprint(w, "private response")
+			w.Header().Set("Retry-After", tc.after)
+			w.WriteHeader(tc.status)
+			fmt.Fprintf(w, `{"error":{"code":%q,"message":"private response"}}`, tc.code)
 		}))
 		client, err := New(Config{Endpoint: server.URL, Model: "test", APIKey: "fake-key"})
 		if err != nil {
@@ -389,8 +423,8 @@ func TestProviderRedirectsAndErrorsStayPrivate(t *testing.T) {
 		result := client.Run(t.Context(), request, source)
 		server.Close()
 		data, _ := json.Marshal(result)
-		if calls.Load() != 1 || result.Report.Outcome != report.Failed || strings.Contains(string(data)+result.Log, "private response") || strings.Contains(string(data)+result.Log, "fake-key") {
-			t.Fatalf("status %d: %+v", status, result)
+		if int(calls.Load()) != tc.attempts || result.Stats.Requests != tc.attempts || result.Report.Outcome != report.Failed || strings.Contains(string(data)+result.Log, "private response") || strings.Contains(string(data)+result.Log, "fake-key") {
+			t.Fatalf("status %d: %+v", tc.status, result)
 		}
 	}
 }

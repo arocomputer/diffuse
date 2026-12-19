@@ -64,3 +64,27 @@ func send(m, other Mail) {
 		t.Fatal(got)
 	}
 }
+
+func TestGoLeadsDistinguishLostErrorsFromExplicitFailures(t *testing.T) {
+	s := NewSource(Snapshot{Files: map[string]File{
+		"load.go": {Content: []byte(`package mail
+func recipients() []string {
+    list,err:=query()
+    if err!=nil {
+        log(err)
+        return nil
+    }
+    return list
+}
+func checked() ([]string,error) {
+    list,err:=query()
+    if err!=nil {return nil,err}
+    return list,nil
+}`)},
+		"run.go": {Content: []byte("package mail\nfunc send(){deliver(recipients())}")},
+	}})
+	leads := s.GoLeads(t.Context(), []report.ChangedLine{{Path: "load.go", Line: 6}, {Path: "load.go", Line: 12}})
+	if len(leads) != 2 || !strings.Contains(leads[0], "error at 4 → return nil at 6 caller run.go:2") || strings.Contains(leads[1], "→") {
+		t.Fatal(leads)
+	}
+}
