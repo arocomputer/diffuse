@@ -319,7 +319,7 @@ func TestReviewReopensCapturedDiffWithoutPublishingContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, diag = invoke(t, "review", "show")
-	if code != 0 || !strings.Contains(out, "- before") || !strings.Contains(out, "+ after") || strings.Contains(out, "later") || calls.Load() != 1 {
+	if code != 0 || !strings.Contains(out, "- 1  before") || !strings.Contains(out, "+ 1  after") || strings.Contains(out, "later") || calls.Load() != 1 {
 		t.Fatalf("%d %s %s", code, out, diag)
 	}
 	for _, format := range []string{"json", "markdown"} {

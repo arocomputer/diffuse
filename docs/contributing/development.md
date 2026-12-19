@@ -18,7 +18,7 @@ The pre-push hook runs `go vet ./...`.
 
 The CLI’s sole bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
 The lockfile pins a Git commit. The worker check and SBOM share the
-[reviewed library version](../scripts/release/sbom/ai.version). To update the library,
+[reviewed library version](../../scripts/release/sbom/ai.version). To update the library,
 pin the new commit in `package.json`, run `bun install --ignore-scripts` and review
 the lockfile, license, runtime dependencies and NOTICE. Update the version pin and
 notices together. Run
@@ -27,9 +27,9 @@ Commit the generated JS so `go install` can embed it without fetching npm packag
 Worker tests start Bun with disposable credentials and use either a stubbed
 fetch or a loopback HTTP server streaming scripted replies.
 
-The [GitHub App Worker](../src/services/index.ts) runs independently of the
+The [GitHub App Worker](../../src/services/index.ts) runs independently of the
 embedded worker. Run `bun --no-env-file test ./src/services` for its offline
-HTTP and signature tests. The [Wrangler config](../src/services/wrangler.jsonc)
+HTTP and signature tests. The [Wrangler config](../../src/services/wrangler.jsonc)
 limits the [public routes](github.md#worker-operations). The Worker uses the
 MIT-licensed `jose` package for JWT verification and signing. Preserve its
 license in the deployed bundle. The CLI does not include this package.
@@ -37,13 +37,13 @@ license in the deployed bundle. The CLI does not include this package.
 ## Commands
 
 Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
-[CONTRIBUTING](../CONTRIBUTING.md) for the branch and PR workflow.
+[CONTRIBUTING](../../CONTRIBUTING.md) for the branch and PR workflow.
 
 | Command | Behavior |
 | --- | --- |
 | `./x setup` | Download Go modules, install locked Bun dependencies and enable the Git hooks |
 | `./x worker` / `./x worker --check` | Rebuild the embedded worker or verify types, license, notices and bundled bytes without writing |
-| `./x` / `./x check` | TypeScript, GitHub App endpoint tests, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) and a built CLI smoke test |
+| `./x` / `./x check` | TypeScript, GitHub App endpoint tests, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) and a built CLI smoke test |
 | `./x test [args]` | Race-enabled tests; args go to `go test` and default to all packages, including `scripts/release/...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` | Check formatting, tidy diff, vet, unused Go code, workflows and shell scripts |
@@ -52,7 +52,7 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 | `./x package-check` | Build and verify a native release archive and test the SBOM generator offline |
 | `./x smoke` | Build the program and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
-| `./x browser` | Exercise recorded UI review against a disposable cart site with real Chromium and a scripted model. Requires [browser setup](browser.md). |
+| `./x browser` | Exercise recorded UI review against a disposable cart site with real Chromium and a scripted model. Requires [browser setup](../browser.md). |
 | `./x shell` | Check `x` and standalone shell scripts with ShellCheck |
 | `./x workflows` | Run actionlint with ShellCheck and `./x shell` |
 | `VERSION=v0.1.0 ./x manifest` | Generate the release SBOM and checksums from four local archives |
@@ -127,7 +127,7 @@ clean. The `lint` job runs `./x shell` and `./x unused`. The `audit` job reuses
 Aro’s pinned secret scanner for `./x security`, which checks the working tree and
 HEAD history with Diffuse’s additional rule and runs govulncheck.
 
-The [guard](../.github/workflows/guard.yml) workflow runs Aro’s pinned actionlint
+The [guard](../../.github/workflows/guard.yml) workflow runs Aro’s pinned actionlint
 and zizmor checks (`workflows`) and the secret scanner over all refs, using the
 default rules and reviewed fingerprints in `.github/secrets.allow` (`secrets`).
 
@@ -189,9 +189,37 @@ Dependabot groups Go, Bun and GitHub Actions updates into one weekly pull reques
 `./x audit` uses actionlint, ShellCheck, govulncheck and Gitleaks from your `PATH`. Advisory scanning needs network access; secret scanning
 does not, and its redacted output is not permission to commit credentials.
 
+## The provider table
+
+The API-key and local presets come from the [models.dev](https://models.dev) catalogue (MIT) and
+are committed in `src/store/config/table.go`. The table selects the transport, allowed endpoint and
+default for each provider, and Diffuse reads it offline. A catalogue refresh in the CLI can't change
+an endpoint, protocol or credential source. Only `./x providers` can.
+
+Defaults are mid-priced flagship models chosen by hand, not "the newest": the newest tool calling
+model is often the cheapest tier, a free preview or an experiment. The generator checks that each
+default still exists and can call tools, and prints newer models to consider. Refresh the snapshot
+(`store.Snapshot`) when releasing, and update the defaults in [the provider guide](../providers.md#api-keys).
+
+## The website's docs
+
+aro.computer publishes the guides that [docs/README.md](../README.md) links, in that order, at
+`/diffuse/docs`, and [CHANGELOG.md](../../CHANGELOG.md) at `/diffuse/changelog`. Merging a change to
+either on `main` runs the [docs](../../.github/workflows/docs.yml) workflow, which asks the site to copy
+them. Nothing is edited on the site's side.
+
+- A `## ` heading in docs/README.md starts a group at the next guide it links.
+- A guide's first line, `# Title`, is its title. Link to its `## ` sections only.
+- A link to any other file in the repository opens it on blob.aro.computer.
+- Use no raw HTML in a guide. The site refuses it.
+- Keep the changelog to the shape described at its top.
+
+A broken link or section stops the copy, and the site keeps what it had. Contributor notes live in
+this folder, which the site doesn't publish.
+
 ## Releasing
 
-Releases run as one workflow, [Release](../.github/workflows/release.yml), the way every Aro
+Releases run as one workflow, [Release](../../.github/workflows/release.yml), the way every Aro
 repository's do (see [arocomputer/actions](https://github.com/arocomputer/actions/tree/main/release)).
 Tags must be canonical `v0.MINOR.PATCH` (no leading zeroes, suffixes or prereleases), on
 `main`. The module path has no `/v2` suffix, so a `v2.x.y` tag would break
@@ -199,7 +227,7 @@ Tags must be canonical `v0.MINOR.PATCH` (no leading zeroes, suffixes or prerelea
 
 1. The owner chooses the version. From an up-to-date `main`, run
    `scripts/release/release.sh v0.MINOR.PATCH`. It opens a pull request that moves the
-   `## Unreleased` notes in [CHANGELOG.md](../CHANGELOG.md) under a dated heading for the
+   `## Unreleased` notes in [CHANGELOG.md](../../CHANGELOG.md) under a dated heading for the
    version. Review and merge it.
 2. Once `ci` passes on the merged commit, run the same command again on `main`. It asks
    Actions to release that exact commit: the tag job checks that main hasn't moved, CI
@@ -279,10 +307,10 @@ install -m 755 "${archive%.tar.gz}/diffuse" "$HOME/.local/bin/diffuse"
 `diffuse update` is an explicit user action and the only time the CLI contacts GitHub
 on its own behalf. It checks HTTPS release metadata and the archive checksum, but
 **does not verify the attestation** (the CLI has no Sigstore dependency).
-Manual verification above authenticates the archive. See [usage](usage.md#update)
+Manual verification above authenticates the archive. See [usage](architecture.md#the-updater)
 for limits, the loopback-test override and manual-install behavior.
 
-Undecided: a support policy and a documentation site.
+Undecided: a support policy.
 
 ## Troubleshooting
 
@@ -291,5 +319,5 @@ Undecided: a support policy and a documentation site.
 | Go version or stdlib API error | Install the version in `go.mod`; toolchain switching is disabled |
 | Race compiler error | Install a C compiler and enable CGO |
 | `git … failed` during capture | Confirm a committed `HEAD`, supported files and a locally available base; diagnostics omit raw Git stderr because it can quote source |
-| Symlinked parent, submodule or size error | These fail by design; see [how it works](how-it-works.md#capture) |
+| Symlinked parent, submodule or size error | These fail by design; see [the architecture](architecture.md#capture) |
 | Docs check fails | Fix or remove the missing local link destination |

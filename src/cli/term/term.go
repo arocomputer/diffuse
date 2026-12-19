@@ -24,9 +24,9 @@ var Interactive = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 var Input io.Reader = os.Stdin
 
 type Term struct {
-	out                 io.Writer
-	tty, color          bool
-	accent, add, remove lipgloss.Style
+	out        io.Writer
+	tty, color bool
+	accent     lipgloss.Style
 }
 
 func New(out io.Writer) *Term {
