@@ -23,6 +23,8 @@ type Preparation struct {
 	Disclosure      capture.Policy
 	Instructions    string
 	LocalRules      string
+	PersonalPath    string
+	CodeMode        bool
 	Feedback        []report.Feedback
 	Site, VideoBase string
 	Verify          bool
@@ -70,6 +72,8 @@ func Prepare(ctx context.Context, directory string, options Preparation) (*Prepa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	admitted.Request.CodeMode = options.CodeMode
+	admitted.Request.PersonalPath = options.PersonalPath
 	admitted.Request.LocalRules = strings.TrimSpace(options.LocalRules)
 	admitted.Request.Site, admitted.Request.VideoBase = options.Site, options.VideoBase
 	admitted.Request.Verify = options.Verify
@@ -106,6 +110,9 @@ func (p *Prepared) Request() report.Request {
 	r.Lines = append([]report.ChangedLine(nil), r.Lines...)
 	r.ScopedGuidance = append([]report.DirectoryGuide(nil), r.ScopedGuidance...)
 	r.Feedback = append([]report.Feedback(nil), r.Feedback...)
+	r.ContextFiles = append([]report.ContextFile(nil), r.ContextFiles...)
+	r.Repositories = append([]string(nil), r.Repositories...)
+	r.Links = append([]report.Link(nil), r.Links...)
 	r.Reported = append([]string(nil), r.Reported...)
 	return r
 }
@@ -150,4 +157,9 @@ func (p *Prepared) Validate(rep report.Report) error {
 		}
 	}
 	return nil
+}
+
+// Link resolves the requested trees only after both model destinations are known.
+func (p *Prepared) Link(ctx context.Context, approved map[string]string) error {
+	return p.snapshot.Link(ctx, approved)
 }

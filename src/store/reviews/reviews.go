@@ -2,9 +2,9 @@
 package reviews
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
 	"github.com/arocomputer/diffuse/src/store/home"
 )
@@ -45,7 +46,23 @@ const maxRecordBytes = 4 << 20
 
 var idPattern = regexp.MustCompile(`^[a-f0-9]{16}$`)
 
+// Scope keeps local navigation and recheck defaults outside the model request.
+// Path allowances must be explicit on each run.
+type Scope struct {
+	Repository string   `json:"repository,omitempty"`
+	Branch     string   `json:"branch,omitempty"`
+	Base       string   `json:"base,omitempty"`
+	NoLocal    bool     `json:"no_local,omitempty"`
+	Working    bool     `json:"working,omitempty"`
+	Deny       []string `json:"deny,omitempty"`
+	Thread     string   `json:"thread,omitempty"`
+	Provider   string   `json:"provider,omitempty"`
+	Automatic  bool     `json:"automatic,omitempty"`
+}
+
 type Record struct {
+	Scope          Scope                `json:"scope,omitzero"`
+	Excerpts       capture.Excerpts     `json:"excerpts,omitempty"`
 	PullRequestURL string               `json:"pull_request_url,omitempty"`
 	ID             string               `json:"id"`
 	State          State                `json:"state"`
@@ -83,8 +100,14 @@ func Open(root string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	key := sha256.Sum256([]byte(resolved))
-	return &Store{dir: filepath.Join(base, "reviews", hex.EncodeToString(key[:8]))}, nil
+
+	sessions := filepath.Join(base, "sessions")
+	if _, err := os.Lstat(sessions); errors.Is(err, os.ErrNotExist) {
+		if old, err := os.Lstat(filepath.Join(base, "reviews")); err == nil && old.IsDir() {
+			sessions = filepath.Join(base, "reviews")
+		}
+	}
+	return &Store{dir: filepath.Join(sessions, home.CheckoutKey(resolved))}, nil
 }
 
 func (s *Store) path(id string) string { return filepath.Join(s.dir, id+".json") }
@@ -95,6 +118,13 @@ func (s *Store) write(r Record) error {
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
+	}
+	if len(data) > maxRecordBytes && r.Excerpts != nil {
+		r.Excerpts = nil
+		return s.write(r)
+	}
+	if len(data) > maxRecordBytes {
+		return errors.New("review exceeds history size limit")
 	}
 	return home.WriteFile(s.path(r.ID), data)
 }
@@ -116,7 +146,7 @@ func (s *Store) lock() (*os.File, error) {
 }
 
 // Begin claims the ID until Finish or process exit. A duplicate may still review without saving.
-func (s *Store) Begin(id, headSHA string, now time.Time) error {
+func (s *Store) Begin(id, headSHA string, scope Scope, now time.Time) error {
 	if !idPattern.MatchString(id) {
 		return fmt.Errorf("invalid review ID")
 	}
@@ -130,12 +160,12 @@ func (s *Store) Begin(id, headSHA string, now time.Time) error {
 		return err
 	}
 	if previous.Effective() == Running {
-		return fmt.Errorf("review %s is already running", id)
+		return errors.New("a matching review is already running")
 	}
 	if err := os.Remove(s.LogPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return s.write(Record{ID: id, State: Running, PID: os.Getpid(), HeadSHA: headSHA, CreatedAt: now, UpdatedAt: now})
+	return s.write(Record{ID: id, Scope: scope, State: Running, PID: os.Getpid(), HeadSHA: headSHA, CreatedAt: now, UpdatedAt: now})
 }
 
 // Finish accepts one result from the process that claimed this ID.
@@ -153,8 +183,9 @@ func (s *Store) Finish(id string, result engine.ReviewResult, pullRequestURL str
 		return err
 	}
 	if record.State != Running || record.PID != os.Getpid() {
-		return fmt.Errorf("no active review %s in this process", id)
+		return errors.New("no matching active review in this process")
 	}
+	record.Excerpts = result.Excerpts
 	record.PullRequestURL = pullRequestURL
 	record.State, record.PID, record.UpdatedAt, record.Result = State(result.Report.Outcome), 0, now, &result
 	var logErr error
@@ -170,20 +201,19 @@ func (s *Store) Finish(id string, result engine.ReviewResult, pullRequestURL str
 
 // read treats unknown severity labels in saved records as unrated.
 func (s *Store) read(id string) (Record, error) {
-	file, err := os.Open(s.path(id))
+	data, err := home.ReadFile(s.path(id), maxRecordBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return Record{}, ErrNotFound
 	}
 	if err != nil {
 		return Record{}, err
 	}
-	defer file.Close()
 	var record Record
-	decoder := json.NewDecoder(io.LimitReader(file, maxRecordBytes))
-	if err := decoder.Decode(&record); err != nil || record.ID != id {
-		return Record{}, fmt.Errorf("review record %s is unreadable", id)
+	if json.Unmarshal(data, &record) != nil || record.ID != id {
+		return Record{}, errors.New("saved review is unreadable")
 	}
 	if record.Result != nil {
+		record.Result.Excerpts = record.Excerpts
 		for i, finding := range record.Result.Report.Findings {
 			switch finding.Severity {
 			case report.P0, report.P1, report.P2:
@@ -222,24 +252,57 @@ func (s *Store) Get(prefix string) (Record, error) {
 	return Record{}, ErrAmbiguous
 }
 
-// List returns records newest first; limit 0 means all. Unreadable files are skipped.
-func (s *Store) List(limit int) ([]Record, error) {
-	entries, err := os.ReadDir(s.dir)
+// Metadata visits list entries across checkouts. Get loads the full result
+// when the user opens a review. Finding count is preserved without the bodies.
+func Metadata(visit func(Store, Record)) error {
+	base, err := home.Dir()
+	if err != nil {
+		return err
+	}
+	root := filepath.Join(base, "sessions")
+	dirs, err := os.ReadDir(root)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var all []Record
-	for _, entry := range entries {
-		id, ok := strings.CutSuffix(entry.Name(), ".json")
-		if !ok || !idPattern.MatchString(id) {
+	for _, dir := range dirs {
+		if !dir.IsDir() || !idPattern.MatchString(dir.Name()) {
 			continue
 		}
-		if record, err := s.read(id); err == nil {
-			all = append(all, record)
+		store := Store{dir: filepath.Join(root, dir.Name())}
+		if err := store.each(store.metadata, func(r Record) { visit(store, r) }); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func (s *Store) each(read func(string) (Record, error), visit func(Record)) error {
+	entries, err := os.ReadDir(s.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), ".json")
+		if ok && idPattern.MatchString(id) {
+			if record, err := read(id); err == nil {
+				visit(record)
+			}
+		}
+	}
+	return nil
+}
+
+// List returns records newest first; limit 0 means all. Unreadable files are skipped.
+func (s *Store) List(limit int) ([]Record, error) {
+	var all []Record
+	if err := s.each(s.read, func(r Record) { all = append(all, r) }); err != nil {
+		return nil, err
 	}
 	sort.Slice(all, func(i, j int) bool {
 		if !all[i].UpdatedAt.Equal(all[j].UpdatedAt) {
@@ -281,4 +344,23 @@ func (s *Store) trim() {
 			os.Remove(s.LogPath(record.ID))
 		}
 	}
+}
+
+var metadataOnly = jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(
+	jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, _ *capture.Excerpts) error { return d.SkipValue() }),
+	jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, _ *report.Finding) error { return d.SkipValue() }),
+	jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, _ *engine.Verification) error { return d.SkipValue() }),
+))
+
+func (s Store) metadata(id string) (Record, error) {
+	f, err := home.OpenFile(s.path(id), maxRecordBytes)
+	if err != nil {
+		return Record{}, err
+	}
+	defer f.Close()
+	var r Record
+	if err := jsonv2.UnmarshalRead(io.LimitReader(f, maxRecordBytes+1), &r, metadataOnly); err != nil || r.ID != id {
+		return Record{}, ErrNotFound
+	}
+	return r, nil
 }

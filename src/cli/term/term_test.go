@@ -10,12 +10,12 @@ import (
 func TestPlainOutputIsStableAndColorFree(t *testing.T) {
 	var out bytes.Buffer
 	term := With(&out, false, false)
-	term.Heading("diffuse setup")
+	term.Heading("Diffuse Setup")
 	term.OK("Reviewer", "chat-v1")
 	term.Fail("API key", "missing")
 	term.Warn("Model", "none")
 	term.Say("Try %s", term.Code("diffuse review"))
-	want := "\n  diffuse setup\n\n  ok Reviewer  chat-v1\n  FAIL API key  missing\n  warn Model  none\n  Try diffuse review\n"
+	want := "\n  Diffuse Setup\n\n  ok Reviewer  chat-v1\n  FAIL API key  missing\n  warn Model  none\n  Try diffuse review\n"
 	if out.String() != want {
 		t.Fatalf("got %q", out.String())
 	}

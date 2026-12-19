@@ -84,7 +84,7 @@ func TestLoadIsStrictAndExplainsTheOldFormat(t *testing.T) {
 }
 
 func TestSaveRoundTripsWithPrivatePermissionsAndRefusesInvalidSettings(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sub", "config.toml")
+	path := filepath.Join(t.TempDir(), "sub", "config.json")
 	want := Settings{Provider: "openai", Model: "m", Timeout: "5m"}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
@@ -106,13 +106,13 @@ func TestSaveRoundTripsWithPrivatePermissionsAndRefusesInvalidSettings(t *testin
 }
 
 func TestSaveWritesOnlyWhatWasChosen(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
+	path := filepath.Join(t.TempDir(), "config.json")
 	want := Settings{Provider: "anthropic", Model: "m"}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "provider = \"anthropic\"\nmodel = \"m\"\n" {
+	if err != nil || string(data) != "{\n  \"model\": \"anthropic/m\"\n}\n" {
 		t.Fatalf("wrote %q %v", data, err)
 	}
 	if got, err := Load(path); err != nil || !reflect.DeepEqual(got, want) {

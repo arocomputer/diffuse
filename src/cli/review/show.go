@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/store/reviews"
@@ -64,6 +65,7 @@ func show(args []string, stdout, stderr io.Writer) int {
 		flags.PrintDefaults()
 	}
 	format := flags.String("format", "text", "output format: text, markdown or json")
+	verbose := flags.Bool("verbose", false, "show review ID, usage and tool log location")
 	all := flags.Bool("all", false, "include unconfirmed findings")
 	positional, err := parseInterspersed(flags, args)
 	if err != nil {
@@ -104,7 +106,7 @@ func show(args []string, stdout, stderr io.Writer) int {
 		return 3
 	}
 	if record.Result == nil {
-		fmt.Fprintf(stderr, "diffuse review show: review %s is %s and has no result yet\n", record.ID, record.Effective())
+		fmt.Fprintf(stderr, "diffuse review show: review is %s and has no result yet\n", term.Text(string(record.Effective())))
 		return stateExit(record.Effective())
 	}
 	if *format == "json" {
@@ -116,8 +118,8 @@ func show(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	identity := record.Result.Report.Identity
-	view := reviewView{PullRequestURL: record.PullRequestURL, Scope: fmt.Sprintf("%.8s…%.8s", identity.BaseSHA, identity.HeadSHA), ID: record.ID, All: *all}
+	view := savedView(record, *verbose)
+	view.All = *all
 	if _, err := os.Stat(history.LogPath(record.ID)); err == nil {
 		view.Log = history.LogPath(record.ID)
 	}

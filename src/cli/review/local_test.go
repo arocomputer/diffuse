@@ -15,7 +15,7 @@ func TestPersonalRulesAndFeedbackAreScopedAndReversible(t *testing.T) {
 	isolatedHome(t)
 	t.Chdir(fixture(t))
 	dir := os.Getenv("DIFFUSE_HOME")
-	if err := os.WriteFile(filepath.Join(dir, "rules.md"), []byte("Check error paths."), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("Check error paths."), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
@@ -59,10 +59,10 @@ func TestPersonalRulesAndFeedbackAreScopedAndReversible(t *testing.T) {
 func TestPersonalRulesRejectSymlinks(t *testing.T) {
 	isolatedHome(t)
 	t.Chdir(fixture(t))
-	if err := os.Symlink(filepath.Join(t.TempDir(), "unrelated"), filepath.Join(os.Getenv("DIFFUSE_HOME"), "rules.md")); err != nil {
+	if err := os.Symlink(filepath.Join(t.TempDir(), "unrelated"), filepath.Join(os.Getenv("DIFFUSE_HOME"), "AGENTS.md")); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, err := invoke(t, "review", "--working", "--dry-run"); code == 0 || !strings.Contains(err, "personal rules") {
+	if code, _, err := invoke(t, "review", "--working", "--dry-run"); code == 0 || !strings.Contains(err, "personal instructions") {
 		t.Fatal(code, err)
 	}
 }

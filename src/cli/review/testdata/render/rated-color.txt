@@ -2,24 +2,28 @@
 [1m  Keep a local history of code reviews[m
   ]8;;https://github.com/o/r/pull/12[34mhttps://github.com/o/r/pull/12[m]8;;
 
+[33m[1m  Partial review[m[m
+    AGENTS.md and docs/agents.md were excluded and were not reviewed.
+
   Adds local review history under ~/.diffuse/reviews and a `review show` command
   that reopens a saved review. Records are trimmed to the newest 50 per
   repository.
 
-  [33m[1mPartial review[m[m
-    AGENTS.md and docs/agents.md were excluded and were not reviewed.
+[1m  Findings · 3 issues (1 P0, 1 P1, 1 P2)[m
 
-  [1mFindings (3)[m
-
-    [31m●[m [31mP0[m [1mTrimming can delete a review that is still running[m
-[34m    src/records/records.go:237[m
+  [2m1.[m [31m●[m [31mP0[m [1mTrimming can delete a review that is still running[m
+    [34msrc/records/records.go:237[m
     If 50 newer reviews finish while an older one is still running, trim removes
     its record, so its Finish fails and the result is lost.
 
-    [2m237 │[m os.Remove(s.path(record.ID))
+    [2m237    [m  [31m-         os.Remove(s.path(record.ID))[m
+    [2m238    [m  [31m-     }[m
+    [2m    236[m  [32m+     trimmed++[m
+  [34m›[m [1m    237[m  [32m+     os.Remove(s.path(record.ID))[m
+    [2m239 238[m  [2m  }[m
 
-    [33m●[m [33mP1[m [1mUpdate ignores a download that returns HTTP 500[m
-[34m    src/cli/update.go:23[m
+  [2m2.[m [33m●[m [33mP1[m [1mUpdate ignores a download that returns HTTP 500[m
+    [34msrc/cli/update.go:23[m
     The status code is never checked, so a failed download is unpacked as if it
     were the archive.
 
@@ -28,8 +32,8 @@
 
     [2m23 │[m response, err := http.Get(url)
 
-    [34m●[m [34mP2[m [1mHistory failure message names the wrong command[m
-[34m    src/cli/record.go:61[m
+  [2m3.[m [34m●[m [34mP2[m [1mHistory failure message names the wrong command[m
+    [34msrc/cli/record.go:61[m
     The message says `diffuse review` for every caller, including `review show`.
 
     [2m61 │[m fmt.Fprintln(stderr, "diffuse review: history unavailable, result will
@@ -38,5 +42,3 @@
   [2mCoverage   [m3 of 5 files reviewed
   [2mWithheld   [mAGENTS.md, docs/agents.md · agent configuration
   [2mReview     [mmain…HEAD · deepseek-v4.1-flash · 1m 02s
-  [2mTokens     [m48210 in · 1907 out
-  [2mReopen     [m[34mdiffuse review show 57722a93d4f1a0b2[m

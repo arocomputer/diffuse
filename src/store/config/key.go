@@ -26,9 +26,6 @@ func (s Settings) KeyPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if s.Provider == ChatGPT {
-		return filepath.Join(dir, "chatgpt.key"), nil
-	}
 	return filepath.Join(dir, "auth.json"), nil
 }
 
@@ -125,7 +122,7 @@ func ignoredKey(root, dir, name string) bool {
 	for _, target := range []string{rel + "/", filepath.Join(rel, name)} {
 		cmd := exec.CommandContext(ctx, "git", "--git-dir=.git", "--work-tree=.",
 			"-c", "core.fsmonitor=false", "-c", "core.hooksPath="+os.DevNull,
-			"check-ignore", "--quiet", "--", target)
+			"check-ignore", "--quiet", "--", "./"+target)
 		cmd.Dir = root
 		cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
 			"GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/arocomputer/diffuse/src/cli/service"
 	"github.com/arocomputer/diffuse/src/cli/term"
+	"github.com/arocomputer/diffuse/src/store/home"
 )
 
 func uninstall(args []string, out, stderr io.Writer) int {
@@ -39,7 +40,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		return 3
 	}
 	if userHome, err := os.UserHomeDir(); base == "/" || (err == nil && base == filepath.Clean(userHome)) {
-		fmt.Fprintf(stderr, "diffuse uninstall: refusing to remove %s; DIFFUSE_HOME must be a directory used only by diffuse\n", base)
+		fmt.Fprintf(stderr, "diffuse uninstall: refusing to remove %s; DIFFUSE_HOME must be a directory used only by Diffuse\n", base)
 		return 2
 	}
 	var targets []place
@@ -51,7 +52,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		}
 	}
 	t := term.New(out)
-	t.Header("uninstall")
+	t.Header("Uninstall")
 	if len(targets) == 0 {
 		t.Say("Nothing to remove.")
 		t.Blank()
@@ -93,7 +94,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "diffuse uninstall:", err)
 		return 1
 	}
-	if watch, err := os.Open(filepath.Join(base, "watch")); err == nil {
+	if watch, err := os.Open(home.GitHubDir(base)); err == nil {
 		defer watch.Close()
 		if syscall.Flock(int(watch.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 			fmt.Fprintln(stderr, "diffuse uninstall: run diffuse down before removing machine data")
@@ -109,17 +110,15 @@ func uninstall(args []string, out, stderr io.Writer) int {
 	}
 	for _, p := range targets {
 		remove := os.RemoveAll
-		if p.name == "key" || p.name == "catalog" {
+		if p.name == "key" || p.name == "accounts" || p.name == "config" {
 			remove = os.Remove
 		}
 		if err := remove(p.path); err != nil {
 			fmt.Fprintln(stderr, "diffuse uninstall:", err)
 			return 1
 		}
-		if p.name == "catalog" {
-			os.Remove(filepath.Dir(p.path))
-		}
 	}
+	os.Remove(filepath.Join(base, "data"))
 	os.Remove(base)
 	t.Blank()
 	t.OK("Removed", human(total)+" freed")

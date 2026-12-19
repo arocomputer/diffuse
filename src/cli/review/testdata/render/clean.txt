@@ -4,4 +4,3 @@
 
   Coverage   2 of 2 files reviewed
   Review     Working tree · gpt-5 · 34s
-  Reopen     diffuse review show 0123456789abcdef

@@ -22,6 +22,9 @@ diffuse doctor                         # check configuration without a model cal
 diffuse review --dry-run --base main   # inspect the change and destination
 diffuse review --base main             # review committed work
 diffuse review --working               # review uncommitted changes
+diffuse history                        # browse saved local and GitHub reviews
+diffuse recheck                        # check earlier findings after a fix
+diffuse feedback                       # accept or dismiss a finding
 diffuse review show                    # reopen the latest review for HEAD
 diffuse review show --format markdown  # render it as Markdown offline
 ```
@@ -75,11 +78,12 @@ Follow a review through the [source map](src/README.md).
   report findings and recheck earlier issues. Use `--verify` to challenge new findings.
 - **Choose [review models](docs/configuration.md#review-models)** by level or
   verification task. Preview automatic selection with `diffuse review --level auto --dry-run`.
-- **Optional [browser reproduction](docs/browser.md).** Enable a disposable local site
+- **Optional [browser checks](docs/browser.md).** Enable a disposable local site
   with `--site` to let the reviewer investigate UI bugs and record evidence.
-- **The repository can brief the reviewer.** A committed `.diffuse/rules.md`, read
+- **The repository can brief the reviewer.** A committed `.diffuse/AGENTS.md`, read
   from the base branch, tells every reviewer the conventions that matter
-  ([usage](docs/usage.md#repository-guidance)). Personal rules and
+  ([usage](docs/usage.md#repository-guidance)). Optional [context files](docs/usage.md#context-files)
+  point to contracts worth checking. Personal instructions and
   [feedback](docs/usage.md#personal-rules-and-feedback) can guide local runs.
 
 ## Documentation
@@ -93,10 +97,6 @@ Follow a review through the [source map](src/README.md).
 | [Pull requests in CI](docs/github.md) | `review --publish` from a CI job |
 | [Development](docs/development.md) | Build, test, CI, release process |
 | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Workflow and reporting |
-
-## What is next
-
-See the [roadmap](ROADMAP.md) for the remaining release work.
 
 ## License
 

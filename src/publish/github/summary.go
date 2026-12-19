@@ -104,3 +104,15 @@ func safe(text string, limit int) string {
 	text = remoteTag.ReplaceAllString(text, "<\u200b$1")
 	return strings.ToValidUTF8(text, "�")
 }
+
+// SummaryText extracts display text from a published summary. It is never
+// trusted as a saved report or supplied to a reviewer.
+func SummaryText(body string) (string, string, bool) {
+	text, _, ok := strings.Cut(body, summaryMarker)
+	if !ok || !reviewsMarker.MatchString(body) || !strings.HasPrefix(text, "## ") {
+		return "", "", false
+	}
+	title, rest, _ := strings.Cut(text[3:], "\n")
+	title, rest = strings.TrimSpace(title), strings.TrimSpace(rest)
+	return title, rest, title != "" && rest != ""
+}

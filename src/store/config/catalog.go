@@ -38,7 +38,7 @@ func cachePath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "cache", "models.json"), nil
+	return filepath.Join(dir, "data", "cache", "models.json"), nil
 }
 
 // CachedModels returns the last successful refresh without network access.

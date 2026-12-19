@@ -59,7 +59,7 @@ revision a server is running or whether an issue is a regression.
 ## Share a reproduction
 
 The CLI shows the file path for a cited recording. Files are private WebM
-recordings under `$DIFFUSE_HOME/videos` (default `~/.diffuse/videos`).
+recordings under `$DIFFUSE_HOME/data/recordings` (default `~/.diffuse/data/recordings`).
 The filename is the SHA-256 of the bytes with a `.webm` extension. An
 uncited attempt leaves no saved video. A saved file is limited to 8 MiB.
 Recordings can outlive a saved review. Remove them when you no longer need

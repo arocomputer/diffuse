@@ -72,7 +72,7 @@ func (t *Term) Progress(render func(string, time.Duration, int, int) string) fun
 		defer tick.Stop()
 		var previous, clear string
 		for {
-			width, height := t.size()
+			width, height := t.Size()
 			if width == 0 {
 				width = 80
 			}

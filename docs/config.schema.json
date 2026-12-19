@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Diffuse personal settings",
+  "type": "object",
+  "additionalProperties": false,
+  "oneOf": [{"required": ["model"]}, {"required": ["provider"]}],
+  "$defs": {
+    "model": {"type": "string", "pattern": "^[^/\\s]+/[^\\s]+$"},
+    "models": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/model"}},
+    "grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sources", "destinations"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^/"},
+        "sources": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^(/|[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$)"}},
+        "destinations": {"$ref": "#/$defs/models", "minItems": 1}
+      }
+    }
+  },
+  "properties": {
+    "$schema": {"type": "string"},
+    "model": {"$ref": "#/$defs/model", "description": "Default reviewer, including provider"},
+    "provider": {"type": "string", "minLength": 1, "description": "Use this provider's default model"},
+    "favorites": {"$ref": "#/$defs/models"},
+    "apiKeyEnv": {"type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$"},
+    "endpoint": {"type": "string", "format": "uri"},
+    "timeout": {"type": "string", "description": "Whole seconds from 1s to 1h", "default": "5m"},
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "medium": {"$ref": "#/$defs/model"},
+        "deep": {"$ref": "#/$defs/model"},
+        "verification": {"$ref": "#/$defs/model"},
+        "auto": {"type": "boolean", "default": false},
+        "alternates": {"$ref": "#/$defs/models"},
+        "labs": {"type": "object", "propertyNames": {"$ref": "#/$defs/model"}, "additionalProperties": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"}}
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repositories": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$"},
+          "additionalProperties": {"$ref": "#/$defs/grant"}
+        }
+      }
+    },
+    "experimental": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"codeMode": {"type": "boolean", "default": false}}
+    }
+  }
+}

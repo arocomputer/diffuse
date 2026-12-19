@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -25,9 +26,17 @@ import (
 	"github.com/arocomputer/diffuse/src/store/reviews"
 )
 
-// Run dispatches review and review show with the command name in args[0].
+// Run dispatches reviews and their history with the command name in args[0].
 func Run(args []string, stdout, stderr io.Writer) int {
 	rest := args[1:]
+	switch args[0] {
+	case "history":
+		return history(rest, stdout, stderr)
+	case "feedback":
+		return feedback(rest, stdout, stderr)
+	case "recheck":
+		return startReview(rest, stdout, stderr, options{resume: true})
+	}
 	if len(rest) > 0 && rest[0] == "feedback" {
 		return feedback(rest[1:], stdout, stderr)
 	}
@@ -38,12 +47,34 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func review(args []string, stdout, stderr io.Writer) int {
-	opts := options{directory: "."}
+	return startReview(args, stdout, stderr, options{})
+}
+
+func startReview(args []string, stdout, stderr io.Writer, opts options) int {
+	opts.directory = "."
 	if err := opts.parse(args, stderr); err != nil {
 		if err == flag.ErrHelp {
 			return 0
 		}
 		return 2
+	}
+	if opts.resume {
+		if opts.prior == nil {
+			record, err := chooseRecord(stdout, true, opts.format == "text")
+			if errors.Is(err, term.ErrCancelled) {
+				return 0
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, "diffuse recheck:", err)
+				return 2
+			}
+			opts.prior = &record
+		}
+		opts.working = opts.working || working(*opts.prior)
+		opts.noLocal = opts.prior.Scope.NoLocal
+		if opts.base == "" {
+			opts.base = opts.prior.Result.Report.Identity.BaseSHA
+		}
 	}
 	var target github.Target
 	if opts.publish {
@@ -60,10 +91,10 @@ func review(args []string, stdout, stderr io.Writer) int {
 	return execute(ctx, opts, target, stdout, stderr, nil)
 }
 
-// Pull runs the configured reviewer against a pinned PR. The caller persists the result before publishing.
-func Pull(ctx context.Context, directory, base string, target github.Target) (engine.ReviewResult, error) {
+// Pull reports the chosen model before reviewing a pinned PR. The caller persists and publishes the result.
+func Pull(ctx context.Context, directory, base string, target github.Target, selected func(string)) (engine.ReviewResult, error) {
 	var result engine.ReviewResult
-	opts := options{directory: directory, base: base, publish: true}
+	opts := options{selected: selected, directory: directory, base: base, publish: true}
 	code := execute(ctx, opts, target, io.Discard, io.Discard, &result)
 	if ctx.Err() != nil {
 		return result, ctx.Err()
@@ -120,12 +151,17 @@ func execute(ctx context.Context, opts options, target github.Target, stdout, st
 	if opts.format != "text" {
 		t = term.New(io.Discard)
 	}
-	defer t.HideCursor()()
+	restore := t.HideCursor()
+	defer func() { restore() }()
 	input := engine.Preparation{
+		CodeMode:   settings.CodeMode,
 		Capture:    capture.Options{Base: opts.base, Committed: !opts.working, IncludeUntracked: opts.working},
 		Disclosure: capture.Policy{Allow: opts.allow, Deny: opts.deny},
 		Site:       opts.site, VideoBase: opts.videoBase, Verify: opts.verify,
 		Instructions: opts.instructions,
+	}
+	if opts.resume {
+		input.Disclosure.PriorDeny = opts.prior.Scope.Deny
 	}
 	if err := opts.local(ctx, &input); err != nil {
 		if ctx.Err() != nil {
@@ -152,7 +188,15 @@ func execute(ctx context.Context, opts options, target github.Target, stdout, st
 	}
 	request := prepared.Request()
 	if configErr != nil {
-		return printDryRun(stdout, prepared, "no reviewer set up ("+configErr.Error()+")", opts.format)
+		if err := prepared.Link(ctx, nil); err != nil {
+			fmt.Fprintln(stderr, "diffuse review:", err)
+			return 3
+		}
+		where := configErr.Error()
+		if errors.Is(configErr, config.ErrNotConfigured) {
+			where = "No reviewer · run diffuse setup"
+		}
+		return printDryRun(stdout, prepared, where, opts.format, opts.working)
 	}
 	if deferred {
 		if err := choose(request); err != nil {
@@ -160,9 +204,20 @@ func execute(ctx context.Context, opts options, target github.Target, stdout, st
 			return 2
 		}
 	}
-	where := destination(selected, verification, reason)
+	if len(request.Repositories) > 0 {
+		linkCtx, stop := context.WithTimeout(ctx, time.Minute)
+		approved := approvedLinks(linkCtx, opts, target, settings, selected, verification)
+		err = prepared.Link(linkCtx, approved)
+		stop()
+		if err != nil {
+			fmt.Fprintln(stderr, "diffuse review:", err)
+			return 3
+		}
+		request = prepared.Request()
+	}
 	if opts.dryRun {
-		return printDryRun(stdout, prepared, where, opts.format)
+		where := destination(selected, verification, reason, opts.verbose || opts.format == "json")
+		return printDryRun(stdout, prepared, where, opts.format, opts.working)
 	}
 	if len(request.Reported) < len(input.Reported) {
 		historyLimit = strings.TrimSpace(historyLimit + " Earlier findings outside the review scope could not be reassessed.")
@@ -173,6 +228,9 @@ func execute(ctx context.Context, opts options, target github.Target, stdout, st
 			return 3
 		}
 	}
+	if opts.selected != nil {
+		opts.selected(selected.Model)
+	}
 	printScope(stderr, prepared, request)
 	digest := client.Profile().Digest
 	if verifier == nil {
@@ -180,27 +238,67 @@ func execute(ctx context.Context, opts options, target github.Target, stdout, st
 	} else {
 		digest += "+verification:" + verifier.Profile().Digest
 	}
-	if reason != "" || verification.Model != "" {
-		fmt.Fprintln(stderr, "Reviewer:", term.Text(where))
+	link := target.PullRequestURL(request.Identity.HeadSHA)
+	scope := reviews.Scope{Working: opts.working, NoLocal: opts.noLocal, Base: opts.base, Deny: opts.deny, Provider: selected.Provider, Automatic: opts.publish}
+	if len(input.Disclosure.PriorDeny) > 0 {
+		scope.Deny = append(scope.Deny, input.Disclosure.PriorDeny...)
+		slices.Sort(scope.Deny)
+		scope.Deny = slices.Compact(scope.Deny)
 	}
+	if pending != nil {
+		scope.Branch = target.HeadRef
+		scope.Repository = target.Repo
+	} else {
+		scope.Branch = capture.Branch(ctx, opts.directory, request.Identity.HeadSHA)
+	}
+	if opts.prior != nil {
+		scope.Thread = cmp.Or(opts.prior.Scope.Thread, opts.prior.ID)
+		digest += "\x00parent:" + opts.prior.ID
+	}
+	digest += fmt.Sprintf("\x00branch:%s\x00working:%t\x00no-local:%t\x00pr:%s", scope.Branch, scope.Working, scope.NoLocal, link)
 	id := reviews.ID(request, digest)
-	store := beginHistory(ctx, stderr, opts.directory, id, request.Identity.HeadSHA)
-	if store != nil && (!t.Animated() || !term.New(stderr).Interactive()) {
-		fmt.Fprintln(stderr, "Review ID:", id)
+	store, err := historyStore(ctx, opts.directory, &scope)
+	if err == nil && !opts.publish && t.Interactive() && term.Interactive() && os.Getenv("CI") == "" {
+		if saved, ok := unchanged(store, id, opts.prior, request); ok {
+			restore()
+			restore = func() {}
+			choice, err := t.Select("No code changes · "+term.Text(reviewName(saved)), []term.Choice{{Label: "Open saved review", Detail: term.Text(saved.Result.Profile.Model)}, {Label: "Review again", Detail: term.Text(selected.Model)}}, 0, os.Stdin)
+			if errors.Is(err, term.ErrCancelled) {
+				return 0
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, "diffuse review:", err)
+				return 3
+			}
+			if choice == 0 {
+				if err := writeReview(stdout, "text", savedView(saved, opts.verbose), *saved.Result); err != nil {
+					return 3
+				}
+				return reviewExit(saved.Result.Report)
+			}
+			restore = t.HideCursor()
+		}
 	}
-	result := runReview(ctx, t, prepared, client, verifier)
+	if err == nil {
+		err = store.Begin(id, request.Identity.HeadSHA, scope, time.Now().UTC())
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "diffuse review: cannot save history:", err)
+		store = nil
+	}
+	result, transcript := runReview(ctx, t, prepared, client, verifier, opts.verbose && opts.format == "text")
 	if historyLimit != "" && (result.Report.Outcome == report.Completed || result.Report.Outcome == report.Partial) {
 		result.Report.Outcome = report.Partial
 		result.Report.Reason = strings.TrimSpace(result.Report.Reason + " " + historyLimit)
 	}
-	view := reviewView{Scope: "Working tree", PullRequestURL: target.PullRequestURL(request.Identity.HeadSHA)}
+	view := reviewView{Transcript: transcript, Verbose: opts.verbose, Scope: "Working tree", PullRequestURL: link}
 	view.ID = finishHistory(store, stderr, id, result, view.PullRequestURL)
 	if pending != nil {
 		*pending = result
 		return 0
 	}
 	if !opts.working {
-		view.Scope = fmt.Sprintf("%s…HEAD", cmp.Or(opts.base, fmt.Sprintf("%.8s", request.Identity.BaseSHA)))
+		view.Scope = scopeLabel(scope)
 	}
 	if err := writeReview(stdout, opts.format, view, result); err != nil {
 		fmt.Fprintln(stderr, "diffuse review: output failed")

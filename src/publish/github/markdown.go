@@ -34,18 +34,28 @@ func markdown(result engine.ReviewResult, view engine.View, repo string) string 
 		title = "Code review"
 	}
 	fmt.Fprintf(&b, "## %s\n\n", title)
+	if rep.Outcome != report.Completed {
+		alert := "WARNING"
+		if rep.Outcome != report.Partial {
+			alert = "CAUTION"
+		}
+		fmt.Fprintf(&b, "> [!%s]\n> **%s**", alert, view.Assessment)
+		if rep.Reason != "" && !strings.EqualFold(rep.Reason, view.Assessment) {
+			fmt.Fprintf(&b, " · %s", prose(rep.Reason))
+		}
+		b.WriteString("\n\n")
+	}
 	if rep.Summary != "" {
 		fmt.Fprintf(&b, "%s\n\n", prose(rep.Summary))
 	}
-	switch rep.Outcome {
-	case report.Partial:
-		fmt.Fprintf(&b, "> [!WARNING]\n> **Partial review** · %s\n\n", prose(rep.Reason))
-	case report.Failed, report.Cancelled:
-		fmt.Fprintf(&b, "> [!CAUTION]\n> **Review %s** · %s\n\n", rep.Outcome, prose(rep.Reason))
-	case report.Completed:
-		if rep.IssueCount() == 0 {
-			b.WriteString("**No findings recorded**\n\n")
+	if rep.Outcome == report.Completed {
+		fmt.Fprintf(&b, "**%s**", view.Assessment)
+		if view.Issues != "" {
+			fmt.Fprintf(&b, " · %s", view.Issues)
 		}
+		b.WriteString("\n\n")
+	} else if view.Issues != "" {
+		fmt.Fprintf(&b, "**%s**\n\n", view.Issues)
 	}
 	writeFindings(&b, view.Findings, rep.Identity, repo)
 	if len(rep.Rechecks) > 0 {
@@ -59,6 +69,13 @@ func markdown(result engine.ReviewResult, view engine.View, repo string) string 
 		}
 		b.WriteString("\n")
 	}
+	if view.Verification != "" {
+		if result.Verification.Failed != "" {
+			b.WriteString("Verification incomplete\n\n")
+		} else {
+			fmt.Fprintf(&b, "Verification · %s\n\n", view.Verification)
+		}
+	}
 	writeCoverage(&b, rep, view)
 	return b.String()
 }
@@ -67,7 +84,7 @@ func writeFindings(b *strings.Builder, findings []report.Finding, id report.Chan
 	if len(findings) == 0 {
 		return
 	}
-	fmt.Fprintf(b, "### Findings (%d)\n\n", len(findings))
+	b.WriteString("### Findings\n\n")
 	if repo == "" {
 		writeStandalone(b, findings, id)
 		return
@@ -99,30 +116,65 @@ func writeCoverage(b *strings.Builder, rep report.Report, view engine.View) {
 		fmt.Fprintf(b, " · %d withheld", n)
 	}
 	b.WriteString("</summary>\n\n")
+	if len(view.Files) > 0 {
+		b.WriteString("**Files with findings**\n\n| File | Issues |\n| --- | ---: |\n")
+		for _, file := range view.Files {
+			fmt.Fprintf(b, "| %s | %d |\n", cell(code(file.Path)), file.Issues)
+		}
+		b.WriteString("\n")
+	}
 	for _, item := range view.Withheld {
 		fmt.Fprintf(b, "- %s · Withheld (%s)\n", code(item.Path), prose(item.Reason))
 	}
 	for _, file := range rep.PartialFiles {
 		fmt.Fprintf(b, "- %s · Partially reviewed\n", code(file))
 	}
+	listed := map[string]bool{}
+	for _, file := range view.Files {
+		listed[file.Path] = true
+	}
 	for _, file := range rep.ReviewedFiles {
+		if listed[file] {
+			continue
+		}
 		fmt.Fprintf(b, "- %s\n", code(file))
 	}
 	b.WriteString("\n</details>")
 }
 
-func location(repo string, id report.ChangeIdentity, f report.Finding) string {
+// FindingURL links a PR finding to the pinned revision on the correct side.
+func FindingURL(pull string, id report.ChangeIdentity, f report.Finding) string {
+	u, err := url.Parse(pull)
+	if err != nil || u.Host == "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" {
+		return ""
+	}
+	path := u.EscapedPath()
+	i := strings.LastIndex(path, "/pull/")
+	if i < 0 {
+		return ""
+	}
+	return blobURL(u.Scheme+"://"+u.Host+path[:i], id, f)
+}
+
+func blobURL(repo string, id report.ChangeIdentity, f report.Finding) string {
 	sha := id.HeadSHA
 	if f.Removed {
 		sha = id.BaseSHA
 	}
+	if repo == "" || !commitSHA.MatchString(sha) {
+		return ""
+	}
+	path := strings.ReplaceAll(url.PathEscape(f.Path), "%2F", "/")
+	return fmt.Sprintf("%s/blob/%s/%s#L%d", repo, sha, path, f.Line)
+}
+
+func location(repo string, id report.ChangeIdentity, f report.Finding) string {
 	label := code(fmt.Sprintf("%s:%d", f.Path, f.Line))
 	if repo != "" {
 		label = cell(label)
 	}
-	if repo != "" && commitSHA.MatchString(sha) {
-		path := strings.ReplaceAll(url.PathEscape(f.Path), "%2F", "/")
-		label = fmt.Sprintf("[%s](%s/blob/%s/%s#L%d)", label, repo, sha, path, f.Line)
+	if link := blobURL(repo, id, f); link != "" {
+		label = fmt.Sprintf("[%s](%s)", label, link)
 	}
 	return label + f.SideLabel()
 }

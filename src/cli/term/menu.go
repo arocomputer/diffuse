@@ -25,7 +25,10 @@ func (m *menu) View() tea.View {
 	n := len(m.matches)
 	page := min(n, max(1, m.height-5), 12)
 	start := min(max(0, m.matchCursor-page/2), n-page)
-	position := fmt.Sprintf("  %d/%d", min(m.matchCursor+1, n), n)
+	position := ""
+	if n > page {
+		position = fmt.Sprintf("  %d/%d", m.matchCursor+1, n)
+	}
 	title := t.Bold(truncate(m.title, m.width-3-len(position))) + t.Dim(position)
 	var filter, detail string
 	if m.search {
@@ -66,7 +69,13 @@ func (m *menu) row(i int, active bool) string {
 	}
 	line := indent + pointer + " " + label
 	space := m.width - 7 - m.longest
-	if m.search || space < 4 || (c.Detail == "" && c.Note == "") {
+	if m.search {
+		if c.Note != "" && Cells(line)+Cells(c.Note)+3 <= m.width {
+			return line + "  " + t.Dim(c.Note)
+		}
+		return line
+	}
+	if space < 4 || (c.Detail == "" && c.Note == "") {
 		return line
 	}
 	line += strings.Repeat(" ", m.longest-Cells(c.Label)+2)
@@ -86,12 +95,12 @@ func (m *menu) row(i int, active bool) string {
 func (m *menu) hint() string {
 	if m.checked != nil {
 		if m.width < 40 {
-			return "Space  Enter  Esc"
+			return "Space  ↵  Esc"
 		}
-		return "Space toggle   Enter save   Esc back"
+		return "Space toggle   ↵ save   Esc back"
 	}
 	if m.width < 40 {
-		return "↑↓  Enter  Esc"
+		return "↑↓  ↵  Esc"
 	}
-	return "↑↓ move   Enter choose   Esc back"
+	return "↑↓ move   ↵ choose   Esc back"
 }

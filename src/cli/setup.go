@@ -25,7 +25,7 @@ func setup(args []string, out, stderr io.Writer) int {
 	current, err := config.Current()
 	configure := err != nil
 	if !configure {
-		t.Header("setup")
+		t.Header("Setup")
 		i, err := choose("Reviewer", term.Choice{Label: "Keep current", Detail: term.Text(current.Provider + " · " + current.Model)}, term.Choice{Label: "Change provider"})
 		if err != nil {
 			return 130

@@ -26,19 +26,22 @@ func places() (string, []place, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	if err := home.CheckData(base); err != nil {
+		return "", nil, err
+	}
 	entries := []place{
-		{"config", configPath, "your provider settings"},
-		{"key", filepath.Join(base, "auth.json"), "saved provider keys"},
-		{"videos", filepath.Join(base, "videos"), "browser reproductions"},
-		{"reviews", filepath.Join(base, "reviews"), "saved reviews (they quote your changed source)"},
+		{"config", configPath, "personal settings"},
+		{"accounts", filepath.Join(base, "auth.json"), "provider keys and sign-ins"},
+		{"sessions", filepath.Join(base, "sessions"), "saved reviews and feedback"},
+		{"github", filepath.Join(base, "data", "github"), "machine identity, Git objects and pending reviews"},
+		{"recordings", filepath.Join(base, "data", "recordings"), "browser checks"},
+		{"cache", filepath.Join(base, "data", "cache"), "rebuildable model catalog"},
 	}
-	watch := filepath.Join(base, "watch")
-	if info, err := os.Lstat(watch); err == nil && info.IsDir() {
-		entries = append(entries, place{"watch", watch, "machine identity, repository objects and pending reviews"})
-	}
-	cache := filepath.Join(base, "cache")
-	if info, err := os.Lstat(cache); err == nil && info.IsDir() {
-		entries = append(entries, place{"catalog", filepath.Join(cache, "models.json"), "models.dev metadata"})
+	for _, old := range []string{"config.toml", "reviews", "watch", "videos", "cache"} {
+		path := filepath.Join(base, old)
+		if _, err := os.Lstat(path); err == nil {
+			entries = append(entries, place{"legacy", path, "previous installation"})
+		}
 	}
 	for _, p := range config.All() {
 		if p.Local {
@@ -91,6 +94,13 @@ func human(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
+func compactPath(path string) string {
+	if user, err := os.UserHomeDir(); err == nil && strings.HasPrefix(path, user+"/") {
+		return "~" + strings.TrimPrefix(path, user)
+	}
+	return path
+}
+
 func paths(args []string, out, stderr io.Writer) int {
 	if len(args) != 0 {
 		fmt.Fprintln(stderr, "diffuse paths: takes no arguments")
@@ -102,23 +112,46 @@ func paths(args []string, out, stderr io.Writer) int {
 		return 3
 	}
 	t := term.New(out)
-	t.Header("paths")
-	t.Say("%-9s %s", "home", t.Code(term.Text(base)))
+	t.Header("Paths")
+	width := t.Width()
+	row := func(name, path, detail string) {
+		if detail != "" {
+			gap := max(2, 21-term.Cells(path))
+			if width > 0 && 14+term.Cells(path)+gap+term.Cells(detail) >= width {
+				gap = 2
+			}
+			detail = strings.Repeat(" ", gap) + t.Dim(detail)
+		}
+		if width > 0 && 14+term.Cells(path)+term.Cells(detail) >= width {
+			t.Say("%s%s", name, detail)
+			for _, part := range term.Hardwrap(path, max(1, width-5)) {
+				t.Say("  %s", part)
+			}
+			return
+		}
+		t.Say("%-11s %s%s", name, path, detail)
+	}
 	if t.Interactive() {
+		row("Home", t.Code(term.Text(compactPath(base))), "")
 		t.Blank()
-		t.Say("%-9s %s", "rules", "rules.md")
+		row("Guidance", "AGENTS.md", "")
 	} else {
-		t.Say("%-9s %s", "rules", term.Text(filepath.Join(base, "rules.md")))
+		t.Say("%-11s %s", "home", term.Text(base))
+		t.Say("%-11s %s", "guidance", term.Text(filepath.Join(base, "AGENTS.md")))
 	}
 	for _, p := range all {
 		detail := "not created yet"
 		if n, ok := size(p.path); ok {
 			detail = human(n)
+		} else if t.Interactive() {
+			detail = "—"
 		}
 		if t.Interactive() {
-			t.Say("%-9s %-19s %s", p.name, term.Text(strings.TrimPrefix(p.path, base+string(os.PathSeparator))), t.Dim(detail))
+			name := strings.ToUpper(p.name[:1]) + p.name[1:]
+			path := term.Text(strings.TrimPrefix(p.path, base+string(os.PathSeparator)))
+			row(name, path, detail)
 		} else {
-			t.Say("%-9s %s  %s", p.name, term.Text(p.path), detail+" · "+p.what)
+			t.Say("%-11s %s  %s", p.name, term.Text(p.path), detail+" · "+p.what)
 		}
 	}
 	t.Blank()

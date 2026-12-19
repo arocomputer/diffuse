@@ -49,7 +49,8 @@ type Snapshot struct {
 }
 
 // GuidancePath is read from the base revision so a patch cannot change its own review rules.
-const GuidancePath = ".diffuse/rules.md"
+const GuidancePath = ".diffuse/AGENTS.md"
+const legacyGuide = ".diffuse/rules.md"
 
 const MaxGuidanceBytes = 8 << 10
 
@@ -122,7 +123,12 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	}
 	request := report.Request{ChangedFiles: []string{}, Lines: []report.ChangedLine{}}
 	snapshot := Snapshot{Files: files, BaseFiles: before, Diffs: map[string]string{}}
-	if file, ok := before[GuidancePath]; ok {
+	guide := GuidancePath
+	if _, ok := before[guide]; !ok {
+		guide = legacyGuide
+	}
+	if file, ok := before[guide]; ok {
+		request.GuidancePath = guide
 		if file.Mode == symlinkMode {
 			snapshot.GuidanceIgnored = "symlink"
 		} else if snapshot.GuidanceIgnored = guidanceProblem(file.Content); snapshot.GuidanceIgnored == "" {

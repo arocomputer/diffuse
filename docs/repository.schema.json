@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Diffuse repository policy",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "exclude": {"type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 256}},
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repositories": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 8,
+          "items": {"type": "string", "maxLength": 200, "pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$"}
+        }
+      }
+    }
+  }
+}
