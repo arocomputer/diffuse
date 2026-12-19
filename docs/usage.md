@@ -8,10 +8,10 @@ diffuse logout       sign out of a named provider or the current one
 diffuse review       review your changes        (review show [ID] reopens a saved one)
 diffuse connect github OWNER/REPO     register a repository for automatic review
 diffuse disconnect github OWNER/REPO  stop monitoring a repository locally
-diffuse start        enable automatic startup, or pass --foreground or --once
+diffuse up           enable automatic startup, or pass --foreground or --once
 diffuse status       show the watcher and its repositories
 diffuse logs         show recent watcher activity
-diffuse stop         stop reviews and disable automatic startup
+diffuse down         stop reviews and disable automatic startup
 diffuse doctor       check locally. Add --online to verify an API key
 diffuse update       update Diffuse. --check only reports Diffuse versions
 diffuse uninstall    remove reviews, keys, cache and config with --all. --dry-run shows it first

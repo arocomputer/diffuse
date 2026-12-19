@@ -96,7 +96,7 @@ func uninstall(args []string, out, stderr io.Writer) int {
 	if watch, err := os.Open(filepath.Join(base, "watch")); err == nil {
 		defer watch.Close()
 		if syscall.Flock(int(watch.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-			fmt.Fprintln(stderr, "diffuse uninstall: run diffuse stop before removing machine data")
+			fmt.Fprintln(stderr, "diffuse uninstall: run diffuse down before removing machine data")
 			return 1
 		}
 	} else if !os.IsNotExist(err) {

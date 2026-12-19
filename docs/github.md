@@ -17,31 +17,31 @@ GitHub CLI installed.
 2. Choose a repository. If prompted, [approve the machine](#machine-approval).
    Diffuse tests publishing access by requesting and immediately revoking a
    bot token. This step makes no model calls and publishes nothing.
-3. Select **Start now** or run `diffuse start` later. This enables reviews for
+3. Select **Start now** or run `diffuse up` later. This enables reviews for
    **all connected repositories**, including eligible PRs already open.
    Reviews can incur provider charges and publish to GitHub.
 
 ```sh
 diffuse status
 diffuse logs
-diffuse stop
+diffuse down
 diffuse connect github OWNER/REPO
 diffuse disconnect github OWNER/REPO
 ```
 
-`diffuse start` installs and enables a user service running the same binary
-with `start --foreground`. On Linux, systemd starts `diffuse.service` with
+`diffuse up` installs and enables a user service running the same binary
+with `up --foreground`. On Linux, systemd starts `diffuse.service` with
 your user manager. Use a persistent user manager (lingering) to run after
 logout and at boot. On macOS, launchd loads `computer.aro.diffuse` at login
-in your GUI session. Both restart on failure. `diffuse stop` disables
-automatic startup. Stop and start again after replacing the binary.
+in your GUI session. Both restart on failure. `diffuse down` disables
+automatic startup. After updating the binary, run `diffuse down` and then `diffuse up`.
 
 Use saved provider credentials and GitHub CLI sign-in for background
 reviews. Service definitions record executable locations and the Diffuse
 home. They never copy shell credentials. In containers or under another
-supervisor, run `diffuse start --foreground` directly. A repository-scoped
+supervisor, run `diffuse up --foreground` directly. A repository-scoped
 `GH_TOKEN` with Contents and Pull requests read access works for an already
-approved machine. Use `diffuse start --once` for a single sweep.
+approved machine. Use `diffuse up --once` for a single sweep.
 
 Stop automatic reviews before changing the repository list. Disconnecting
 removes the local selection and its saved approval. The private machine key,
@@ -61,7 +61,7 @@ The watcher checks for superseding revisions during review and again before
 publication. It saves a pending result before writing to GitHub so a failed
 publish can retry without repeating inference. Failed model runs get up to
 three attempts. Check the logs for failures. Stop the watcher and run
-`diffuse start --once` to retry exhausted jobs. A new head or a different
+`diffuse up --once` to retry exhausted jobs. A new head or a different
 target branch starts a new review. Advancing the same base branch alone
 doesn't rerun a published review.
 A lost response after GitHub accepts a write can still cause a repeated check.

@@ -22,10 +22,10 @@ var reviewFlagNames = []string{"--base", "--working", "--level", "--author-lab",
 var catalog = []command{
 	{"disconnect", "stop watching a repository", nil, []string{"github"}, nil},
 	{"connect", "register a repository", nil, []string{"github"}, nil},
-	{"start", "watch pull requests", []string{"--foreground", "--once"}, nil, nil},
+	{"up", "watch pull requests", []string{"--foreground", "--once"}, nil, nil},
 	{"status", "show watched repositories", nil, nil, nil},
 	{"logs", "show review activity", nil, nil, nil},
-	{"stop", "stop automatic reviews", nil, nil, nil},
+	{"down", "stop automatic reviews", nil, nil, nil},
 	{"settings", "manage reviewer settings", []string{"--refresh"}, nil, nil},
 	{"setup", "configure reviews and GitHub", []string{"--provider", "--model", "--endpoint"}, nil, map[string][]string{
 		"--provider": providerChoices(),

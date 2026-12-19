@@ -99,7 +99,7 @@ func (s service) definition(exe, path string) (string, error) {
 		return fmt.Sprintf(`%s
 <plist version="1.0"><dict>
 <key>Label</key><string>%s</string>
-<key>ProgramArguments</key><array><string>%s</string><string>start</string><string>--foreground</string></array>
+<key>ProgramArguments</key><array><string>%s</string><string>up</string><string>--foreground</string></array>
 <key>EnvironmentVariables</key><dict>
 <key>PATH</key><string>%s</string>
 <key>DIFFUSE_HOME</key><string>%s</string>
@@ -117,7 +117,7 @@ Description=Diffuse automatic reviews
 
 [Service]
 Type=exec
-ExecStart="%s" start --foreground
+ExecStart="%s" up --foreground
 Environment="PATH=%s" "DIFFUSE_HOME=%s"
 Restart=on-failure
 RestartSec=10
@@ -143,7 +143,7 @@ func control(program string, args ...string) error {
 func (s service) checkUnit() error {
 	out, err := exec.Command("systemctl", "--user", "show", unit, "-p", "FragmentPath", "--value").Output()
 	if err != nil {
-		return errors.New("systemd user manager unavailable, use diffuse start --foreground")
+		return errors.New("systemd user manager unavailable, use diffuse up --foreground")
 	}
 	if path := strings.TrimSpace(string(out)); path != "" && path != s.path {
 		return fmt.Errorf("another service uses %s", unit)
@@ -160,7 +160,7 @@ func Start(base string) error {
 		return err
 	}
 	if runtime.GOOS != "linux" && !s.mac {
-		return errors.New("use diffuse start --foreground on this platform")
+		return errors.New("use diffuse up --foreground on this platform")
 	}
 	installed, err := s.installed()
 	if err != nil {
@@ -240,7 +240,7 @@ func Remove(base string) error {
 	}
 	enabled, err := Enabled(base)
 	if err != nil || enabled {
-		return errors.New("run diffuse stop before uninstalling")
+		return errors.New("run diffuse down before uninstalling")
 	}
 
 	if err := os.Remove(s.path); err != nil {

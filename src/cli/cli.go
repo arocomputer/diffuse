@@ -24,10 +24,10 @@ func help(out io.Writer) {
 	t.Blank()
 	row("connect github", "Register a repository on this machine")
 	row("disconnect github", "Stop watching a repository")
-	row("start", "Watch pull requests")
+	row("up", "Watch pull requests")
 	row("status", "List watched repositories")
 	row("logs", "Show recent review activity")
-	row("stop", "Stop automatic reviews")
+	row("down", "Stop automatic reviews")
 	t.Blank()
 	row("login", "Connect a provider")
 	row("logout", "Disconnect a provider")
@@ -49,10 +49,10 @@ func help(out io.Writer) {
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"disconnect":  watch.Run,
 	"connect":     watch.Run,
-	"start":       watch.Run,
+	"up":          watch.Run,
 	"status":      watch.Run,
 	"logs":        watch.Run,
-	"stop":        watch.Run,
+	"down":        watch.Run,
 	"settings":    manage.Run,
 	"setup":       setup,
 	"login":       manage.Run,

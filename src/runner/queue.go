@@ -183,7 +183,7 @@ func (w runner) visit(ctx context.Context, r repo, p github.Pull, token string, 
 	if err != nil {
 		j.Retry = time.Now().Add(5 * time.Minute)
 		if j.Pending == nil && j.Attempts >= maxAttempts {
-			w.log("%s#%d  Review failed three times. Retry with diffuse start --once.", r.Name, p.Number)
+			w.log("%s#%d  Review failed three times. Retry with diffuse up --once.", r.Name, p.Number)
 		}
 	}
 	return errors.Join(err, write(path, j))

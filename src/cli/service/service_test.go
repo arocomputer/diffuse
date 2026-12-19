@@ -14,7 +14,7 @@ func TestServiceDefinitionPreservesPathsWithoutShellExpansion(t *testing.T) {
 	exe := "/home/100% tools/diffuse"
 	t.Setenv("GH_TOKEN", "ephemeral-token")
 	data, err := s.definition(exe, "/bin:/tools")
-	if err != nil || !strings.Contains(data, `ExecStart="/home/100%% tools/diffuse" start --foreground`) || strings.Contains(data, "ephemeral-token") {
+	if err != nil || !strings.Contains(data, `ExecStart="/home/100%% tools/diffuse" up --foreground`) || strings.Contains(data, "ephemeral-token") {
 		t.Fatalf("unit: %v", err)
 	}
 	if _, err := s.definition(exe+"\n[Service]", "/bin"); err == nil {
@@ -27,7 +27,7 @@ func TestServiceDefinitionPreservesPathsWithoutShellExpansion(t *testing.T) {
 		Args []string `xml:"dict>array>string"`
 		Env  []string `xml:"dict>dict>string"`
 	}
-	if err != nil || xml.Unmarshal([]byte(data), &config) != nil || !slices.Equal(config.Args, []string{exe, "start", "--foreground"}) || !slices.Equal(config.Env, []string{"/bin:/tools", s.base}) {
+	if err != nil || xml.Unmarshal([]byte(data), &config) != nil || !slices.Equal(config.Args, []string{exe, "up", "--foreground"}) || !slices.Equal(config.Env, []string{"/bin:/tools", s.base}) {
 		t.Fatalf("plist: %v, %v", config, err)
 	}
 }

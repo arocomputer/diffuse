@@ -116,8 +116,8 @@ func setupGitHub(t *term.Term, out, stderr io.Writer) int {
 		return 130
 	}
 	if i == 0 {
-		t.Say("  %s", t.Code("diffuse start"))
+		t.Say("  %s", t.Code("diffuse up"))
 		return 0
 	}
-	return watch.Run([]string{"start"}, out, stderr)
+	return watch.Run([]string{"up"}, out, stderr)
 }

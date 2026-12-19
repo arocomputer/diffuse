@@ -45,9 +45,9 @@ func command(args []string, out io.Writer) error {
 		if len(args) != 3 || args[1] != "github" || !runner.ValidName(args[2]) {
 			return fmt.Errorf("usage: diffuse %s github OWNER/REPO", op)
 		}
-	case "start":
+	case "up":
 		if len(args) > 2 || len(args) == 2 && args[1] != "--foreground" && args[1] != "--once" {
-			return errors.New("usage: diffuse start [--foreground|--once]")
+			return errors.New("usage: diffuse up [--foreground|--once]")
 		}
 		op = strings.Join(args, " ")
 	default:
@@ -75,7 +75,7 @@ func command(args []string, out io.Writer) error {
 		_, err = out.Write(data)
 		return err
 	}
-	if op == "start" || op == "stop" || op == "connect" || op == "disconnect" {
+	if op == "up" || op == "down" || op == "connect" || op == "disconnect" {
 		control, err := os.Open(base)
 		if err != nil {
 			return err
@@ -85,7 +85,7 @@ func command(args []string, out io.Writer) error {
 			return errors.New("another Diffuse setup or service change is in progress")
 		}
 	}
-	if op == "stop" {
+	if op == "down" {
 		if err := service.Stop(base); err != nil {
 			return err
 		}
@@ -101,7 +101,7 @@ func command(args []string, out io.Writer) error {
 		return err
 	}
 	stop := filepath.Join(dir, "stop")
-	if op == "stop" {
+	if op == "down" {
 		if !busy {
 			fmt.Fprintln(out, "  Stopped")
 			return nil
@@ -127,7 +127,7 @@ func command(args []string, out io.Writer) error {
 		return status(base, logs, names, busy, out)
 	}
 	if busy {
-		return errors.New("Diffuse is running, use diffuse stop first")
+		return errors.New("Diffuse is running, use diffuse down first")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -147,7 +147,7 @@ func command(args []string, out io.Writer) error {
 	if len(names) == 0 {
 		return errors.New("run diffuse setup first")
 	}
-	if op == "start" {
+	if op == "up" {
 		return start(ctx, base, dir, lock, out)
 	}
 	return serve(ctx, cancel, dir, logs, out, op)
@@ -197,19 +197,19 @@ func serve(ctx context.Context, cancel context.CancelFunc, dir, logs string, out
 	}
 	ready := filepath.Join(dir, "ready")
 	if err := preflight(ctx); err != nil {
-		if op == "start --foreground" {
+		if op == "up --foreground" {
 			home.WriteFile(ready, []byte("failed"))
 		}
 		log("%v", err)
 		return err
 	}
-	if op == "start --foreground" {
+	if op == "up --foreground" {
 		if err := home.WriteFile(ready, []byte("ready")); err != nil {
 			return err
 		}
 		defer os.Remove(ready)
 	}
-	return runner.Run(ctx, dir, op == "start --once", review.Pull, log)
+	return runner.Run(ctx, dir, op == "up --once", review.Pull, log)
 }
 
 func status(base, logs string, names []string, busy bool, out io.Writer) error {
@@ -294,5 +294,5 @@ func start(ctx context.Context, base, dir string, lock *os.File, out io.Writer) 
 			break
 		}
 	}
-	return errors.Join(errors.New("startup failed, check diffuse logs or try diffuse start --foreground"), service.Stop(base))
+	return errors.Join(errors.New("startup failed, check diffuse logs or try diffuse up --foreground"), service.Stop(base))
 }
