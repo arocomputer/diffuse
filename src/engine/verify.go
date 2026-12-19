@@ -36,12 +36,14 @@ func (p *Prepared) verify(ctx context.Context, client Investigator, result *Revi
 	checked := next.Review(ctx, client)
 	a, b := &result.Stats, checked.Stats
 	a.Requests += b.Requests
+	a.Retries += b.Retries
 	a.ToolCalls += b.ToolCalls
 	a.ElapsedMillis += b.ElapsedMillis
 	a.ReceivedBytes += b.ReceivedBytes
-	a.PromptTokens += b.PromptTokens
-	a.CompletionTokens += b.CompletionTokens
-	a.UsageKnown = a.UsageKnown && b.UsageKnown
+	a.TokenUsage.Add(b.TokenUsage)
+	if b.RetryUsage != nil {
+		a.AddRetryUsage(*b.RetryUsage)
+	}
 	if checked.Report.Outcome != report.Completed || len(checked.Report.Findings) != 0 {
 		incomplete("Verification did not complete. Original findings retained")
 		return

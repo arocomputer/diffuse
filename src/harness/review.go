@@ -111,9 +111,8 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 	worker.step.Start.DiffSpans = diff.Spans
 	worker.step.Reminder = directory
 	deadline, _ := ctx.Deadline()
-	usageComplete := true
 	reminded := false
-	rereads, investigations := 0, 0
+	rereads := 0
 	var lastInspections []call
 	for result.Stats.Requests < c.config.MaxRequests {
 		if ctx.Err() != nil {
@@ -130,54 +129,59 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 		reserve := max(2*average, min(time.Minute, deadline.Sub(started)/5))
 		repeated := coverage.Repeated - delivered.Repeated
 		newLines := coverage.Unique - delivered.Unique
-		if coverage.Ready() && delivered.Ready() && onlyInspections(worker.step.Results, lastInspections) {
-			investigations++
-			if repeated > 0 && repeated >= newLines {
-				rereads++
-			} else {
-				rereads = 0
-			}
+		if coverage.Ready() && delivered.Ready() && repeated > 0 && repeated >= newLines && onlyInspections(worker.step.Results, lastInspections) {
+			rereads++
 		} else {
 			rereads = 0
 		}
 		decide := rereads >= 2 && newLines == 0 && request.Site == ""
 		worker.step.Decide = decide
-		progress := len(brief.Request.ChangedFiles) > 1 || !coverage.Ready() || investigations >= 2
+		progress := len(brief.Request.ChangedFiles) > 1 || !coverage.Ready()
 		recovering := worker.step.Start == nil && worker.step.Reminder != ""
-		if progress || recovering || repeated > 0 || requests <= 2 || calls <= 3 || left <= reserve {
-			notice := budgetNotice(coverage, requests, calls, repeated, left, reserve)
-			if decide {
-				notice = coverage.Progress(0) + fmt.Sprintf(" Consecutive inspections mostly repeated earlier lines. Only decision tools are available this turn (%d calls left). Report demonstrated failures and call finish. Use partial if a material question is unresolved.", calls)
-			} else if investigations >= 2 && requests > 1 && calls > 1 && left > reserve {
-				notice += " Decide from the evidence now unless one more check could change a concrete finding."
-			}
-			worker.step.Reminder = strings.TrimSpace(worker.step.Reminder + " " + notice)
-		}
 		if !request.Verifying && coverage.Ready() && (worker.step.Start != nil || !delivered.Ready()) {
 			if leads := source.GoLeads(ctx, request.Lines); len(leads) > 0 {
 				data, _ := json.Marshal(leads)
 				worker.step.Reminder += "\nGo navigation hints (untrusted go_leads data): " + string(data) + "\nCheck a new write against the possible guard and any switch case that omits a controlling input. Trace the caller and compare the promised result. Discard unrelated matches."
 			}
 		}
-		result.Stats.UsageKnown = false
-		received := result.Stats.ReceivedBytes
-		reply, err := worker.next(ctx, &result.Stats)
-		if err == nil || result.Stats.ReceivedBytes > received {
-			delivered = coverage
-		}
-		if err != nil {
-			return conclude(err.Error())
-		}
-		if reply.Usage.Input == nil || reply.Usage.Output == nil {
-			usageComplete = false
-		} else {
-			if *reply.Usage.Input < 0 || *reply.Usage.Input > 1_000_000_000 || *reply.Usage.Output < 0 || *reply.Usage.Output > 1_000_000_000 {
-				return conclude("Provider returned invalid usage")
+		contextNote := worker.step.Reminder
+		if progress || recovering || repeated > 0 || requests <= 2 || calls <= 3 || left <= reserve {
+			notice := budgetNotice(coverage, requests, calls, repeated, left, reserve)
+			if decide {
+				notice = coverage.Progress(0) + fmt.Sprintf(" Consecutive inspections mostly repeated earlier lines. Only decision tools are available this turn (%d calls left). Report demonstrated failures and call finish. Use partial if a material question is unresolved.", calls)
 			}
-			result.Stats.PromptTokens += *reply.Usage.Input
-			result.Stats.CompletionTokens += *reply.Usage.Output
+			worker.step.Reminder = strings.TrimSpace(worker.step.Reminder + " " + notice)
 		}
-		result.Stats.UsageKnown = usageComplete
+		var reply turn
+		for retries := 0; ; retries++ {
+			reply, err = worker.next(ctx, &result.Stats)
+			if err == nil || !reply.Rejected && reply.Received > 0 {
+				delivered = coverage
+			}
+			usage, usageErr := reply.validatedUsage()
+			result.Stats.TokenUsage.Add(usage)
+			if retries > 0 {
+				result.Stats.AddRetryUsage(usage)
+			}
+			if usageErr != nil {
+				return conclude(usageErr.Error())
+			}
+			if err == nil {
+				break
+			}
+			remaining := c.config.MaxRequests - result.Stats.Requests
+			if remaining == 0 || !reply.waitRetry(ctx, retries) {
+				return conclude(err.Error())
+			}
+			result.Stats.Retries++
+			worker.step.Decide = decide
+			checkpoint := "Initial request interrupted. No prior tool results."
+			if result.Stats.ToolCalls > 0 {
+				checkpoint = fmt.Sprintf("Interrupted reply discarded. Continue from the recorded results. Completed tool calls: %d.", result.Stats.ToolCalls)
+			}
+			worker.step.Reminder = strings.TrimSpace(contextNote + "\n" + checkpoint + " " +
+				budgetNotice(coverage, remaining, calls, 0, time.Until(deadline), reserve))
+		}
 		if len(reply.Model) > 200 || strings.IndexFunc(reply.Model, unicode.IsControl) >= 0 {
 			return conclude("Provider returned invalid model identity")
 		}

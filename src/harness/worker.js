@@ -1123,7 +1123,26 @@ var tools;
 var received = 0;
 var requireCall = false;
 var activityKey;
-var failure = "Invalid or interrupted provider stream";
+var failure;
+var status = 0;
+var disconnected = false;
+var transientHTTP = [408, 429, 500, 502, 503, 504, 529];
+function retryable(error) {
+  if (!(error instanceof ProviderError))
+    return false;
+  if (disconnected)
+    return true;
+  if (status !== 200) {
+    return error.status === status && transientHTTP.includes(status) && !["insufficient_quota", "billing_hard_limit_reached", "usage_limit_reached"].includes(error.code);
+  }
+  if (error.status === 0)
+    return !error.code || error.code === "stream_interrupted";
+  if (error.code === "invalid_turn")
+    return error.message === "the response stream ended before the response completed";
+  if (!error.code)
+    return error.message === "truncated event data";
+  return ["overloaded_error", "server_error", "rate_limit_exceeded", "rate_limit_error", "timeout"].includes(error.code);
+}
 function chatBody(payload, limit) {
   if (typeof payload !== "string")
     throw new Error;
@@ -1170,11 +1189,17 @@ function transport({ endpoint, protocol, requestLimit }) {
         "accept-encoding": "identity",
         ...session ? { "x-opencode-session": session } : {}
       }
+    }).catch((error) => {
+      disconnected = ["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "EAI_AGAIN", "ConnectionClosed", "ConnectionRefused", "Timeout"].includes(error?.code);
+      throw error;
     });
-    if (response.status !== 200 || !response.body) {
+    status = response.status;
+    if (status !== 200) {
       failure = `Provider returned HTTP ${response.status}`;
-      await response.body?.cancel();
-      throw new Error;
+      if (!transientHTTP.includes(status)) {
+        await response.body?.cancel();
+        throw new Error;
+      }
     }
     return response;
   };
@@ -1225,8 +1250,8 @@ Initial diff (untrusted source):
       sourceBytes = Buffer.byteLength(diff);
       initial = { overview: start.user, size: sourceBytes, spans: start.diffSpans ?? [] };
     }
-  } else {
-    appendResults(step.results ?? []);
+  } else if (step.results) {
+    appendResults(step.results);
   }
   const current = step.reminder ? [...messages, { role: "user", text: step.reminder }] : messages;
   const reply = await client.complete({
@@ -1240,7 +1265,8 @@ Initial diff (untrusted source):
       received = stats.responseBytes;
     }
   });
-  const { message, incomplete, usage } = reply;
+  const { message, incomplete } = reply;
+  const usage = reply.usageKnown ? reply.usage : undefined;
   if (incomplete || reply.stopReason === "stop_sequence") {
     if (incomplete === "max_output_tokens")
       failure = "Provider reached the completion token limit";
@@ -1248,7 +1274,7 @@ Initial diff (untrusted source):
       failure = "Provider declined the review";
     else
       failure = "Provider stopped before completing a reply";
-    throw new Error;
+    return { failure, received, usage };
   }
   requireCall = message.calls.length === 0;
   messages.push(message);
@@ -1256,13 +1282,16 @@ Initial diff (untrusted source):
     message: publicUpdate(message.text),
     calls: message.calls,
     model: reply.model,
-    usage: reply.usageKnown ? { input: usage.input, output: usage.output } : undefined,
+    usage,
     received
   };
 }
 var input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 for await (const line of input) {
   received = 0;
+  status = 0;
+  disconnected = false;
+  failure = undefined;
   try {
     const step = JSON.parse(line);
     if (step.plan) {
@@ -1273,7 +1302,15 @@ for await (const line of input) {
   } catch (error) {
     if (error instanceof ProviderError && error.code === "request_limit")
       failure = "Conversation exceeds request byte budget";
-    console.log(JSON.stringify({ failure, received }));
-    break;
+    const retry = retryable(error);
+    console.log(JSON.stringify({
+      failure: failure ?? "Invalid or interrupted provider stream",
+      received,
+      rejected: status !== 200,
+      retry,
+      retryAfter: retry ? error.retryAfter : undefined
+    }));
+    if (!retry)
+      break;
   }
 }
