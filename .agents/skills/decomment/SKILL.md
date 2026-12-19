@@ -28,15 +28,13 @@ If `ask` isn't installed or `ask doctor` fails, be the reviewer yourself. Reread
 
 ### The brief
 
-In the brief, replace the third keep's last sentence with the list under [This repository](#this-repository). The reviewer can't follow the link.
-
 > Review comments, read-only. Change nothing. Report every comment in scope that should go, with the code it hides.
 >
 > Keep only:
 >
 > - License headers.
 > - A short note on a module, component or exported function that says what it's for and how to use it, when it is accurate and says more than the name. Delete one that restates the code, narrates it line by line, or is stale.
-> - The why behind behavior forced by something we can't change. A surprise in our own code doesn't count: flag it for a rename, an extraction, a type or a redesign. What we can't change here: see This repository.
+> - The why behind behavior forced by something we can't change. A surprise in our own code doesn't count: flag it for a rename, an extraction, a type or a redesign. The list of what we can't change is under `This repository` in `.agents/skills/decomment/SKILL.md`. Read it first.
 > - Required compiler and build directives, `// prettier-ignore`, and lint suppressions for a style-only or wrong rule.
 > - A link to an issue or a spec that explains a constraint the code can't.
 >
