@@ -153,3 +153,41 @@ test("unexpected grants are revoked without exposing their token", async () => {
     expect(calls.at(-1)).toEqual(["DELETE", "/installation/token", undefined])
   }
 })
+
+test("approved machines are repository-bound, revocable and independent of Actions", async () => {
+  const pair = await generateKeyPair("EdDSA")
+  const key = await exportJWK(pair.publicKey)
+  const config = {
+    ...env,
+    WORKFLOW_SHA: undefined,
+    MACHINE_KEYS: JSON.stringify({ "org/project": "3:42:" + key.x }),
+  }
+  const jwt = await new SignJWT({ repository_id: "42", repository_owner_id: "3" })
+    .setProtectedHeader({ alg: "EdDSA" })
+    .setAudience(endpoint)
+    .setSubject("org/project")
+    .setIssuedAt()
+    .setExpirationTime("60s")
+    .setJti("a".repeat(22))
+    .sign(pair.privateKey)
+  const open = (repo, settings = config, token = jwt) =>
+    worker.fetch(
+      new Request(endpoint, {
+        method: "POST",
+        headers: { Authorization: "Machine " + token, "X-Diffuse-Repository": repo },
+      }),
+      settings,
+    )
+  expect((await open("org/other")).status).toBe(401)
+  expect((await open("org/project", { ...config, MACHINE_KEYS: "{}" })).status).toBe(401)
+  expect(
+    (await open("org/project", { ...config, MACHINE_KEYS: config.MACHINE_KEYS.replace(":42:", ":43:") }))
+      .status,
+  ).toBe(401)
+  expect((await open("org/project", config, await sign())).status).toBe(401)
+  expect((await redeem(jwt)).status).toBe(401)
+  expect(calls).toEqual([])
+  expect((await open("org/project")).status).toBe(200)
+  expect((await open("org/project")).status).toBe(403)
+  expect(calls).toHaveLength(2)
+})

@@ -305,3 +305,26 @@ func TestCommittedReviewKeepsMatchingPRLinkWithoutPublishing(t *testing.T) {
 		t.Fatalf("different head: %d %s", code, stale)
 	}
 }
+
+func TestMachineReviewUsesIsolatedRevisionAndDefersPublication(t *testing.T) {
+	isolatedHome(t)
+	dir := fixture(t)
+	fixtureGit(t, dir, "commit", "-qam", "change")
+	base := fixtureGit(t, dir, "rev-parse", "HEAD^")
+	head := fixtureGit(t, dir, "rev-parse", "HEAD")
+	t.Chdir(t.TempDir())
+	var calls atomic.Int32
+	model := provider(t, &calls, report.Finding{Path: "code.go", Line: 1, Title: "Defect", Body: "Why", Evidence: "after"})
+	useAPI(t, model.URL)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Error("published before persisting result")
+		}
+		io.WriteString(w, "[]")
+	}))
+	defer api.Close()
+	result, err := Pull(t.Context(), dir, base, github.Target{API: api.URL, Repo: "org/project", Number: 1, HeadSHA: head, Token: "test"})
+	if err != nil || result.Report.Identity.HeadSHA != head || result.Report.IssueCount() != 1 || calls.Load() != 1 {
+		t.Fatalf("machine review: %v, %s, %d calls", err, result.Report.Outcome, calls.Load())
+	}
+}

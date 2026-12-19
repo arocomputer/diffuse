@@ -27,7 +27,8 @@ permissions, draft and ready events, inline placement, deduplication on rerun,
 reassessment after a fix and stale head handling. A scripted provider kept
 the model responses deterministic. The runs used the workflow token.
 
-Start with [one CI workflow](docs/github.md#connecting-a-team) and repository
-secrets. If teams need a shared bot identity, pilot the
-[optional GitHub App](docs/github.md#optional-diffuse-github-app)
-on one trusted installation. Keep the CLI independent of that service.
+Pilot [automatic reviews on one trusted machine](docs/github.md#review-on-your-machine)
+with the shared GitHub App. Verify sign-in, publication, restart recovery and
+revocation on a disposable PR before expanding access. Replace operator key
+approval with verified administrator enrollment before opening registration
+to other organizations. Keep [CI](docs/github.md#workflow) optional.

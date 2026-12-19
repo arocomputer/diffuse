@@ -9,17 +9,25 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/manage"
 	"github.com/arocomputer/diffuse/src/cli/review"
 	"github.com/arocomputer/diffuse/src/cli/term"
+	"github.com/arocomputer/diffuse/src/cli/watch"
 )
 
 func help(out io.Writer) {
 	t := term.New(out)
 	t.Heading("diffuse")
 	row := func(command, detail string) {
-		t.Say("  %s  %s", t.Code(fmt.Sprintf("%-16s", command)), detail)
+		t.Say("  %s  %s", t.Code(fmt.Sprintf("%-17s", command)), detail)
 	}
 	row("review", "Review changes")
 	row("review show", "Open a saved review")
 	row("review feedback", "Rate a finding")
+	t.Blank()
+	row("connect github", "Register a repository on this machine")
+	row("disconnect github", "Stop watching a repository")
+	row("start", "Watch pull requests")
+	row("status", "List watched repositories")
+	row("logs", "Show recent review activity")
+	row("stop", "Stop automatic reviews")
 	t.Blank()
 	row("login", "Connect a provider")
 	row("logout", "Disconnect a provider")
@@ -39,6 +47,12 @@ func help(out io.Writer) {
 }
 
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
+	"disconnect":  watch.Run,
+	"connect":     watch.Run,
+	"start":       watch.Run,
+	"status":      watch.Run,
+	"logs":        watch.Run,
+	"stop":        watch.Run,
 	"settings":    manage.Run,
 	"setup":       manage.Run,
 	"login":       manage.Run,

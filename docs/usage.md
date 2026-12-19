@@ -6,6 +6,12 @@ diffuse settings     switch models, manage provider keys and set a review timeou
 diffuse login        sign in and select a hosted provider
 diffuse logout       sign out of a named provider or the current one
 diffuse review       review your changes        (review show [ID] reopens a saved one)
+diffuse connect github OWNER/REPO     register a repository for automatic review
+diffuse disconnect github OWNER/REPO  stop monitoring a repository locally
+diffuse start        run in the background, or pass --foreground or --once
+diffuse status       show the watcher and its repositories
+diffuse logs         show recent watcher activity
+diffuse stop         request shutdown
 diffuse doctor       check locally. Add --online to verify an API key
 diffuse update       update Diffuse. --check only reports Diffuse versions
 diffuse uninstall    remove reviews, keys, cache and config with --all. --dry-run shows it first
@@ -124,7 +130,8 @@ Use the original package manager for its installations; no privilege escalation 
 `diffuse paths` lists the config, saved credentials and review history under `~/.diffuse`
 (or `DIFFUSE_HOME`) with their sizes. Preview deletion with
 `diffuse uninstall --dry-run`. Use `diffuse uninstall --all` to delete the
-config, saved credentials and saved reviews. Run `diffuse logout chatgpt` first to request revocation. The command asks for confirmation unless you pass
+config, saved credentials, saved reviews and [watcher data](github.md#review-on-your-machine).
+Stop the watcher and revoke machine approvals first. Run `diffuse logout chatgpt` first to request revocation. The command asks for confirmation unless you pass
 `--yes`. It leaves the program and any other files in the directory alone.
 
 `diffuse completions zsh` (or `bash`, `fish`) prints a completion script: for example
@@ -306,7 +313,9 @@ explanation inline and omits GitHub links and tracking markers.
 For verified reviews, `--all` shows unconfirmed findings separately in text
 and Markdown. JSON always includes the verification details. Diffuse keeps
 the newest 50 reviews per repository and deletes older ones as new reviews finish, while feedback and videos persist.
-`diffuse uninstall --all` removes saved reviews, feedback, videos and config.
+Stop automatic reviews before running `diffuse uninstall --all`. It removes
+saved reviews, feedback, videos, config, the machine key and cached Git data.
+Revoke the [machine approval](github.md#machine-approval) separately.
 It preserves personal rules and the optional browser installation.
 
 ## Exit codes

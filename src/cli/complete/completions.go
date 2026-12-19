@@ -20,6 +20,12 @@ type command struct {
 var reviewFlagNames = []string{"--base", "--working", "--level", "--author-lab", "--site", "--video-url", "--no-local", "--recheck", "--verify", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
 
 var catalog = []command{
+	{"disconnect", "stop watching a repository", nil, []string{"github"}, nil},
+	{"connect", "register a repository", nil, []string{"github"}, nil},
+	{"start", "watch pull requests", []string{"--foreground", "--once"}, nil, nil},
+	{"status", "show watched repositories", nil, nil, nil},
+	{"logs", "show review activity", nil, nil, nil},
+	{"stop", "stop automatic reviews", nil, nil, nil},
 	{"settings", "manage reviewer settings", []string{"--refresh"}, nil, nil},
 	{"setup", "configure the model provider", []string{"--provider", "--model", "--endpoint"}, nil, map[string][]string{
 		"--provider": providerChoices(),

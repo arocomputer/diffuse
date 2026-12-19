@@ -1,11 +1,88 @@
-# Reviewing pull requests in CI
+# Reviewing pull requests
 
-`diffuse review --publish` runs inside a CI job. The job sends admitted
-source to the team's chosen model provider and publishes directly to GitHub
-with its own `GITHUB_TOKEN`. The CLI needs no Diffuse service. Start with
-the [workflow](#workflow) on a trusted repository.
+Choose one automatic reviewer per repository. You can run Diffuse on your
+own machine or in [CI](#workflow). Both use the same review engine and
+publish directly to GitHub.
+
+## Review on your machine
+
+This pilot needs an approved machine and the shared **Diffuse Agent** App
+installed on the selected repository. Use a trusted Linux or macOS host
+with Git, Bun and your usual Diffuse provider configuration. The machine
+does not need GitHub Actions, an inbound port or its own GitHub App.
+
+1. Run `diffuse doctor` under the account that will run reviews. For example,
+   use `diffuse login opencode-go` if that is your provider and it needs setup.
+2. Sign in locally with `gh auth login --hostname github.com --web`. On a
+   headless machine, open the device link on another computer. Alternatively,
+   supply a repository-scoped `GH_TOKEN` with Contents and Pull requests read
+   access. Keep this credential on the machine.
+3. Run `diffuse connect github OWNER/REPO` for each selected repository.
+   Send the **public** approval to the [App operator](#machine-approval).
+   Once approved, repeat the command. Diffuse verifies access by requesting
+   and immediately revoking a bot token without running a model or posting.
+4. Run `diffuse start --once` to review eligible open PRs, including existing
+   ones. This can incur provider charges and publish to GitHub.
+   Use `diffuse start` for ongoing reviews or `diffuse start --foreground`
+   under a service manager. Background mode lasts until stopped or the host
+   exits. Use a service manager for automatic restarts after reboot.
+
+```sh
+diffuse status
+diffuse logs
+diffuse stop
+diffuse disconnect github OWNER/REPO
+```
+
+Stop the watcher before changing the repository list. Disconnecting removes
+the local selection. Ask the operator to remove the corresponding approval
+as well. The private machine key, cached Git objects, recent events and pending
+results live under `~/.diffuse/watch/` (or `$DIFFUSE_HOME/watch/`).
+Keep this directory private. Disconnecting preserves local history and
+cached data. See [housekeeping](usage.md#housekeeping) for removal.
+
+The watcher checks GitHub directly about a minute after each sweep, using
+conditional requests. It skips drafts and forks and processes one PR at a
+time. It fetches commits into a private Git directory without checking files
+out. The configured provider receives admitted source. The App service
+only handles bot authorization. No registration or heartbeat is sent while
+idle.
+
+The watcher checks for superseding revisions during review and again before
+publication. It saves a pending result before writing to GitHub so a failed
+publish can retry without repeating inference. Failed model runs get up to
+three attempts. Check the logs for failures. Stop the watcher and run
+`diffuse start --once` to retry exhausted jobs. A new head or a different
+target branch starts a new review. Advancing the same base branch alone
+doesn't rerun a published review.
+A lost response after GitHub accepts a write can still cause a repeated check.
+
+### Machine approval
+
+For the App operator only. Verify the machine and repository with the
+repository administrator through a trusted channel. Compare the numeric
+owner and repository IDs with GitHub and verify the public key on the
+intended machine. Never approve an unsolicited registration.
+
+Merge each approved entry into the `MACHINE_KEYS` JSON text variable on
+the `diffuse` Worker. Each repository has one approved machine. The value
+is `owner ID:repository ID:base64url public key`. Use the exact repository
+name and case from the registration. The existing `INSTALLATION_ID` must
+also match. Remove the entry to revoke new exchanges. An issued token can
+remain valid for up to an hour.
+
+A machine signs a one-minute assertion with Ed25519. The Worker verifies the
+signature, audience, repository and owner, rejects reused assertions, checks
+the live installation and grants PR and Checks write access to that repository
+only. The watcher requests revocation after each attempt. A trusted machine can
+act as the bot throughout the repository. Do not approve untrusted machines.
+The Worker receives no provider credentials, personal GitHub tokens, code or
+findings.
 
 ## Connecting a team
+
+In CI, `diffuse review --publish` uses the job's GitHub token. This path
+works independently of the shared App.
 
 Use one reviewed workflow across repositories. Pin the Diffuse version,
 select a provider and give the job access to a repository or organization
@@ -206,15 +283,16 @@ not start the build, upload recordings or give the browser the GitHub token.
 
 ## Optional Diffuse GitHub App
 
-The [reusable workflow](../.github/workflows/review.yml) is a pilot for one
-trusted installation. It publishes as the App's bot. The regular workflow
-above remains independent. Until the operator configures the App and approves
-a workflow revision, token requests return 503.
+The pilot supports one trusted installation of **Diffuse Agent**. The App
+operator [configures the App](#configure-the-app) once. Teams can then use
+[an approved machine](#review-on-your-machine) or the
+[reusable workflow](../.github/workflows/review.yml) to publish as the bot.
+The regular workflow above remains independent.
 
-### Connect a repository
+### Connect a repository in Actions
 
-Use a repository selected for the installation. The pilot uses OpenAI and a
-GitHub-hosted runner. Store `OPENAI_API_KEY` as an Actions secret. Only allow
+Use a repository selected for the installation. This Actions example uses
+OpenAI and a GitHub-hosted runner. Store `OPENAI_API_KEY` as an Actions secret. Only allow
 trusted people to push branches and edit workflows in this repository.
 Replace `APPROVED_SHA` with the full commit the operator has enabled.
 
@@ -242,13 +320,14 @@ valid until it expires, normally within one hour.
 
 ### Configure the App
 
+These steps are for the shared App operator. Teams install the existing App.
+
 1. [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
    with **Pull requests** and **Checks** set to read and write. Metadata read
    access is automatic. Start with one selected repository. Leave user
-   authorization and webhooks disabled. Actions owns review delivery.
-2. Set `APP_CLIENT_ID`, `INSTALLATION_ID` and `WORKFLOW_SHA` on the
-   `diffuse` Worker. Use the App's client ID, the numeric installation ID and
-   the reviewed 40-character commit of the reusable workflow respectively.
+   authorization and webhooks disabled. The machine or CI job handles delivery.
+2. Set `APP_CLIENT_ID` and `INSTALLATION_ID` on the `diffuse` Worker.
+   Use the App's client ID and the numeric installation ID respectively.
    Store the App RSA private key as the secret `APP_PRIVATE_KEY` in PKCS#8
    PEM format. Convert GitHub's download locally, piping it directly to the
    secret store. Never paste the key into a workflow, repository or ticket.
@@ -258,9 +337,12 @@ valid until it expires, normally within one hour.
      wrangler secret put APP_PRIVATE_KEY --config src/services/wrangler.jsonc
    ```
 
-3. Exercise a disposable PR using the checks in [Connecting a team](#connecting-a-team).
+3. For machine reviews, set [`MACHINE_KEYS`](#machine-approval).
+   For Actions, set `WORKFLOW_SHA` to the reviewed 40-character commit
+   of the reusable workflow. Leave unused methods unset.
+4. Exercise a disposable PR using the checks in [Connecting a team](#connecting-a-team).
    Verify the bot login, revocation, removal and suspension before expanding
-   access. Remove `WORKFLOW_SHA` to disable new exchanges. Revoke existing
+   access. Remove `WORKFLOW_SHA` to disable new Actions exchanges. Revoke existing
    tokens separately.
 
 ### Worker operations
@@ -273,6 +355,7 @@ deployment check the API root, `/diffuse/health`, and the setup and callback
 redirects. Roll back the Worker version if verification fails. Keep the
 routes attached.
 
+In addition to [machine assertions](#machine-approval),
 `POST /diffuse/github/token` accepts a signed
 [Actions OIDC identity](https://docs.github.com/en/actions/reference/security/oidc)
 as a bearer token with the full endpoint URL as its audience. The Worker

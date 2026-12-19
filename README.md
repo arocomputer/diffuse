@@ -3,7 +3,8 @@
 Diffuse is a read-only code review harness for pull requests and local changes.
 It follows a diff into callers and tests, checks findings against the captured
 source and reports concrete regressions on the changed lines. You choose the
-model endpoint. The CLI needs no Diffuse service and sends no telemetry.
+model endpoint. Local reviews need no Diffuse service. The optional shared
+GitHub bot uses a token exchange. Diffuse sends no telemetry.
 
 **Pre-release.** Offline tests exercise streamed reviews and GitHub publication.
 Delivery to a real PR still needs verification.
@@ -36,6 +37,11 @@ A loopback server can run without a key. All three [provider protocols](docs/con
 require streaming and tool calls. The CLI embeds the TypeScript worker. The
 [CI job](docs/github.md) needs Bun and no package install in the reviewed source.
 
+For automatic PR reviews on a trusted machine, see the
+[Diffuse Agent pilot](docs/github.md#review-on-your-machine). It uses the
+machine's existing provider settings. [Running in CI](docs/github.md#workflow)
+is a separate option.
+
 ## Working on Diffuse
 
 From a trusted checkout with the pinned Go and Bun versions and a C compiler, run
@@ -49,6 +55,7 @@ checks and [release verification](docs/development.md#releasing).
 | [src/engine](src/engine/) | Git capture, disclosure rules and report validation |
 | [src/harness](src/harness/) | Review loop, provider worker, prompt and inspection tools |
 | [src/publish](src/publish/) | Markdown, inline GitHub comments and check runs |
+| [src/services](src/services/) | Shared GitHub App and token exchange |
 | [src/store](src/store/) | Local settings and review history |
 | [scripts](scripts/) | Checks, provider catalogue and release tools |
 

@@ -12,6 +12,7 @@ serializes record and log updates across processes. Model calls run outside the 
 | Package | Responsibility |
 | --- | --- |
 | `cli` | Dispatch commands and report exit status |
+| `cli/watch` | Machine registration, GitHub polling, isolated Git objects and publication retries |
 | `cli/review` | Capture options, preview, saved reviews, rendering and publication |
 | `cli/manage`, `cli/complete`, `cli/term` | Reviewer settings, sign-in, provider verification, doctor, local installation, completions and terminal output |
 | `harness` | Configure one provider per session, assemble the brief, run bounded turns and dispatch complete batches |

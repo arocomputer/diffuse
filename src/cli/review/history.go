@@ -11,8 +11,8 @@ import (
 	"github.com/arocomputer/diffuse/src/store/reviews"
 )
 
-func beginHistory(ctx context.Context, stderr io.Writer, id, head string) *reviews.Store {
-	root, _, err := capture.Locate(ctx, ".")
+func beginHistory(ctx context.Context, stderr io.Writer, directory, id, head string) *reviews.Store {
+	root, _, err := capture.Locate(ctx, directory)
 	var store *reviews.Store
 	if err == nil {
 		store, err = reviews.Open(root)

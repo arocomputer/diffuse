@@ -13,9 +13,12 @@ and has no shell. The optional [browser tool](docs/browser.md) drives a
 user-selected loopback site. Its pages can execute scripts and their visible
 contents may reach the provider. Use synthetic data and isolate the site,
 browser and network. Recordings are local unless you host them separately.
-The CLI never contacts the GitHub App endpoints at `api.aro.computer/diffuse`.
-Those endpoints acknowledge signed events and redirect setup requests.
-Keep source code, findings and model keys out of this service. There is no
+Local reviews never contact the App service. The opt-in [machine watcher](docs/github.md#review-on-your-machine)
+uses `api.aro.computer/diffuse/github/token` for a repository-scoped bot token.
+Keep source, findings, provider credentials and personal GitHub tokens out of
+this exchange. Approve only trusted machines. A machine key authorizes requests
+for repository-wide PR and check writes until the operator revokes its approval.
+Protect the watch directory as you would a private clone and a signing key. There is no
 published v2 release/support matrix or bug bounty.
 Do not infer a response-time SLA from these reporting instructions.
 

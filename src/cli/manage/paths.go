@@ -32,6 +32,10 @@ func places() (string, []place, error) {
 		{"videos", filepath.Join(base, "videos"), "browser reproductions"},
 		{"reviews", filepath.Join(base, "reviews"), "saved reviews (they quote your changed source)"},
 	}
+	watch := filepath.Join(base, "watch")
+	if info, err := os.Lstat(watch); err == nil && info.IsDir() {
+		entries = append(entries, place{"watch", watch, "machine identity, repository objects and pending reviews"})
+	}
 	cache := filepath.Join(base, "cache")
 	if info, err := os.Lstat(cache); err == nil && info.IsDir() {
 		entries = append(entries, place{"catalog", filepath.Join(cache, "models.json"), "models.dev metadata"})

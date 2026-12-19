@@ -28,6 +28,9 @@ func (c *client) publishSummary(ctx context.Context, result engine.ReviewResult,
 		if match := reviewsMarker.FindStringSubmatch(newest.Body); match != nil {
 			reviews, _ = strconv.Atoi(match[1])
 		}
+		if c.target.RepositoryID != 0 && newest.Body == renderSummary(result, view, repo, reviews) {
+			return nil
+		}
 		status, err := c.send(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", c.target.Repo, newest.ID), map[string]any{"body": renderSummary(result, view, repo, reviews+1)})
 		if status != http.StatusForbidden && status != http.StatusNotFound {
 			return err

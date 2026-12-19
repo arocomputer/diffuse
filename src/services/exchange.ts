@@ -1,5 +1,5 @@
-// Exchange a GitHub-hosted review job's identity for one repository's publishing token.
-import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT } from "jose"
+// Exchange a pinned machine or GitHub-hosted review identity for one repository's publishing token.
+import { createRemoteJWKSet, importJWK, importPKCS8, jwtVerify, SignJWT } from "jose"
 
 const issuer = "https://token.actions.githubusercontent.com"
 const audience = "https://api.aro.computer/diffuse/github/token"
@@ -11,6 +11,7 @@ export type App = {
   APP_PRIVATE_KEY?: string
   INSTALLATION_ID?: string
   WORKFLOW_SHA?: string
+  MACHINE_KEYS?: string
   TICKETS?: { getByName(name: string): { fetch(url: string): Promise<Response> } }
 }
 
@@ -70,6 +71,31 @@ async function identity(jwt: string, sha: string) {
   return { jti: p.jti, repo: p.repository, id: Number(p.repository_id), owner: p.repository_owner_id }
 }
 
+async function machine(request: Request, jwt: string, approvals: string) {
+  const repo = request.headers.get("X-Diffuse-Repository")
+  if (!repo || !/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return null
+  const pin = JSON.parse(approvals)[repo]
+  if (typeof pin !== "string" || !/^[1-9]\d*:[1-9]\d*:[A-Za-z0-9_-]{43}$/.test(pin)) return null
+  const [owner, id, x] = pin.split(":")
+  if (!Number.isSafeInteger(Number(id))) return null
+  const key = await importJWK({ kty: "OKP", crv: "Ed25519", x }, "EdDSA")
+  const { payload } = await jwtVerify(jwt, key, {
+    algorithms: ["EdDSA"],
+    audience,
+    subject: repo,
+    maxTokenAge: "60s",
+    requiredClaims: ["exp", "jti"],
+  })
+  if (
+    payload.repository_id !== id ||
+    payload.repository_owner_id !== owner ||
+    typeof payload.jti !== "string" ||
+    !/^[A-Za-z0-9_-]{22}$/.test(payload.jti)
+  )
+    return null
+  return { jti: "machine:" + x + ":" + payload.jti, repo, owner, id: Number(id) }
+}
+
 // Keep both kinds of bearer token on api.github.com even if a repository moves.
 function github(path: string, token: string, method = "GET", body?: object) {
   return fetch("https://api.github.com" + path, {
@@ -110,20 +136,25 @@ const deny = (status: number) => Response.json({ error: "Token exchange failed" 
 
 // Only signed claims select the target. GitHub rechecks the installation on every exchange.
 export async function exchange(request: Request, app: App) {
-  const { APP_CLIENT_ID, APP_PRIVATE_KEY, INSTALLATION_ID, WORKFLOW_SHA, TICKETS } = app
+  const { APP_CLIENT_ID, APP_PRIVATE_KEY, INSTALLATION_ID, WORKFLOW_SHA, MACHINE_KEYS, TICKETS } = app
   if (
     !APP_CLIENT_ID ||
     !APP_PRIVATE_KEY ||
     !INSTALLATION_ID ||
-    !WORKFLOW_SHA ||
     !TICKETS ||
-    !/^[1-9]\d*$/.test(INSTALLATION_ID) ||
-    !/^[0-9a-f]{40}$/.test(WORKFLOW_SHA)
+    !/^[1-9]\d*$/.test(INSTALLATION_ID)
   )
     return deny(503)
   const auth = request.headers.get("Authorization")
-  if (!auth?.startsWith("Bearer ") || auth.length > 16384) return deny(401)
-  const job = await identity(auth.slice(7), WORKFLOW_SHA).catch(() => null)
+  if (!auth || auth.length > 16384) return deny(401)
+  let job
+  if (auth.startsWith("Machine ")) {
+    if (!MACHINE_KEYS) return deny(503)
+    job = await machine(request, auth.slice(8), MACHINE_KEYS).catch(() => null)
+  } else if (auth.startsWith("Bearer ")) {
+    if (!WORKFLOW_SHA || !/^[0-9a-f]{40}$/.test(WORKFLOW_SHA)) return deny(503)
+    job = await identity(auth.slice(7), WORKFLOW_SHA).catch(() => null)
+  }
   if (!job) return deny(401)
   try {
     const ticket = await TICKETS.getByName(job.jti).fetch("https://ticket/")

@@ -42,6 +42,37 @@ func golden(t *testing.T, name, got string) {
 
 var head = strings.Repeat("b", 40)
 
+func TestMachineRejectsChangedPullBeforeWrite(t *testing.T) {
+	target := Target{Repo: "org/project", RepositoryID: 42, Number: 7, HeadSHA: head, BaseSHA: strings.Repeat("a", 40), BaseRef: "main"}
+	p := Pull{Number: 7, State: "open"}
+	p.Head.SHA, p.Base.SHA, p.Base.Ref = head, target.BaseSHA, target.BaseRef
+	p.Head.Repo.ID, p.Base.Repo.ID = 42, 42
+	for name, change := range map[string]func(*Pull){
+		"draft":    func(v *Pull) { v.Draft = true },
+		"closed":   func(v *Pull) { v.State = "closed" },
+		"fork":     func(v *Pull) { v.Head.Repo.ID++ },
+		"retarget": func(v *Pull) { v.Base.Ref = "other" },
+		"new base": func(v *Pull) { v.Base.SHA = strings.Repeat("c", 40) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			now := p
+			change(&now)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Error("wrote to ineligible PR")
+				}
+				json.NewEncoder(w).Encode(now)
+			}))
+			defer server.Close()
+			c := client{target: target, http: server.Client()}
+			c.target.API = server.URL
+			if _, err := c.post(t.Context(), "/comments", nil); err == nil || !strings.Contains(err.Error(), "no longer eligible") {
+				t.Fatalf("expected eligibility failure, got %v", err)
+			}
+		})
+	}
+}
+
 type posted struct {
 	body  string
 	bot   bool
