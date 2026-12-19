@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: arocomputer/actions/release/prepare@ae0323398880dd2b29b821386a31a3153b5a794d # release/prepare/v1.1.0
+      - uses: arocomputer/actions/release/prepare@f8a4e7997bf43b3d928ef79d2a947dbf80e5b4d9 # release/prepare/v1.2.0
         with:
           tag: ${{ inputs.tag }}
           token: ${{ secrets.BOT_TOKEN }}
@@ -80,7 +80,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: arocomputer/actions/release/tag@4988ebf8937c602c9dfbbfb7f39ebc1171eb7336 # release/tag/v2.0.0
+      - uses: arocomputer/actions/release/tag@6011ec78b0ff216939d65891061effd73ece6e7b # release/tag/v2.1.0
         with:
           token: ${{ secrets.BOT_TOKEN }}
 
@@ -101,7 +101,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: grep -Eq '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$VERSION"
       # On main, with notes in CHANGELOG.md and CI passed on its commit.
-      - uses: arocomputer/actions/release/check@ceff4388236829acfaec7a09a4b283adfb2ea2de # release/check/v1.0.0
+      - uses: arocomputer/actions/release/check@bf3ab39451da38f7d7371b6d68784576f3e83aef # release/check/v1.1.0
         with:
           tag: ${{ github.ref_name }}
           token: ${{ github.token }}
