@@ -15,6 +15,7 @@ const env = {
   APP_PRIVATE_KEY: await exportPKCS8(app.privateKey),
   WORKFLOW_SHA: sha,
   INSTALLATION_ID: "7",
+  APPROVALS: { limit: async () => ({ success: true }) },
   TICKETS: {
     getByName(id) {
       if (!tickets.has(id)) {
@@ -152,4 +153,91 @@ test("unexpected grants are revoked without exposing their token", async () => {
     expect(await response.text()).not.toContain("fixture")
     expect(calls.at(-1)).toEqual(["DELETE", "/installation/token", undefined])
   }
+})
+
+test("approved machines are repository-bound, revocable and independent of Actions", async () => {
+  const pair = await generateKeyPair("EdDSA")
+  const key = await exportJWK(pair.publicKey)
+  const config = {
+    ...env,
+    WORKFLOW_SHA: undefined,
+    MACHINE_KEYS: JSON.stringify({ "org/project": "3:42:" + key.x }),
+  }
+  const jwt = await new SignJWT({ repository_id: "42", repository_owner_id: "3" })
+    .setProtectedHeader({ alg: "EdDSA" })
+    .setAudience(endpoint)
+    .setSubject("org/project")
+    .setIssuedAt()
+    .setExpirationTime("60s")
+    .setJti("a".repeat(22))
+    .sign(pair.privateKey)
+  const open = (repo, settings = config, token = jwt) =>
+    worker.fetch(
+      new Request(endpoint, {
+        method: "POST",
+        headers: { Authorization: "Machine " + token, "X-Diffuse-Repository": repo },
+      }),
+      settings,
+    )
+  expect((await open("org/other")).status).toBe(401)
+  expect((await open("org/project", { ...config, MACHINE_KEYS: "{}" })).status).toBe(401)
+  expect(
+    (await open("org/project", { ...config, MACHINE_KEYS: config.MACHINE_KEYS.replace(":42:", ":43:") }))
+      .status,
+  ).toBe(401)
+  expect((await open("org/project", config, await sign())).status).toBe(401)
+  expect((await redeem(jwt)).status).toBe(401)
+  expect(calls).toEqual([])
+  expect((await open("org/project")).status).toBe(200)
+  expect((await open("org/project")).status).toBe(403)
+  expect(calls).toHaveLength(2)
+})
+
+test("admin approval is bound to the repository, live role and signing key", async () => {
+  const { generateKeyPairSync, sign } = await import("node:crypto")
+  const admin = generateKeyPairSync("ed25519")
+  const signer = admin.publicKey.export({ format: "jwk" }).x
+  const pair = await generateKeyPair("EdDSA")
+  const machine = (await exportJWK(pair.publicKey)).x
+  const proof = { login: "octo", user: "91", machine, signer,
+    signature: sign(null, Buffer.from([endpoint, "org/project", "3", "42", "octo", "91", machine].join("\n")), admin.privateKey).toString("base64url"),
+  }
+  const ssh = "ssh-ed25519 " + Buffer.concat([
+    Buffer.from("0000000b7373682d6564323535313900000020", "hex"), Buffer.from(signer, "base64url"),
+  ]).toString("base64")
+  let role = "admin"
+  let keys = [{ key: ssh }]
+  let repoID = 42
+  const upstream = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
+    if (options.headers.Authorization === "Bearer fixture") {
+      if (url === "https://api.github.com/repos/org/project") return Response.json({ id: repoID, full_name: "org/project" })
+      if (url.endsWith("/collaborators/octo/permission")) return Response.json({ permission: role, user: { id: 91 } })
+      if (url.endsWith("/users/octo/ssh_signing_keys?per_page=100")) return Response.json(keys)
+    }
+    return upstream(url, options)
+  }
+  async function verify(approval = proof, config = env) {
+    const jwt = await new SignJWT({ repository_id: "42", repository_owner_id: "3", approval })
+      .setProtectedHeader({ alg: "EdDSA" }).setSubject("org/project").setAudience(endpoint)
+      .setIssuedAt().setExpirationTime("60s").setJti(crypto.randomUUID().replaceAll("-", "").slice(0, 22))
+      .sign(pair.privateKey)
+    return worker.fetch(new Request(endpoint, { method: "POST", headers: {
+      Authorization: "Machine " + jwt, "X-Diffuse-Repository": "org/project",
+    } }), config)
+  }
+  expect((await verify(proof, { ...env, APPROVALS: { limit: async () => ({ success: false }) } })).status).toBe(429)
+  expect((await verify({ ...proof, user: "19" })).status).toBe(401)
+  expect((await verify(proof, { ...env, MACHINE_KEYS: '{"Org/Project":"disabled"}' })).status).toBe(401)
+  expect(calls).toEqual([])
+  expect((await verify()).status).toBe(200)
+  role = "write"
+  expect((await verify()).status).toBe(403)
+  role = "admin"
+  repoID = 14
+  expect((await verify()).status).toBe(403)
+  repoID = 42
+  keys = []
+  expect((await verify()).status).toBe(403)
+  expect(calls.filter(([method]) => method === "DELETE")).toHaveLength(3)
 })

@@ -27,7 +27,10 @@ permissions, draft and ready events, inline placement, deduplication on rerun,
 reassessment after a fix and stale head handling. A scripted provider kept
 the model responses deterministic. The runs used the workflow token.
 
-Start with [one CI workflow](docs/github.md#connecting-a-team) and repository
-secrets. If teams need a shared bot identity, pilot the
-[optional GitHub App](docs/github.md#optional-diffuse-github-app)
-on one trusted installation. Keep the CLI independent of that service.
+[Automatic reviews](docs/github.md#review-on-your-machine) use the same review engine
+on a trusted machine. [PR #87](https://github.com/arocomputer/diffuse/pull/87)
+verified draft handling, inline reporting, duplicate suppression and reassessment
+through the shared App. The operator approved that machine directly.
+
+Before expanding beyond one installation, verify administrator enrollment and
+revocation on a second trusted machine. Keep [CI](docs/github.md#workflow) optional.

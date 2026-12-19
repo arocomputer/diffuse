@@ -97,13 +97,12 @@ func (c *client) currentHead(ctx context.Context) (string, error) {
 	if status != http.StatusOK {
 		return "", fmt.Errorf("GitHub returned HTTP %d reading the pull request", status)
 	}
-	var pull struct {
-		Head struct {
-			SHA string `json:"sha"`
-		} `json:"head"`
-	}
+	var pull Pull
 	if json.Unmarshal(data, &pull) != nil || !commitSHA.MatchString(pull.Head.SHA) {
 		return "", errors.New("GitHub returned an unreadable pull request")
+	}
+	if c.target.RepositoryID != 0 && (!pull.Eligible(c.target.RepositoryID) || pull.Number != c.target.Number || pull.Base.SHA != c.target.BaseSHA || pull.Base.Ref != c.target.BaseRef) {
+		return "", errors.New("pull request is no longer eligible for this review")
 	}
 	return pull.Head.SHA, nil
 }

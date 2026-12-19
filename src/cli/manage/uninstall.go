@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
+	"github.com/arocomputer/diffuse/src/cli/service"
 	"github.com/arocomputer/diffuse/src/cli/term"
 )
 
@@ -80,6 +82,30 @@ func uninstall(args []string, out, stderr io.Writer) int {
 			t.Say("Nothing was removed.")
 			return 0
 		}
+	}
+	if control, err := os.Open(base); err == nil {
+		defer control.Close()
+		if syscall.Flock(int(control.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+			fmt.Fprintln(stderr, "diffuse uninstall: another setup or service change is in progress")
+			return 1
+		}
+	} else if !os.IsNotExist(err) {
+		fmt.Fprintln(stderr, "diffuse uninstall:", err)
+		return 1
+	}
+	if watch, err := os.Open(filepath.Join(base, "watch")); err == nil {
+		defer watch.Close()
+		if syscall.Flock(int(watch.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+			fmt.Fprintln(stderr, "diffuse uninstall: run diffuse down before removing machine data")
+			return 1
+		}
+	} else if !os.IsNotExist(err) {
+		fmt.Fprintln(stderr, "diffuse uninstall:", err)
+		return 1
+	}
+	if err := service.Remove(base); err != nil {
+		fmt.Fprintln(stderr, "diffuse uninstall:", err)
+		return 1
 	}
 	for _, p := range targets {
 		remove := os.RemoveAll

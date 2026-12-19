@@ -3,7 +3,7 @@
 Diffuse v2 uses Go and TypeScript on Bun for a self-hosted, operator-controlled reviewer.
 Implemented: capture and disclosure filtering, one review harness with five core tools, rechecks, optional browser reproduction and verification,
 three streaming model protocols, report validation, provider configuration,
-local review history and CI publishing.
+local review history, automatic reviews on an approved machine and CI publishing.
 Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 
 ## Start here
@@ -26,6 +26,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 | Change review tools | `src/harness/tools/` |
 | Drive a disposable test site | [browser guide](docs/browser.md) and `src/harness/tools/browser.go` |
 | Publish findings on a PR | `src/publish/github/` |
+| Run automatic reviews on a machine | `src/runner/`, `src/cli/service/` and the [machine guide](docs/github.md#review-on-your-machine) |
 | Change the GitHub App endpoints | `src/services/` and [Worker operations](docs/github.md#worker-operations) |
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
@@ -99,8 +100,9 @@ See [development](docs/development.md) for what the checks do and do not prove.
   Keep these limitations visible; use shared disclosure preparation before agents.
 - Keep provider credentials away from the control plane and SCM/database/operator
   credentials away from agent sessions. Never mount a Docker socket for an agent.
-- The CLI never phones home and never falls back silently to another provider; review
-  works with no Diffuse service at all. The only hosted component is the GitHub App
+- Local reviews work without a Diffuse service or telemetry. Never silently switch
+  providers. Only machine verification and automatic reviews contact the
+  shared bot from the CLI. The only hosted component is the GitHub App
   service at `api.aro.computer/diffuse` (signed webhook acknowledgements, setup
   redirects and the [token exchange](docs/github.md#optional-diffuse-github-app)).
   Keep source code, findings, model keys, agent sign-ins and SCM tokens

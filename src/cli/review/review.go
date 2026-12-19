@@ -38,7 +38,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func review(args []string, stdout, stderr io.Writer) int {
-	var opts options
+	opts := options{directory: "."}
 	if err := opts.parse(args, stderr); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -57,8 +57,26 @@ func review(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	return execute(ctx, opts, target, stdout, stderr, nil)
+}
+
+// Pull runs the configured reviewer against a pinned PR. The caller persists the result before publishing.
+func Pull(ctx context.Context, directory, base string, target github.Target) (engine.ReviewResult, error) {
+	var result engine.ReviewResult
+	opts := options{directory: directory, base: base, publish: true}
+	code := execute(ctx, opts, target, io.Discard, io.Discard, &result)
+	if ctx.Err() != nil {
+		return result, ctx.Err()
+	}
+	if code != 0 {
+		return result, fmt.Errorf("review failed (exit %d)", code)
+	}
+	return result, nil
+}
+
+func execute(ctx context.Context, opts options, target github.Target, stdout, stderr io.Writer, pending *engine.ReviewResult) int {
 	settings, configErr := config.Current()
-	if !opts.dryRun && errors.Is(configErr, config.ErrNotConfigured) && term.Interactive() {
+	if pending == nil && !opts.dryRun && errors.Is(configErr, config.ErrNotConfigured) && term.Interactive() {
 		term.New(stderr).Say("Choose a reviewer to begin.")
 		if code := manage.Run([]string{"setup"}, stderr, stderr); code != 0 {
 			return code
@@ -122,7 +140,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 	}
 	captureCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	done := t.Working("Reading changes")
-	prepared, err := engine.Prepare(captureCtx, ".", input)
+	prepared, err := engine.Prepare(captureCtx, opts.directory, input)
 	done()
 	cancel()
 	if err != nil {
@@ -166,7 +184,7 @@ func review(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Reviewer:", term.Text(where))
 	}
 	id := reviews.ID(request, digest)
-	store := beginHistory(ctx, stderr, id, request.Identity.HeadSHA)
+	store := beginHistory(ctx, stderr, opts.directory, id, request.Identity.HeadSHA)
 	if store != nil && (!t.Animated() || !term.New(stderr).Interactive()) {
 		fmt.Fprintln(stderr, "Review ID:", id)
 	}
@@ -177,6 +195,10 @@ func review(args []string, stdout, stderr io.Writer) int {
 	}
 	view := reviewView{Scope: "Working tree", PullRequestURL: target.PullRequestURL(request.Identity.HeadSHA)}
 	view.ID = finishHistory(store, stderr, id, result, view.PullRequestURL)
+	if pending != nil {
+		*pending = result
+		return 0
+	}
 	if !opts.working {
 		view.Scope = fmt.Sprintf("%s…HEAD", cmp.Or(opts.base, fmt.Sprintf("%.8s", request.Identity.BaseSHA)))
 	}

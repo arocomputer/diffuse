@@ -9,22 +9,30 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/manage"
 	"github.com/arocomputer/diffuse/src/cli/review"
 	"github.com/arocomputer/diffuse/src/cli/term"
+	"github.com/arocomputer/diffuse/src/cli/watch"
 )
 
 func help(out io.Writer) {
 	t := term.New(out)
 	t.Heading("diffuse")
 	row := func(command, detail string) {
-		t.Say("  %s  %s", t.Code(fmt.Sprintf("%-16s", command)), detail)
+		t.Say("  %s  %s", t.Code(fmt.Sprintf("%-17s", command)), detail)
 	}
 	row("review", "Review changes")
 	row("review show", "Open a saved review")
 	row("review feedback", "Rate a finding")
 	t.Blank()
+	row("connect github", "Register a repository on this machine")
+	row("disconnect github", "Stop watching a repository")
+	row("up", "Watch pull requests")
+	row("status", "List watched repositories")
+	row("logs", "Show recent review activity")
+	row("down", "Stop automatic reviews")
+	t.Blank()
 	row("login", "Connect a provider")
 	row("logout", "Disconnect a provider")
 	row("settings", "Models, accounts and timeout")
-	row("setup", "Configure a reviewer")
+	row("setup", "Configure reviews and GitHub")
 	t.Blank()
 	row("doctor", "Check configuration")
 	row("paths", "Local files and sizes")
@@ -39,8 +47,14 @@ func help(out io.Writer) {
 }
 
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
+	"disconnect":  watch.Run,
+	"connect":     watch.Run,
+	"up":          watch.Run,
+	"status":      watch.Run,
+	"logs":        watch.Run,
+	"down":        watch.Run,
 	"settings":    manage.Run,
-	"setup":       manage.Run,
+	"setup":       setup,
 	"login":       manage.Run,
 	"logout":      manage.Run,
 	"doctor":      manage.Run,

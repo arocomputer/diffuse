@@ -51,6 +51,10 @@ type Target struct {
 	Token   string
 	// BotLogin selects the author whose markers are trusted. Empty uses DefaultBotLogin.
 	BotLogin string
+	// Machine jobs also pin the base and both repositories for every write.
+	RepositoryID int64
+	BaseRef      string
+	BaseSHA      string
 }
 
 // TargetFromEnv requires a publishing token in addition to the PR context.

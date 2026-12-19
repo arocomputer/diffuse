@@ -26,6 +26,7 @@ func validFormat(format string) bool {
 }
 
 type options struct {
+	directory                  string
 	level, authorLab           string
 	site, videoBase, recheck   string
 	noLocal, verify            bool

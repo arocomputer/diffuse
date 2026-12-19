@@ -123,7 +123,7 @@ func (o options) author(ctx context.Context, r report.Request, target github.Tar
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	branch, trailers := capture.AuthorHints(ctx, ".", r.Identity.BaseSHA, r.Identity.HeadSHA)
+	branch, trailers := capture.AuthorHints(ctx, o.directory, r.Identity.BaseSHA, r.Identity.HeadSHA)
 	if target.HeadSHA == r.Identity.HeadSHA {
 		if target.HeadRef != "" {
 			branch = target.HeadRef
