@@ -31,8 +31,8 @@ the line you changed.
 ```text
   1. [P1] Empty searches return null
     search.go:7
-    When no names match, the handler encodes a nil slice as null. Clients
-    expect an array. Initialize hits to an empty slice.
+    When no names match, the handler encodes a nil slice as null.
+    Clients expect an array. Initialize hits to an empty slice.
 
       6  func find() []string {
     - 7      hits := []string{}
