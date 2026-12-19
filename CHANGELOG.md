@@ -24,7 +24,7 @@ telemetry.
 ### New
 
 - Review the commits on your branch with `diffuse review`, or uncommitted edits with `--working`.
-- See which files would be sent, what is held back and where it would go with `--dry-run`, before
+- See what is in the review, what is held back and where it would go with `--dry-run`, before
   anything leaves your machine.
 - Get findings that quote the changed line exactly. Diffuse refuses a quote that doesn't match, and
   a review is complete only once every changed line it could send has been read.
@@ -47,8 +47,3 @@ telemetry.
   earlier findings again after a push. Reviewing from your own machine is limited to one GitHub
   installation for now.
 - Let the reviewer reproduce a UI bug on a local test site with `--site`, and keep the recording.
-
-### Fixed
-
-- Check the exact Git path before saving credentials, including directories whose names
-  start with a colon.

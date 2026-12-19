@@ -15,11 +15,11 @@
     If 50 newer reviews finish while an older one is still running, trim removes
     its record, so its Finish fails and the result is lost.
 
-    237      -         os.Remove(s.path(record.ID))
-    238      -     }
-        236  +     trimmed++
-  ›     237  +     os.Remove(s.path(record.ID))
-    239 238    }
+    - 237          os.Remove(s.path(record.ID))
+    - 238      }
+    + 236      trimmed++
+    + 237      os.Remove(s.path(record.ID))
+      238  }
 
   2. [P1] Update ignores a download that returns HTTP 500
     src/cli/update.go:23

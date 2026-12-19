@@ -242,59 +242,6 @@ func renderFinding(t *term.Term, width, index int, finding report.Finding, rows 
 	return text.String()
 }
 
-func renderPatch(t *term.Term, width int, rows []capture.DiffLine, f report.Finding) string {
-	var b strings.Builder
-	digits, indent := 1, width
-	code := make([]string, len(rows))
-	for i, r := range rows {
-		code[i] = strings.TrimRight(term.Text(strings.TrimSuffix(r.Text, "\r")), " ")
-		if code[i] != "" {
-			indent = min(indent, len(code[i])-len(strings.TrimLeft(code[i], " ")))
-		}
-		digits = max(digits, len(strconv.Itoa(max(r.Head, r.Base))))
-	}
-	number := func(n int) string {
-		if n == 0 {
-			return strings.Repeat(" ", digits)
-		}
-		return fmt.Sprintf("%*d", digits, n)
-	}
-	for i, r := range rows {
-		if (i == 0 || i == len(rows)-1) && r.Base != 0 && r.Head != 0 && code[i] == "" {
-			continue
-		}
-		gutter := number(r.Base) + " " + number(r.Head)
-		sign := " "
-		if r.Base == 0 {
-			sign = "+"
-		} else if r.Head == 0 {
-			sign = "-"
-		}
-		if width < 50 {
-			gutter = number(r.Head)
-			if r.Head == 0 {
-				gutter = number(r.Base)
-			}
-		}
-		active := r.Head == f.Line && r.Base == 0 && !f.Removed || r.Base == f.Line && r.Head == 0 && f.Removed
-		prefix := "    " + t.Dim(gutter) + "  "
-		if active {
-			prefix = "  " + t.Code("›") + " " + t.Bold(gutter) + "  "
-		}
-		room := max(1, width-term.Cells(prefix)-2)
-		line := code[i][min(len(code[i]), indent):]
-		if !active {
-			line = ansi.Truncate(line, room, "…")
-		}
-		for _, part := range term.Hardwrap(line, room) {
-			b.WriteString(strings.TrimRight(prefix+t.Diff(sign, part), " ") + "\n")
-			prefix = strings.Repeat(" ", term.Cells(prefix))
-			sign = " "
-		}
-	}
-	return b.String()
-}
-
 func severityLabel(t *term.Term, severity report.Severity) string {
 	if !t.Colored() {
 		if severity == "" {
