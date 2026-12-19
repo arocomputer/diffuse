@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"uuid"
 )
 
 //go:embed ai.version
@@ -44,6 +45,16 @@ func dependencies(directory string) ([]component, error) {
 	return components, nil
 }
 
+// GitHub's attestation action requires a serial number to recognize CycloneDX.
+func document(version string, components []component) map[string]any {
+	return map[string]any{
+		"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+		"serialNumber": "urn:uuid:" + uuid.NewV4().String(),
+		"metadata":     map[string]any{"component": component{Type: "application", Name: "github.com/arocomputer/diffuse", Version: version, PURL: "pkg:golang/github.com/arocomputer/diffuse@" + version}},
+		"components":   components,
+	}
+}
+
 func main() {
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, "usage: go run ./scripts/release/sbom VERSION")
@@ -54,14 +65,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	document := map[string]any{
-		"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
-		"metadata":   map[string]any{"component": component{Type: "application", Name: "github.com/arocomputer/diffuse", Version: os.Args[1], PURL: "pkg:golang/github.com/arocomputer/diffuse@" + os.Args[1]}},
-		"components": components,
-	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(document); err != nil {
+	if err := encoder.Encode(document(os.Args[1], components)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
