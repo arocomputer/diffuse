@@ -52,26 +52,52 @@ func review(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "diffuse review: --publish:", err)
 			return 2
 		}
-	} else if !opts.working && !opts.dryRun && os.Getenv("GITHUB_REPOSITORY") != "" {
+	} else if !opts.working && os.Getenv("GITHUB_REPOSITORY") != "" {
 		target, _ = github.ReviewTargetFromEnv(os.Getenv, os.ReadFile)
 	}
-	var client *harness.Client
-	if !opts.dryRun {
-		var err error
-		if client, err = harness.Open(); errors.Is(err, config.ErrNotConfigured) && term.Interactive() {
-			term.New(stderr).Say("Choose a reviewer to begin.")
-			if code := manage.Run([]string{"setup"}, stderr, stderr); code != 0 {
-				return code
-			}
-			client, err = harness.Open()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	settings, configErr := config.Current()
+	if !opts.dryRun && errors.Is(configErr, config.ErrNotConfigured) && term.Interactive() {
+		term.New(stderr).Say("Choose a reviewer to begin.")
+		if code := manage.Run([]string{"setup"}, stderr, stderr); code != 0 {
+			return code
 		}
-		if err != nil {
+		settings, configErr = config.Current()
+	}
+	if configErr != nil && (!opts.dryRun || opts.level != "" || opts.authorLab != "") {
+		fmt.Fprintln(stderr, "diffuse review:", configErr)
+		return 2
+	}
+	var client, verifier *harness.Client
+	var selected, verification config.Settings
+	var reason string
+	choose := func(r report.Request) error {
+		var err error
+		selected, reason, err = opts.selectModel(ctx, settings, r, target)
+		if err == nil && !opts.dryRun {
+			client, err = harness.Connect(selected)
+		}
+		return err
+	}
+	deferred := opts.needsChanges(settings.ReviewModels)
+	if configErr == nil && !deferred {
+		if err := choose(report.Request{}); err != nil {
 			fmt.Fprintln(stderr, "diffuse review:", err)
 			return 2
 		}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	if id := settings.ReviewModels.Verification; opts.verify && id != "" {
+		var err error
+		verification, err = settings.ForModel(id)
+		if err == nil && !opts.dryRun {
+			verifier, err = harness.Connect(verification)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "diffuse review: verifier:", err)
+			return 2
+		}
+	}
 	t := term.New(stdout)
 	if opts.format != "text" {
 		t = term.New(io.Discard)
@@ -106,10 +132,20 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 		return 3
 	}
-	if opts.dryRun {
-		return printDryRun(stdout, prepared, destination(), opts.format)
-	}
 	request := prepared.Request()
+	if configErr != nil {
+		return printDryRun(stdout, prepared, "no reviewer set up ("+configErr.Error()+")", opts.format)
+	}
+	if deferred {
+		if err := choose(request); err != nil {
+			fmt.Fprintln(stderr, "diffuse review:", err)
+			return 2
+		}
+	}
+	where := destination(selected, verification, reason)
+	if opts.dryRun {
+		return printDryRun(stdout, prepared, where, opts.format)
+	}
 	if len(request.Reported) < len(input.Reported) {
 		historyLimit = strings.TrimSpace(historyLimit + " Earlier findings outside the review scope could not be reassessed.")
 	}
@@ -120,12 +156,21 @@ func review(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	printScope(stderr, prepared, request)
-	id := reviews.ID(request, client.Profile().Digest)
+	digest := client.Profile().Digest
+	if verifier == nil {
+		verifier = client
+	} else {
+		digest += "+verification:" + verifier.Profile().Digest
+	}
+	if reason != "" || verification.Model != "" {
+		fmt.Fprintln(stderr, "Reviewer:", term.Text(where))
+	}
+	id := reviews.ID(request, digest)
 	store := beginHistory(ctx, stderr, id, request.Identity.HeadSHA)
 	if store != nil && (!t.Animated() || !term.New(stderr).Interactive()) {
 		fmt.Fprintln(stderr, "Review ID:", id)
 	}
-	result := runReview(ctx, t, prepared, client)
+	result := runReview(ctx, t, prepared, client, verifier)
 	if historyLimit != "" && (result.Report.Outcome == report.Completed || result.Report.Outcome == report.Partial) {
 		result.Report.Outcome = report.Partial
 		result.Report.Reason = strings.TrimSpace(result.Report.Reason + " " + historyLimit)

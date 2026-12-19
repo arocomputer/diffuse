@@ -147,12 +147,14 @@ diffuse review --dry-run             # show what would be sent, call nothing
 | `--instructions TEXT` | Extra guidance for this run, at most 4000 bytes. Trusted (it is yours, not the repository's), echoed on stderr, and it cannot override the output format or the withheld files. |
 | `--site http://127.0.0.1:PORT` | Allow recorded UI reproduction on an isolated [local test site](browser.md). |
 | `--video-url URL` | Link cited recordings under an operator-hosted HTTPS directory. Requires `--site`. |
-| `--verify` | Reassess new findings in a second session. |
+| `--level default\|medium\|deep\|auto` | Pin a [review model](configuration.md#review-models) or choose by risk and change size. |
+| `--author-lab LAB` | Supply a trusted author lab for [cross-lab review](configuration.md#cross-lab-review). Compatible with automatic or unspecified levels. |
+| `--verify` | Reassess new findings with the configured verifier or the current reviewer. |
 | `--recheck ID` | Check a saved review against current code. Local only. |
 | `--no-local` | Skip personal rules and feedback. Incompatible with `--recheck`. |
 | `--format text\|markdown\|json` | Markdown includes the change title, description, findings and expandable coverage. Dry runs support text and JSON only. JSON includes the validated report, reviewer digest, statistics, changed files and exclusions, plus `review_id` when the result was saved to history. |
 | `--publish` | Post the result to the GitHub pull request this CI job runs for ([github](github.md)). Incompatible with `--working`. |
-| `--dry-run` | Print the changed files, commentable lines, withheld files, repository guidance and destination, then stop. No model call, no history, and no working profile needed. |
+| `--dry-run` | Preview the scope, prior finding count, guidance and model destinations. No model call or saved review. A plain preview works without a configured reviewer. |
 | `--allow-path P` / `--exclude-path P` | Send one exact withheld file anyway / withhold one exact file. Repeatable. Allowing a sensitive file can disclose credentials. Symlinks and changed binary files stay withheld. |
 
 A review sends admitted source to the endpoint you set up. Withheld files
@@ -226,7 +228,7 @@ partial. Rechecks are limited to 4 KiB of earlier descriptions. For PR
 publication Diffuse gets prior findings from GitHub.
 
 Use `--verify` to challenge new findings after a completed review. A fresh
-session with the same provider rechecks each claim against the same frozen
+session with the reviewer or your configured verifier rechecks each claim against the same frozen
 source, with no browser or new findings. This spends another review budget.
 A complete assessment can withdraw a refuted finding. If verification fails
 or cannot finish, the review stays partial with the original findings.
@@ -280,7 +282,7 @@ in source text and model output.
 ## Saved reviews
 
 Diffuse writes each review to a private file at `~/.diffuse/reviews/<repository>/<id>.json`.
-The ID includes the captured change, execution profile, instructions, repository rules
+The ID includes the captured change, reviewer and verifier profiles, instructions, repository rules
 and prior PR findings. Surrounding whitespace in instructions is ignored.
 Repeating a review runs the model again and replaces the previous record.
 

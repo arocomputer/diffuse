@@ -6,13 +6,11 @@ import (
 	"io"
 	"strings"
 
-	"github.com/arocomputer/diffuse/src/cli/manage"
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
 	"github.com/arocomputer/diffuse/src/publish/github"
-	"github.com/arocomputer/diffuse/src/store/config"
 )
 
 func writeReview(out io.Writer, format string, view reviewView, result engine.ReviewResult) error {
@@ -40,15 +38,6 @@ func printScope(stderr io.Writer, prepared *engine.Prepared, request report.Requ
 		fmt.Fprintf(stderr, "Excluded %s (%s)\n", term.Text(excluded.Path), term.Text(excluded.Reason))
 	}
 	printGuidance(stderr, prepared, request, "")
-}
-
-// destination can describe a dry run without Bun or a provider key.
-func destination() string {
-	settings, err := config.Current()
-	if err != nil {
-		return "no reviewer set up (" + err.Error() + ")"
-	}
-	return manage.ReviewerName(settings)
 }
 
 func printDryRun(out io.Writer, prepared *engine.Prepared, where, format string) int {

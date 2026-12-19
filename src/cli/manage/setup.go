@@ -72,6 +72,14 @@ func setup(args []string, out, stderr io.Writer) int {
 			return 130
 		}
 	}
+	path, err := config.Path()
+	if err != nil {
+		fmt.Fprintln(stderr, "diffuse setup:", err)
+		return 3
+	}
+	if current, err := config.Load(path); err == nil {
+		profile.ReviewModels, profile.Models, profile.Timeout = current.ReviewModels, current.Models, current.Timeout
+	}
 	resolved, err := profile.Resolve()
 	if err == nil {
 		_, err = harness.FromSettings(resolved, "")
@@ -81,11 +89,6 @@ func setup(args []string, out, stderr io.Writer) int {
 		return 2
 	}
 	profile.Model = resolved.Model
-	path, err := config.Path()
-	if err != nil {
-		fmt.Fprintln(stderr, "diffuse setup:", err)
-		return 3
-	}
 	if err := config.Save(path, profile); err != nil {
 		fmt.Fprintln(stderr, "diffuse setup:", err)
 		return 2

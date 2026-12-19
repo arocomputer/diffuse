@@ -49,12 +49,8 @@ type Client struct {
 	show    func(Activity)
 }
 
-// Open checks the configured provider and credentials before capture.
-func Open() (*Client, error) {
-	settings, err := config.Current()
-	if err != nil {
-		return nil, err
-	}
+// Connect opens one resolved reviewer using only its own credential source.
+func Connect(settings config.Settings) (*Client, error) {
 	key, source, err := settings.Credential()
 	if err != nil {
 		return nil, err
@@ -84,7 +80,7 @@ func FromSettings(settings config.Settings, key string) (*Client, error) {
 	return New(cfg)
 }
 
-// New validates the endpoint, execution limits and Bun executable before capture.
+// New validates the endpoint, execution limits and Bun executable without contacting the provider.
 func New(cfg Config) (*Client, error) {
 	if err := config.ValidateEndpoint(cfg.Endpoint); err != nil {
 		return nil, err

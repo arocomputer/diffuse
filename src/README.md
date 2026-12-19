@@ -4,9 +4,9 @@ The root `main.go` delegates to `cli`. Follow a review from
 [the command](cli/review/review.go) to [preparation](engine/prepare.go),
 [the loop](harness/review.go) and [validation](engine/report/validate.go).
 
-The CLI separates [flags](cli/review/flags.go), [local output](cli/review/output.go)
+The CLI separates [flags](cli/review/flags.go), [model selection](cli/review/models.go), [local output](cli/review/output.go)
 and [PR publishing](cli/review/publish.go). [Review identity](store/reviews/identity.go)
-keys saved results by the prepared request and execution profile. [History](store/reviews/reviews.go)
+keys saved results by the prepared request and execution profiles. [History](store/reviews/reviews.go)
 serializes record and log updates across processes. Model calls run outside the lock.
 
 | Package | Responsibility |
@@ -14,7 +14,7 @@ serializes record and log updates across processes. Model calls run outside the 
 | `cli` | Dispatch commands and report exit status |
 | `cli/review` | Capture options, preview, saved reviews, rendering and publication |
 | `cli/manage`, `cli/complete`, `cli/term` | Reviewer settings, sign-in, provider verification, doctor, local installation, completions and terminal output |
-| `harness` | Configure one provider, assemble the brief, run bounded turns and dispatch complete batches |
+| `harness` | Configure one provider per session, assemble the brief, run bounded turns and dispatch complete batches |
 | `harness/tools` | Read, search and diff frozen source, check evidence, record findings and measure coverage |
 | `engine` | Prepare the change, validate the result and derive the view for renderers |
 | `engine/capture` | Git, frozen source, diffs, guidance and disclosure filtering |

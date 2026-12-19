@@ -30,6 +30,14 @@ func invoke(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), diagnostic.String()
 }
 
+func configuredReviewer() (*harness.Client, error) {
+	settings, err := config.Current()
+	if err != nil {
+		return nil, err
+	}
+	return harness.Connect(settings)
+}
+
 func TestSetupWritesTheDiffuseReviewerWithoutPrompting(t *testing.T) {
 	isolatedHome(t)
 	t.Setenv("ANTHROPIC_API_KEY", "")
@@ -38,7 +46,7 @@ func TestSetupWritesTheDiffuseReviewerWithoutPrompting(t *testing.T) {
 		t.Fatalf("anthropic: %d %q %q", code, out, diagnostic)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
-	if client, err := harness.Open(); err != nil || client.Profile().Adapter != "messages-v1" {
+	if client, err := configuredReviewer(); err != nil || client.Profile().Adapter != "messages-v1" {
 		t.Fatalf("the written profile must be usable: %v", err)
 	}
 	if code, out, _ := invoke(t, "setup", "--provider", "custom", "--endpoint", "http://127.0.0.1:9/v1/chat/completions", "--model", "local"); code != 0 || !strings.Contains(out, "ok Ready  diffuse · custom · http://127.0.0.1:9/v1/chat/completions · model local") {
@@ -98,23 +106,23 @@ func TestHostedReviewersNeedTheirKeyAndALocalServerDoesNot(t *testing.T) {
 	if code, _, diagnostic := invoke(t, "setup", "--provider", "anthropic", "--model", "some-model"); code != 0 {
 		t.Fatalf("anthropic setup: %d %s", code, diagnostic)
 	}
-	if _, err := harness.Open(); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY is not set") {
+	if _, err := configuredReviewer(); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY is not set") {
 		t.Fatalf("a missing key must fail before capture: %v", err)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
-	if client, err := harness.Open(); err != nil || client.Profile().Model != "some-model" || client.Profile().Endpoint != "https://api.anthropic.com/v1/messages" {
+	if client, err := configuredReviewer(); err != nil || client.Profile().Model != "some-model" || client.Profile().Endpoint != "https://api.anthropic.com/v1/messages" {
 		t.Fatalf("anthropic: %+v %v", client, err)
 	}
 	if code, _, _ := invoke(t, "setup", "--provider", "openai"); code != 0 {
 		t.Fatal("setup --provider openai failed")
 	}
-	if _, err := harness.Open(); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY is not set") {
+	if _, err := configuredReviewer(); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY is not set") {
 		t.Fatalf("a hosted provider without a key must fail early: %v", err)
 	}
 	if code, _, _ := invoke(t, "setup", "--provider", "ollama", "--model", "qwen"); code != 0 {
 		t.Fatal("setup --provider ollama failed")
 	}
-	if client, err := harness.Open(); err != nil || client.Profile().Endpoint != "http://127.0.0.1:11434/v1/chat/completions" {
+	if client, err := configuredReviewer(); err != nil || client.Profile().Endpoint != "http://127.0.0.1:11434/v1/chat/completions" {
 		t.Fatalf("ollama: %+v %v", client, err)
 	}
 }

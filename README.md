@@ -66,6 +66,8 @@ Follow a review through the [source map](src/README.md).
   to check the scope and destination before sending source.
 - **Read-only tools.** The model can read, search and diff admitted source,
   report findings and recheck earlier issues. Use `--verify` to challenge new findings.
+- **Choose [review models](docs/configuration.md#review-models)** by level or
+  verification task. Preview automatic selection with `diffuse review --level auto --dry-run`.
 - **Optional [browser reproduction](docs/browser.md).** Enable a disposable local site
   with `--site` to let the reviewer investigate UI bugs and record evidence.
 - **The repository can brief the reviewer.** A committed `.diffuse/rules.md`, read

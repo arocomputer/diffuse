@@ -151,6 +151,9 @@ func writeDetails(text *strings.Builder, t *term.Term, width int, view reviewVie
 	}
 	run = append(run, elapsed(result.Stats.ElapsedMillis))
 	detail("Review", strings.Join(run, " · "))
+	if v := result.Verification; v != nil && v.Profile != nil && v.Profile.Digest != result.Profile.Digest {
+		detail("Verifier", oneParagraph(v.Profile.Model))
+	}
 	if result.Stats.UsageKnown {
 		detail("Tokens", fmt.Sprintf("%d in · %d out", result.Stats.PromptTokens, result.Stats.CompletionTokens))
 	}

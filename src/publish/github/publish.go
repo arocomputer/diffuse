@@ -46,6 +46,8 @@ type Target struct {
 	Repo    string
 	Number  int
 	HeadSHA string
+	HeadRef string
+	Title   string
 	Token   string
 	// BotLogin selects the author whose markers are trusted. Empty uses DefaultBotLogin.
 	BotLogin string
@@ -78,9 +80,11 @@ func ReviewTargetFromEnv(getenv func(string) string, readFile func(string) ([]by
 		}
 		var payload struct {
 			PullRequest struct {
-				Number int `json:"number"`
+				Number int    `json:"number"`
+				Title  string `json:"title"`
 				Head   struct {
 					SHA string `json:"sha"`
+					Ref string `json:"ref"`
 				} `json:"head"`
 			} `json:"pull_request"`
 		}
@@ -88,6 +92,7 @@ func ReviewTargetFromEnv(getenv func(string) string, readFile func(string) ([]by
 			return Target{}, errors.New("this job is not a pull_request event; set DIFFUSE_GITHUB_PR and DIFFUSE_GITHUB_SHA")
 		}
 		t.Number, t.HeadSHA = payload.PullRequest.Number, payload.PullRequest.Head.SHA
+		t.HeadRef, t.Title = payload.PullRequest.Head.Ref, payload.PullRequest.Title
 	} else if number, err := strconv.Atoi(getenv("DIFFUSE_GITHUB_PR")); err != nil {
 		return Target{}, errors.New("no pull request context: run in a pull_request workflow or set DIFFUSE_GITHUB_PR and DIFFUSE_GITHUB_SHA")
 	} else {

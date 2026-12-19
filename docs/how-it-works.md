@@ -259,6 +259,10 @@ When [verification](usage.md#rechecking-and-verifying) is enabled, the second
 session receives up to 32 KiB of candidate findings and must reassess them
 with fresh citations. A failed or incomplete second pass retains the findings
 and makes the review partial. Both sessions contribute to the usage totals.
+With a [separate verifier](configuration.md#review-models), use
+`verification.profile` and `verification.stats` for its model and usage.
+Subtract its token counts from the top-level totals before pricing the first
+session.
 
 ## The report contract
 

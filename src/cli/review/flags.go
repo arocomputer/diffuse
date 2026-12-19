@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/store/config"
 )
 
 type pathFlags []string
@@ -25,6 +26,7 @@ func validFormat(format string) bool {
 }
 
 type options struct {
+	level, authorLab           string
 	site, videoBase, recheck   string
 	noLocal, verify            bool
 	base, instructions, format string
@@ -35,6 +37,8 @@ type options struct {
 func (o *options) parse(args []string, stderr io.Writer) error {
 	flags := flag.NewFlagSet("review", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	flags.StringVar(&o.level, "level", "", "review level: default, medium, deep or auto")
+	flags.StringVar(&o.authorLab, "author-lab", "", "lab that wrote the change, for cross-lab review")
 	flags.StringVar(&o.base, "base", "", "base revision (default branch)")
 	flags.BoolVar(&o.working, "working", false, "review uncommitted changes, including untracked files")
 	flags.StringVar(&o.instructions, "instructions", "", "review instructions (up to 4000 bytes)")
@@ -49,6 +53,18 @@ func (o *options) parse(args []string, stderr io.Writer) error {
 	flags.Var(&o.allow, "allow-path", "allow an exact sensitive path (repeatable; may disclose secrets)")
 	flags.Var(&o.deny, "exclude-path", "withhold this exact file (repeatable)")
 	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	switch o.level {
+	case "", "default", "medium", "deep", "auto":
+	default:
+		err := fmt.Errorf("diffuse review: --level must be default, medium, deep or auto")
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+	if o.authorLab != "" && (!config.ValidLab(o.authorLab) || (o.level != "" && o.level != "auto")) {
+		err := fmt.Errorf("diffuse review: --author-lab needs a lowercase lab name and cannot override a pinned level")
+		fmt.Fprintln(stderr, err)
 		return err
 	}
 	if o.working && o.publish {

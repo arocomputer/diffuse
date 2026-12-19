@@ -17,14 +17,16 @@ type command struct {
 	values        map[string][]string
 }
 
-var reviewFlagNames = []string{"--base", "--working", "--site", "--video-url", "--no-local", "--recheck", "--verify", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
+var reviewFlagNames = []string{"--base", "--working", "--level", "--author-lab", "--site", "--video-url", "--no-local", "--recheck", "--verify", "--instructions", "--format", "--publish", "--dry-run", "--allow-path", "--exclude-path"}
 
 var catalog = []command{
 	{"settings", "manage reviewer settings", []string{"--refresh"}, nil, nil},
 	{"setup", "configure the model provider", []string{"--provider", "--model", "--endpoint"}, nil, map[string][]string{
 		"--provider": providerChoices(),
 	}},
-	{"review", "review your changes", reviewFlagNames, []string{"show", "feedback"}, nil},
+	{"review", "review your changes", reviewFlagNames, []string{"show", "feedback"}, map[string][]string{
+		"--level": {"default", "medium", "deep", "auto"},
+	}},
 	{"login", "sign in and select a provider", []string{"--offline", "--list", "--migrate"}, append(config.LoginProviders(), "opencode-zen"), nil},
 	{"logout", "sign out of a provider", nil, append(config.LoginProviders(), "opencode-zen"), nil},
 	{"doctor", "check the reviewer works", []string{"--format", "--online"}, config.LoginProviders()[1:], nil},

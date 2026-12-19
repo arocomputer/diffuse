@@ -198,6 +198,31 @@ func Locate(ctx context.Context, directory string) (root, head string, err error
 	return root, head, nil
 }
 
+// AuthorHints reads only bounded trailer values and the local branch for a pinned range.
+// These untrusted hints stay outside the provider request.
+func AuthorHints(ctx context.Context, directory, base, head string) (branch string, trailers []string) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return "", nil
+	}
+	temp, err := os.MkdirTemp("", "diffuse-authors-")
+	if err != nil {
+		return "", nil
+	}
+	defer os.Remove(temp)
+	g := gitReader{ctx: ctx, executable: git, directory: directory, home: temp}
+	const format = "--format=%(trailers:key=Co-authored-by,key=Generated-by,key=AI-Lab,valueonly)"
+	out, err := g.run(16<<10, "log", "--no-notes", "--no-show-signature", "--no-patch", "-64", format, "--end-of-options", base+".."+head, "--")
+	if err != nil {
+		return "", nil
+	}
+	if tip, err := g.revision("HEAD"); err == nil && tip == head {
+		name, _ := g.run(1024, "symbolic-ref", "--quiet", "--short", "HEAD")
+		branch = strings.TrimSpace(string(name))
+	}
+	return branch, strings.Split(string(out), "\n")
+}
+
 // defaultBase discovers local symbolic remote HEADs without contacting a server.
 // Multiple candidates are ambiguous even if they currently point to equal trees.
 func (g gitReader) defaultBase() (string, error) {
