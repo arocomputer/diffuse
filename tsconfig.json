@@ -12,5 +12,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": ["src/harness/worker.ts"]
+  "include": ["src/harness/worker.ts", "src/services/*.ts"]
 }
