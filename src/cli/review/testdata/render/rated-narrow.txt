@@ -20,12 +20,12 @@
     removes its record, so its Finish
     fails and the result is lost.
 
-    237  -         os.Remove(s.path(rec…
-    238  -     }
-    236  +     trimmed++
-  › 237  +     os.Remove(s.path(record.I
+    - 237          os.Remove(s.path(rec…
+    - 238      }
+    + 236      trimmed++
+    + 237      os.Remove(s.path(record.I
            D))
-    238    }
+      238  }
 
   2. [P1] Update ignores a download that
           returns HTTP 500

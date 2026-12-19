@@ -34,11 +34,11 @@ the line you changed.
     When no names match, the handler encodes a nil slice as null. Clients
     expect an array. Initialize hits to an empty slice.
 
-    6 6    func find() []string {
-    7    -     hits := []string{}
-  ›   7  +     var hits []string
-    8 8        return hits
-    9 9    }
+      6  func find() []string {
+    - 7      hits := []string{}
+    + 7      var hits []string
+      8      return hits
+      9  }
 ```
 
 **Every finding has to quote a changed line exactly.** Diffuse checks the quote against

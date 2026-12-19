@@ -25,7 +25,8 @@ diffuse review
 ```
 
 The terminal shows recent activity while Diffuse reads the change. When the
-review finishes, the report appears below it. The arrow marks the cited line.
+review finishes, the report appears below it. In a color terminal, removed lines are
+red, added lines are green and the words that changed stand out.
 
 ```text
   Return a nil slice when no names match
@@ -39,11 +40,11 @@ review finishes, the report appears below it. The arrow marks the cited line.
     When no names match, the handler encodes a nil slice as null. Clients
     expect an array. Initialize hits to an empty slice.
 
-    6 6    func find() []string {
-    7    -     hits := []string{}
-  ›   7  +     var hits []string
-    8 8        return hits
-    9 9    }
+      6  func find() []string {
+    - 7      hits := []string{}
+    + 7      var hits []string
+      8      return hits
+      9  }
 
   Coverage   1 of 1 file reviewed
   Review     main…HEAD · deepseek-v4.1-flash · 34s
