@@ -225,18 +225,14 @@ Tags must be canonical `v0.MINOR.PATCH` (no leading zeroes, suffixes or prerelea
 `main`. The module path has no `/v2` suffix, so a `v2.x.y` tag would break
 `go install …@VERSION`. A move to v1 requires a separate policy and workflow change.
 
-1. The owner chooses the version. From an up-to-date `main`, run
-   `scripts/release/release.sh v0.MINOR.PATCH`. It opens a pull request that moves the
-   `## Unreleased` notes in [CHANGELOG.md](../../CHANGELOG.md) under a dated heading for the
-   version. Review and merge it.
-2. Once `ci` passes on the merged commit, run the same command again on `main`. It asks
-   Actions to release that exact commit: the tag job checks that main hasn't moved, CI
-   passed, the changelog has notes and the tag is new, then tags it as `thearobot` from the
-   `Automations` environment. After merging the changelog, use `scripts/release/release.sh --dry-run v0.MINOR.PATCH`
-   to check all four archives, the manifest and the formula without tagging.
-   A dry run with no matching changelog section stops before opening a PR.
-3. The tag starts the workflow again. **validate** checks the tag and runs `./x setup` and
-   `./x check`. **build** makes and verifies each archive. **release** waits in the `Release`
+1. The owner chooses the version. On GitHub, open Actions, **release**, **Run workflow** and
+   type it, or run `gh workflow run release.yml -f tag=v0.MINOR.PATCH`. A pull request opens
+   that moves the `## Unreleased` notes in [CHANGELOG.md](../../CHANGELOG.md) under a dated
+   heading. Run it again with the same version to include changes merged since.
+2. Review and merge it. That is the release: once `ci` passes on main, `thearobot` tags the
+   commit from the `Automations` environment. If tagging fails, rerun the failed run.
+3. The tag starts the workflow again. **verify** checks the tag and runs `./x setup` and
+   `./x check`. **build** makes and verifies each archive. **publish** waits in the `Release`
    environment for the owner's approval, then writes the SBOM and `SHA256SUMS`, attests
    build provenance for every asset and the SBOM for the archives, and publishes the GitHub
    release with the changelog notes, then commits `Formula/diffuse.rb` to
