@@ -1,33 +1,10 @@
-# Reviewing pull requests
+# GitHub publishing
 
-Choose one automatic reviewer per repository. You can run Diffuse on your
-own machine or in [CI](#workflow). Both use the same review engine and
-publish directly to GitHub.
+How Diffuse watches and posts to GitHub, and how to run the shared App. To use it, read
+[Review on your machine](../machine.md), [Review in CI](../ci.md) and
+[What Diffuse posts](../comments.md).
 
-## Review on your machine
-
-Install the shared [Diffuse Agent](https://github.com/apps/diffuse-agent) on
-the selected repository. The current deployment accepts one trusted GitHub
-installation. Use a trusted Linux or macOS account with Git, Bun and the
-GitHub CLI installed.
-
-1. Run `diffuse setup`. Keep your current provider or choose one and sign in.
-   Select **Automatic** and sign in to GitHub if prompted. On a server, open
-   the device link on another computer.
-2. Choose a repository. If prompted, [approve the machine](#machine-approval).
-   Diffuse tests publishing access by requesting and immediately revoking a
-   bot token. This step makes no model calls and publishes nothing.
-3. Select **Start now** or run `diffuse up` later. This enables reviews for
-   **all connected repositories**, including eligible PRs already open.
-   Reviews can incur provider charges and publish to GitHub.
-
-```sh
-diffuse status
-diffuse logs
-diffuse down
-diffuse connect github OWNER/REPO
-diffuse disconnect github OWNER/REPO
-```
+## The watcher
 
 `diffuse up` installs and enables a user service running the same binary
 with `up --foreground`. On Linux, systemd starts `diffuse.service` with
@@ -42,13 +19,6 @@ home. They never copy shell credentials. In containers or under another
 supervisor, run `diffuse up --foreground` directly. A repository-scoped
 `GH_TOKEN` with Contents and Pull requests read access works for an already
 approved machine. Use `diffuse up --once` for a single sweep.
-
-Stop automatic reviews before changing the repository list. Disconnecting
-removes the local selection and its saved approval. The private machine key,
-cached Git objects, recent events and pending results live under
-`~/.diffuse/watch/` (or `$DIFFUSE_HOME/watch/`). Keep this directory private.
-Disconnecting preserves history and cached data. See
-[housekeeping](usage.md#housekeeping) for removal.
 
 The watcher checks GitHub directly about a minute after each sweep, using
 conditional requests. It skips drafts and forks and processes one PR at a
@@ -66,7 +36,11 @@ target branch starts a new review. Advancing the same base branch alone
 doesn't rerun a published review.
 A lost response after GitHub accepts a write can still cause a repeated check.
 
-### Machine approval
+The private machine key, cached Git objects, recent events and pending results live under
+`~/.diffuse/watch/` (or `$DIFFUSE_HOME/watch/`). Disconnecting removes the local selection and its
+saved approval, and preserves history and cached data.
+
+## Machine approval
 
 Only approve trusted machines. A connected machine can publish as the shared
 bot throughout the selected repository. A stolen copy of its identity and
@@ -103,27 +77,6 @@ write access only to the selected repository. Diffuse requests revocation
 after each attempt. Issued tokens can remain valid for up to an hour.
 The Worker receives no personal GitHub tokens, provider credentials,
 reviewed source or findings.
-
-## Connecting a team
-
-In CI, `diffuse review --publish` uses the job's GitHub token. This path
-works independently of the shared App.
-
-Use one reviewed workflow across repositories. Pin the Diffuse version,
-select a provider and give the job access to a repository or organization
-secret limited to participating repositories. Keep review guidance in
-`.diffuse/rules.md` on the base branch. A team that already runs a GitHub
-App can supply its installation token and set `DIFFUSE_BOT_LOGIN` to its
-bot login. Changing bot identity starts a separate comment history.
-
-Before enabling more repositories, exercise a disposable pull request with
-one known bug. Include `synchronize` in the workflow's event types for this
-test. Open a draft and confirm the job skips it. Mark it ready and check
-the author, inline location, summary and check run. Rerun on the same head
-and confirm no duplicate discussion appears. Push a fix and check that
-the same summary shows a reassessment. Push during a run and verify that
-the old run stops publishing. Also open a ready pull request to check
-the `opened` event. Check permissions and event filters if a run is absent.
 
 ## What it posts
 
@@ -188,7 +141,7 @@ one. The same rule finds the newest summary comment. If GitHub returns 403
 or 404 when editing it, Diffuse creates a successor and continues the review
 count. Other edit errors stop publication to avoid duplicate summaries.
 The fingerprint ignores the
-line number (see [how it works](how-it-works.md#the-report-contract)), so a re-run on
+line number (see [the architecture](architecture.md#the-report-contract)), so a re-run on
 the same head, or a later run after unrelated edits above the line, does not repeat an
 open finding. A pull request with more than 10,000 comments or reviews of one kind is
 refused rather than deduplicated against part of its history. There is no
@@ -207,85 +160,6 @@ Model-written text has `@` mentions, Markdown images, raw `img`,
 before it is posted, so no remote content is fetched from a comment, and every body is
 bounded below GitHub's size limit.
 
-## Workflow
-
-```yaml
-name: Diffuse
-on:
-  pull_request:
-    types: [opened, ready_for_review]    # add synchronize to review every push
-permissions:
-  contents: read
-  pull-requests: write
-  checks: write
-concurrency:                             # one review per pull request at a time
-  group: diffuse-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
-jobs:
-  review:
-    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version: '1.27.5'
-          cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
-        with:
-          bun-version: '1.4.5'
-          no-cache: true
-      - name: Install Diffuse
-        run: go install github.com/arocomputer/diffuse@COMMIT
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Configure
-        run: diffuse setup --provider openai
-      - name: Review
-        run: diffuse review --base "origin/$BASE_REF" --publish
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
-```
-
-Use this template only where people who can change workflows are trusted with
-the model key. It skips drafts and forks. Keep installation ahead of checkout
-and never run the PR's scripts with this token.
-
-The `concurrency` block matters: publishing is not serialized by Diffuse, so two runs on one pull request at once could post a second summary or lose a review count.
-
-`--base origin/<base>` makes the review cover exactly the pull request's diff (changes
-since the merge-base). `fetch-depth: 0` is needed so the merge-base exists. There is no
-tagged release yet, so the install line builds from source: replace `COMMIT` with a
-commit SHA you have reviewed. The workflow is an untested template (this repository's tests use a fake GitHub API, not a real runner), and a private repository needs
-`GOPRIVATE` and credentials for `go install`.
-
-Configure the provider with `diffuse setup --provider <id>` and pass its key to
-the review step as a CI secret. Use a trusted runner and treat repository
-content as untrusted.
-
-## Other CI systems
-
-Set `GITHUB_REPOSITORY` (`owner/name`), `DIFFUSE_GITHUB_PR` (the pull request
-number) and `DIFFUSE_GITHUB_SHA` (its head commit). For GitHub Enterprise,
-also set `GITHUB_API_URL` to the HTTPS API endpoint. A committed review of
-that head displays the PR link in its terminal report without contacting GitHub.
-
-For `--publish`, also set `GITHUB_TOKEN` and, if the token posts as a user
-other than `github-actions[bot]`, `DIFFUSE_BOT_LOGIN`. The token needs permission
-to write pull request reviews and, optionally, checks. Without checks permission
-the review still posts.
-
-## Limits
-
-Fork pull requests get a read-only `GITHUB_TOKEN` and no secrets, so publication fails
-or the model key is missing there. With `synchronize` enabled, each push gets a
-fresh review of the full change. Only the latest run appears in the summary.
-
 ## Local workflow exercise
 
 A live reviewer and a loopback GitHub stand-in exercised three revisions of
@@ -296,23 +170,13 @@ with the new caller location. The same summary was updated throughout.
 The checks were neutral, neutral and successful. This exercise does not
 test GitHub permissions, webhook delivery or real inline comment placement.
 
-## Browser recordings
-
-For an isolated test deployment, [browser review](browser.md) can add a
-**Watch reproduction** link to a finding, including when GitHub rejects
-the inline position and Diffuse falls back to the review body. Configure
-`--site` and `--video-url` explicitly. The latter must point to an HTTPS
-directory served by your own artifact infrastructure. Keep source, provider
-keys and repository credentials out of the test deployment. Diffuse does
-not start the build, upload recordings or give the browser the GitHub token.
-
 ## Optional Diffuse GitHub App
 
 The Worker supports one trusted installation of **Diffuse Agent**. The App
 operator [configures the App](#configure-the-app) once. Teams can then use
-[an approved machine](#review-on-your-machine) or the
-[reusable workflow](../.github/workflows/review.yml) to publish as the bot.
-The regular workflow above remains independent.
+[an approved machine](../machine.md) or the
+[reusable workflow](../../.github/workflows/review.yml) to publish as the bot.
+The [regular workflow](../ci.md) remains independent.
 
 ### Connect a repository in Actions
 
@@ -365,15 +229,15 @@ These steps are for the shared App operator. Teams install the existing App.
 3. For machine reviews, see [machine approval](#machine-approval).
    For Actions, set `WORKFLOW_SHA` to the reviewed 40-character commit
    of the reusable workflow. Leave `WORKFLOW_SHA` unset to disable Actions exchanges.
-4. Exercise a disposable PR using the checks in [Connecting a team](#connecting-a-team).
+4. Exercise a disposable PR using the checks in [Connecting a team](../ci.md#try-it-first).
    Verify the bot login, revocation, removal and suspension before expanding
    access. Remove `WORKFLOW_SHA` to disable new Actions exchanges. Revoke existing
    tokens separately.
 
 ### Worker operations
 
-The [Worker](../src/services/index.ts) owns only the two
-[routes](../src/services/wrangler.jsonc) under `api.aro.computer/diffuse`.
+The [Worker](../../src/services/index.ts) owns only the two
+[routes](../../src/services/wrangler.jsonc) under `api.aro.computer/diffuse`.
 The API domain belongs to `aro`, which also handles the root with a query
 string. Keep preview URLs disabled and query strings redacted. After a
 deployment check the API root, `/diffuse/health`, and the setup and callback

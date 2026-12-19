@@ -2,7 +2,7 @@
 
 Diffuse runs one read-only review loop over a captured change. GitHub pull
 requests and local reviews use the same tools and report contract. See
-[how it works](how-it-works.md) for limits and [the roadmap](../ROADMAP.md)
+[the architecture](architecture.md) for limits and [the roadmap](../../ROADMAP.md)
 for the remaining validation work.
 
 ## When to report a regression
@@ -61,8 +61,8 @@ the actual call and any guard that handles the changed result.
 
 ## Stack
 
-Keep the [review loop](../src/harness/review.go), [tool session](../src/harness/tools/tools.go),
-[capture](../src/engine/capture/source.go), [validation](../src/engine/report/validate.go)
+Keep the [review loop](../../src/harness/review.go), [tool session](../../src/harness/tools/tools.go),
+[capture](../../src/engine/capture/source.go), [validation](../../src/engine/report/validate.go)
 and [publishing](github.md) in Go.
 
 For all three provider protocols, Go starts one embedded TypeScript worker on Bun per
@@ -80,9 +80,9 @@ does not certify that a change is safe to merge.
 
 ## Connections
 
-Configure one [model endpoint](configuration.md#provider-protocols) at a time.
+Configure one [model endpoint](architecture.md#provider-protocols) at a time.
 The worker handles Responses, Chat Completions or Messages over streaming HTTP.
 Each protocol gets five core tools plus `recheck` when earlier findings are present.
-The operator can also enable [browser reproduction](browser.md). [ChatGPT sign-in](configuration.md#chatgpt-subscription)
+The operator can also enable [browser reproduction](../browser.md). [ChatGPT sign-in](../providers.md#chatgpt)
 runs separately from review. There is no external coding agent, executable
 override or general shell.

@@ -1,4 +1,7 @@
-# How it works
+# Architecture
+
+How a review works inside, and the limits and contracts the code keeps to. The
+[user guides](../README.md) say how to use it.
 
 ```text
 review → capture the change → withhold sensitive files → pin an identity
@@ -76,7 +79,7 @@ root takes priority, then directory rules in path order. The combined limit is
 with a diagnostic. Disclosure applies to both revisions before the reviewer
 receives any guidance. A change to a rules file appears as ordinary source and
 cannot replace the guidance for its own review.
-Local runs also accept [personal rules and scoped decisions](usage.md#personal-rules-and-feedback).
+Local runs also accept [personal rules and scoped decisions](../guidance.md#personal-rules).
 The review ID includes these inputs, previous findings, verification mode,
 the selected site and the video URL when set.
 
@@ -109,7 +112,7 @@ variable names can hide a connection. Hints grant no coverage or citation
 credit. Independent verification receives no hints.
 
 The reviewer has five core tools over the same frozen source. Local and PR reviews
-can also receive `recheck`. The optional [browser tool](browser.md) uses a
+can also receive `recheck`. The optional [browser tool](../browser.md) uses a
 separate live test site. It grants no evidence toward changed-line coverage.
 
 - `diff(path, start, count)` pages through a file's patch, including omitted
@@ -227,7 +230,7 @@ An HTTP error body earns no coverage.
 The run retains confirmed findings in a partial report if any changes were
 inspected. Otherwise it fails.
 
-The [review instructions](../src/harness/brief.md) define what to investigate.
+The [review instructions](../../src/harness/brief.md) define what to investigate.
 No tool runs repository code or contacts an external service. Protocol limits
 are 2 MiB per request, 1 MiB per response, 8 MiB received, eight tool
 executions per completion, 8 KiB of tool arguments and JSON depth 64.
@@ -235,7 +238,7 @@ executions per completion, 8 KiB of tool arguments and JSON depth 64.
 ### Provider worker
 
 Go starts one Bun process per model session in a fresh temporary directory. The embedded
-[worker](../src/harness/worker.ts) uses [Ai](https://github.com/arocomputer/ai)
+[worker](../../src/harness/worker.ts) uses [Ai](https://github.com/arocomputer/ai)
 to enforce the request and response byte budgets, request the configured output
 limit where supported and stream replies. Go checks the cumulative byte budget. The worker
 reports the provider model ID and distinguishes zero usage from missing counts.
@@ -247,7 +250,7 @@ does not save the preview in review history or tool logs.
 The worker environment excludes GitHub and provider credentials.
 The selected API key or short-lived ChatGPT access token, admitted brief and
 tool definitions arrive on private stdin. A separate Bun process handles
-[ChatGPT sign-in](configuration.md#chatgpt-subscription), renewal and revocation.
+[ChatGPT sign-in](../providers.md#chatgpt), renewal and revocation.
 Only that process receives the renewable token from Go. Go sends tool results on later turns. Only complete batches can reach
 the Go tools. Across all three protocols, Go checks every call ID, name and
 JSON argument object before running the first tool in a batch. A refusal,
@@ -272,11 +275,11 @@ Trust the installed Bun executable. The process boundary alone provides no
 filesystem sandbox. All three protocols use the same Go tools over
 captured source. None provides a shell.
 
-When [verification](usage.md#rechecking-and-verifying) is enabled, the second
+When [verification](../reviews.md#get-a-second-opinion) is enabled, the second
 session receives up to 32 KiB of candidate findings and must reassess them
 with fresh citations. A failed or incomplete second pass retains the findings
 and makes the review partial. Both sessions contribute to the usage totals.
-With a [separate verifier](configuration.md#review-models), use
+With a [separate verifier](../models.md#a-second-opinion), use
 `verification.profile` and `verification.stats` for its model and usage.
 Subtract its token counts from the top-level totals before pricing the first
 session.
@@ -353,6 +356,122 @@ requests and `retry_usage` shows their share of the totals. Its own
 `usage_known` covers only those extra requests. An optional verification pass
 contributes to both the review totals and the retry subtotal.
 
+## Saved reviews
+
+Each review is a private file at `~/.diffuse/reviews/<repository>/<id>.json`. The ID includes the
+captured change, reviewer and verifier profiles, instructions, repository rules, personal rules,
+feedback and prior PR findings. Surrounding whitespace in instructions is ignored. Repeating a
+review runs the model again and replaces the previous record.
+
+If two runs with the same ID overlap, the first owns the record and log. The second prints a
+warning and still returns its result without saving. Reviews of different inputs can run
+concurrently. A saved `running` record reads as `interrupted` after its process exits. If history
+fails, the review continues and reports the error. Beside each record, `<id>.log` keeps up to
+64 KiB of recent tool events. An initial `…` marks a truncated log. Feedback and videos persist
+when the 50-review limit deletes a record.
+
+Feedback is limited to 4,000 bytes of paths and reasons per review, newest first, for matching
+admitted text changes. The model never receives the earlier code or explanation. Local rechecks are
+limited to 4 KiB of earlier descriptions, and share a finding only if its original path is
+available in the disclosed base or head.
+
+## Provider protocols
+
+The `diffuse` reviewer speaks three protocols, chosen by the provider. They share one
+bounded loop, the same review tools and the same report validation. Endpoints
+must be HTTPS or literal loopback HTTP. Diffuse rejects URL credentials,
+queries, fragments and redirects. It uses no proxy or fallback provider.
+Missing credentials stop the run before any model request.
+
+On a temporary provider error or an interrupted stream, Diffuse can
+[resume the current turn](#provider-worker) up to twice
+within the existing request and time limits. Each attempt sends the
+retained conversation to the same endpoint and can incur provider charges.
+
+Install [Bun](https://bun.sh) 1.4.5 in a trusted absolute directory on `PATH`
+for every built-in provider, including existing configurations. The embedded
+worker requires streaming server-sent events (SSE) and function tools. Custom
+gateways must support these at the exact URL configured in `endpoint`. Diffuse
+rejects incomplete streams and never retries with a different protocol.
+
+- **OpenAI Responses** uses the `openai` preset and `OPENAI_API_KEY`. The worker
+  sends `store: false` and `max_output_tokens`. The `chatgpt` preset uses the same
+  Responses endpoint with a plan token, `store: false`, the `diffuse` tool namespace
+  and a provider-managed output limit.
+- **Chat Completions** requires strict function tools, `max_completion_tokens`
+  and `store: false`. The worker requests usage with `stream_options.include_usage`.
+  [OpenCode Go](https://opencode.ai/docs/go/) also requires a stable session ID.
+  Diffuse generates a random UUID per review and sends it as `x-opencode-session`
+  only to the OpenCode Go API. It contains no repository or account identifiers.
+- **Anthropic Messages** sends `x-api-key` and `anthropic-version: 2023-06-01`.
+  The worker replays signed thinking blocks and groups tool results by turn.
+
+Refused tool calls return a message starting with `error:`.
+The harness accepts findings through `report`, earlier issue assessments through
+`recheck` and the outcome through `finish`. A text reply before `finish` gets one
+reminder. Gemini's native API, Azure's `api-key` header, Bedrock and Vertex request
+signing remain unsupported. The offline suite uses fake providers.
+
+A review also stops at 48 model requests or 256 tool calls. Other API-key models default
+to 4,096 completion tokens per turn. For `deepseek-v4.1-flash` on OpenCode Go,
+Diffuse requests low reasoning effort and up to 8,192. Reasoning and tool calls share that limit.
+
+## Credentials
+
+Each hosted entry in `auth.json` uses the form `{"openai":{"api_key":"…"}}`. Diffuse keeps its
+own file and never reads Ask’s credentials. The file uses mode `0600` and its directory `0700`,
+and both are written atomically. `diffuse login --migrate` normalizes older `type` and `key`
+entries and imports separate `auth-<provider>.key` files. It verifies the combined store before
+removing the originals. If two different keys exist for one provider, it stops and leaves both.
+
+Login checks before prompting and before saving that every enclosing repository ignores the
+directory and credential files. Tracked files are refused even if an ignore rule matches them.
+A malformed key or HTTP 401 gets up to three attempts. Cancellation, network errors and failed
+checks leave the old entry intact.
+
+Login and online checks use fixed provider URLs. OpenCode Go checks three usage windows and
+OpenRouter checks key usage. For the other supported services, the model list must reject an
+anonymous request before Diffuse sends a key. A restricted key may lack permission to list models.
+
+ChatGPT uses [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source).
+Reviews renew expiring tokens under a lock, and an older pending sign-in cannot overwrite a newer
+session. Logout requests revocation and clears local tokens even if revocation cannot be confirmed.
+It retains the host ID, client ID and account identifier for the next sign-in. Uninstalling with
+`--all` removes those too.
+
+## Environment
+
+Git runs with an allowlisted environment, an isolated temporary `HOME`, no global or system
+configuration and no ambient `GIT_*` overrides. `PATH` locates Git and Bun. `TMPDIR` affects where
+captured source is briefly written for diffing. It is removed on normal exit, but a crash can leave
+files behind. The CLI never loads `.env`. `DIFFUSE_RELEASE_URL` overrides the API base URL that
+`diffuse update` checks (default `https://api.github.com`). Offline tests use a literal loopback
+HTTP server.
+
+## The updater
+
+Only canonical `v0.MINOR.PATCH` versions are compared, numerically. The updater never
+downgrades. A development or unsupported build gets an explicit manual-install message;
+an unstamped source build or `go install` build is never replaced automatically.
+`diffuse version` continues to show a release stamp, a recorded Go module version, or `dev`.
+
+For an eligible archive installation, the updater downloads this platform's archive and
+`SHA256SUMS` from the same release, checks SHA-256, extracts only the regular binary into a
+temporary file beside the executable with the old binary's permission bits (keeping it
+executable), syncs it, renames it atomically over the old binary, then syncs the directory.
+Downloads require HTTPS (literal loopback HTTP is accepted for tests), redirects require
+HTTPS, metadata and checksum manifests are limited to 1 MiB each, and archives and binaries
+to 128 MiB each. A checksum mismatch fails and leaves the old binary untouched.
+
+The CLI does **not** verify the release's attestation. Checksums detect corruption;
+manual [attestation verification](development.md#releasing) authenticates the archive to
+the release workflow. An install run through a symlink (the binary or any parent
+directory, as found from the command you ran and `PATH`), a path that does not match the
+running executable, known system/package-manager directories, Go installations and
+unwritable directories get a manual update notice and exit `0`. In a terminal,
+the notice links to the release. Piped output includes the installation commands.
+Use the original package manager for its installations; no privilege escalation is attempted.
+
 ## Security model in one paragraph
 
 Diffuse trusts the operator's config and the capture path; it distrusts repository
@@ -363,5 +482,5 @@ videos are outside source filtering. For repository inputs, root and
 directory guidance comes from the base revision and cannot change those rules either.
 Live updates are unverified. The CLI escapes terminal control characters in
 both live updates and results. Diffuse validates reports before publishing and
-neutralizes GitHub mentions, images and HTML comments. See [SECURITY.md](../SECURITY.md)
+neutralizes GitHub mentions, images and HTML comments. See [SECURITY.md](../../SECURITY.md)
 to report a vulnerability.

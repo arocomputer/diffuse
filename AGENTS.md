@@ -9,9 +9,9 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 ## Start here
 
 - [README.md](README.md): current capabilities and quick start.
-- [docs/usage.md](docs/usage.md), [docs/configuration.md](docs/configuration.md),
-  [docs/how-it-works.md](docs/how-it-works.md): the product, as built.
-- [docs/development.md](docs/development.md): commands, tests, CI, releasing.
+- [docs/reviews.md](docs/reviews.md), [docs/providers.md](docs/providers.md),
+  [docs/contributing/architecture.md](docs/contributing/architecture.md): the product, as built.
+- [docs/contributing/development.md](docs/contributing/development.md): commands, tests, CI, releasing.
 - [ROADMAP.md](ROADMAP.md): priorities before release.
 - [src/README.md](src/README.md): where everything lives and what may import what.
 
@@ -26,8 +26,8 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 | Change review tools | `src/harness/tools/` |
 | Drive a disposable test site | [browser guide](docs/browser.md) and `src/harness/tools/browser.go` |
 | Publish findings on a PR | `src/publish/github/` |
-| Run automatic reviews on a machine | `src/runner/`, `src/cli/service/` and the [machine guide](docs/github.md#review-on-your-machine) |
-| Change the GitHub App endpoints | `src/services/` and [Worker operations](docs/github.md#worker-operations) |
+| Run automatic reviews on a machine | `src/runner/`, `src/cli/service/` and the [machine guide](docs/machine.md) |
+| Change the GitHub App endpoints | `src/services/` and [Worker operations](docs/contributing/github.md#worker-operations) |
 
 Keep application code under `src/`; CLI code belongs in `src/cli/`, and the root
 `main.go` only calls it (so `go install` names the program `diffuse`). Keep the report
@@ -84,7 +84,7 @@ installs the pre-commit and pre-push hooks with Husky. Edit
 `./x fmt` writes Go formatting; `./x fmt --check` does not. Do not reformat
 unrelated code. Run check (including smoke) after code changes and docs after documentation changes.
 Report missing infrastructure; never claim an unexecuted or skipped check passed.
-See [development](docs/development.md) for what the checks do and do not prove.
+See [development](docs/contributing/development.md) for what the checks do and do not prove.
 
 ## Security and test boundaries
 
@@ -104,7 +104,7 @@ See [development](docs/development.md) for what the checks do and do not prove.
   providers. Only machine verification and automatic reviews contact the
   shared bot from the CLI. The only hosted component is the GitHub App
   service at `api.aro.computer/diffuse` (signed webhook acknowledgements, setup
-  redirects and the [token exchange](docs/github.md#optional-diffuse-github-app)).
+  redirects and the [token exchange](docs/contributing/github.md#optional-diffuse-github-app)).
   Keep source code, findings, model keys, agent sign-ins and SCM tokens
   out of the service. The only exception is the short-lived,
   repository-scoped installation token it mints.
@@ -119,7 +119,7 @@ Main's ruleset is `.github/rulesets/main.json`: change it on GitHub too, then ru
 `sh .github/rulesets/check.sh`. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.
 
-Releases follow [releasing](docs/development.md#releasing). Never choose a version or run
+Releases follow [releasing](docs/contributing/development.md#releasing). Never choose a version or run
 `scripts/release/release.sh` on your own: ask the owner which version to release and wait
 for their go-ahead, in either step. Never push a release tag or publish by hand.
 

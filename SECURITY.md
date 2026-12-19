@@ -13,11 +13,11 @@ and has no shell. The optional [browser tool](docs/browser.md) drives a
 user-selected loopback site. Its pages can execute scripts and their visible
 contents may reach the provider. Use synthetic data and isolate the site,
 browser and network. Recordings are local unless you host them separately.
-Local reviews never contact the App service. The opt-in [machine watcher](docs/github.md#review-on-your-machine)
+Local reviews never contact the App service. The opt-in [machine watcher](docs/machine.md)
 uses `api.aro.computer/diffuse/github/token` for a repository-scoped bot token.
 Keep source, findings, provider credentials and personal GitHub tokens out of
 this exchange. Approve only trusted machines. A machine key authorizes requests
-for repository-wide PR and check writes while its [approval](docs/github.md#machine-approval) remains valid.
+for repository-wide PR and check writes while its [approval](docs/machine.md#approve-a-machine) remains valid.
 An SSH approval depends on the administrator retaining their role and signing key.
 Disconnecting locally does not invalidate stolen copies.
 Protect the watch directory as you would a private clone and a signing key. There is no
@@ -55,7 +55,7 @@ Do not infer a response-time SLA from these reporting instructions.
   commit other than the pull request head.
 
 Trust the installed Git and Bun binaries. The provider worker runs with the
-operator’s filesystem privileges. See [how it works](docs/how-it-works.md) for the capture limits and validation contract.
+operator’s filesystem privileges. See [how it works](docs/contributing/architecture.md) for the capture limits and validation contract.
 
 ## Current limitations and data handling
 
@@ -71,12 +71,12 @@ data, not a signed transport. Evidence/coverage checks do not prove a claimed
 defect is real or that an agent understood every file.
 
 The CLI has no remote review API, webhook listener, archive transport or
-multi-user authorization. The [App guide](docs/github.md#optional-diffuse-github-app)
+multi-user authorization. The [App guide](docs/contributing/github.md#optional-diffuse-github-app)
 describes the separate integration service. No source is intentionally uploaded by `review --dry-run`. The
 `review` command intentionally sends admitted source to the selected
 model endpoint, and `review --publish` posts findings to a GitHub pull
 request with the job's own token. Its heuristics can miss secrets, and provider retention policy
-is not enforced by local validation. See [how it works](docs/how-it-works.md).
+is not enforced by local validation. See [how it works](docs/contributing/architecture.md).
 Saved reviews under `~/.diffuse/reviews` store source-bearing anchors and findings,
 not full trees or keys. Protect that directory and its backups.
 
@@ -88,7 +88,7 @@ untrusted. Do not execute repository-supplied code simply to inspect it.
 - Use shared preparation's visible exclusions and scoped operator overrides
   before provider calls. Its heuristics are not complete secret detection;
   source destinations must remain operator-controlled. See
-  [how it works](docs/how-it-works.md#what-is-withheld) for the implemented rules and limitations.
+  [how it works](docs/contributing/architecture.md#what-is-withheld) for the implemented rules and limitations.
 - Keep GitHub credentials out of the provider worker. Give provider
   credentials only to the execution boundary that needs them. No Docker socket,
   key in process arguments or secret in logs.

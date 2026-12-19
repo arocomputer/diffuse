@@ -1,6 +1,6 @@
 # Roadmap
 
-Focus on reliable [local reviews](docs/usage.md) and [pull request delivery](docs/github.md)
+Focus on reliable [local reviews](docs/reviews.md) and [pull request delivery](docs/ci.md)
 before adding more features.
 
 ## Next
@@ -13,10 +13,10 @@ before adding more features.
    failure on the focused and larger changes and did not flag it on the
    corrected path. The larger replay used more requests. Check unrelated
    error paths for false alarms and measure token use before changing defaults.
-   Keep [model selection](docs/configuration.md#review-models) opt-in. Compare
+   Keep [model selection](docs/models.md) opt-in. Compare
    reviewers from different labs on changes with known authorship.
 2. **Prepare the first release.** Agree on artifact identity and support policy.
-   Follow the [release checklist](docs/development.md#releasing) for the dry run,
+   Follow the [release checklist](docs/contributing/development.md#releasing) for the dry run,
    owner approval, attestations and installation checks.
 
 ## Team setup
@@ -27,10 +27,10 @@ permissions, draft and ready events, inline placement, deduplication on rerun,
 reassessment after a fix and stale head handling. A scripted provider kept
 the model responses deterministic. The runs used the workflow token.
 
-[Automatic reviews](docs/github.md#review-on-your-machine) use the same review engine
+[Automatic reviews](docs/machine.md) use the same review engine
 on a trusted machine. [PR #87](https://github.com/arocomputer/diffuse/pull/87)
 verified draft handling, inline reporting, duplicate suppression and reassessment
 through the shared App. The operator approved that machine directly.
 
 Before expanding beyond one installation, verify administrator enrollment and
-revocation on a second trusted machine. Keep [CI](docs/github.md#workflow) optional.
+revocation on a second trusted machine. Keep [CI](docs/ci.md) optional.

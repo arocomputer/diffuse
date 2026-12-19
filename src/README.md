@@ -26,7 +26,7 @@ serializes record and log updates across processes. Model calls run outside the 
 
 The [Diffuse Worker](services/index.ts) handles GitHub App requests separately
 from the CLI and the embedded provider worker. See
-[Worker operations](../docs/github.md#worker-operations) for deployment status.
+[Worker operations](../docs/contributing/github.md#worker-operations) for deployment status.
 
 ## Boundaries
 
@@ -59,4 +59,4 @@ stays out of the worker.
   [caller.go](engine/capture/caller.go). Keep final report
   validation independent of the model protocol.
 - Keep code in its owning package with focused matching `_test.go` files.
-  See [development](../docs/development.md) for checks.
+  See [development](../docs/contributing/development.md) for checks.
