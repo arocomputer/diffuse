@@ -1,6 +1,6 @@
 name: report
 
-# Track failing default-branch workflows in one issue per workflow.
+# Track failing default-branch workflows in one issue per workflow, and failed releases in another.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- runs trusted default-branch code and reads only run metadata
     workflows: [ci, release]
