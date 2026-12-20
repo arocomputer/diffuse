@@ -32,7 +32,8 @@ Open [settings](docs/settings.md#diffuse-settings) and choose **Refresh models**
 to download the list of tool-capable models from models.dev. Search by provider
 or model ID. Reviews and offline checks never refresh this list.
 
-Use `diffuse login chatgpt` for a [ChatGPT subscription](docs/providers.md#chatgpt)
+Use `diffuse login chatgpt` for a [ChatGPT subscription](docs/providers.md#chatgpt),
+`diffuse login claude` for your own [Claude Code sign-in](docs/providers.md#claude),
 or `diffuse login openai` or `diffuse login anthropic` for an API key.
 Use `diffuse setup` for environment keys, model selection, local servers and custom URLs.
 A loopback server can run without a key. All three [provider protocols](docs/contributing/architecture.md#provider-protocols)

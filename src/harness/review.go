@@ -102,7 +102,8 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 	if err != nil {
 		return fail(err.Error())
 	}
-	conv.pending.reminder = directory
+	defer conv.close()
+	pending := update{reminder: directory}
 	deadline, _ := ctx.Deadline()
 	reminded := false
 	rereads := 0
@@ -122,32 +123,33 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 		reserve := max(2*average, min(time.Minute, deadline.Sub(started)/5))
 		repeated := coverage.Repeated - delivered.Repeated
 		newLines := coverage.Unique - delivered.Unique
-		if coverage.Ready() && delivered.Ready() && repeated > 0 && repeated >= newLines && onlyInspections(conv.pending.results, lastInspections) {
+		if coverage.Ready() && delivered.Ready() && repeated > 0 && repeated >= newLines && onlyInspections(pending.results, lastInspections) {
 			rereads++
 		} else {
 			rereads = 0
 		}
 		decide := rereads >= 2 && newLines == 0 && request.Site == ""
-		conv.pending.decide = decide
+		pending.decide = decide
 		opening := result.Stats.Requests == 0
 		progress := len(brief.Request.ChangedFiles) > 1 || !coverage.Ready()
-		recovering := !opening && conv.pending.reminder != ""
+		recovering := !opening && pending.reminder != ""
 		if !request.Verifying && coverage.Ready() && (opening || !delivered.Ready()) {
 			if extra := hints(hintBudget-len(directory)-1, source.GoLeads(ctx, request.Lines)); extra != "" {
-				conv.pending.reminder += "\n" + extra
+				pending.reminder += "\n" + extra
 			}
 		}
-		contextNote := conv.pending.reminder
+		contextNote := pending.reminder
 		if progress || recovering || repeated > 0 || requests <= 2 || calls <= 3 || left <= reserve {
 			notice := budgetNotice(coverage, requests, calls, repeated, left, reserve)
 			if decide {
 				notice = coverage.Progress(0) + fmt.Sprintf(" Consecutive inspections mostly repeated earlier lines. Only decision tools are available this turn (%d calls left). Report demonstrated failures and call finish. Use partial if a material question is unresolved.", calls)
 			}
-			conv.pending.reminder = strings.TrimSpace(conv.pending.reminder + " " + notice)
+			pending.reminder = strings.TrimSpace(pending.reminder + " " + notice)
 		}
 		var reply turn
 		for retries := 0; ; retries++ {
-			reply, err = conv.next(ctx, &result.Stats)
+			reply, err = conv.next(ctx, pending, &result.Stats)
+			pending = update{}
 			if err == nil || !reply.Rejected && reply.Received > 0 {
 				delivered = coverage
 			}
@@ -163,12 +165,12 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 				return conclude(err.Error())
 			}
 			result.Stats.Retries++
-			conv.pending.decide = decide
+			pending.decide = decide
 			checkpoint := "Initial request interrupted. No prior tool results."
 			if result.Stats.ToolCalls > 0 {
 				checkpoint = fmt.Sprintf("Interrupted reply discarded. Continue from the recorded results. Completed tool calls: %d.", result.Stats.ToolCalls)
 			}
-			conv.pending.reminder = strings.TrimSpace(contextNote + "\n" + checkpoint + " " +
+			pending.reminder = strings.TrimSpace(contextNote + "\n" + checkpoint + " " +
 				budgetNotice(coverage, remaining, calls, 0, time.Until(deadline), reserve))
 		}
 		if len(reply.Model) > 200 || strings.IndexFunc(reply.Model, unicode.IsControl) >= 0 {
@@ -183,9 +185,9 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 				return conclude("The reviewer answered in prose without calling finish")
 			}
 			reminded = true
-			conv.pending.reminder = reminder
+			pending.reminder = reminder
 			if request.Verifying {
-				conv.pending.reminder = verificationClosing
+				pending.reminder = verificationClosing
 			}
 			continue
 		}
@@ -209,7 +211,7 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 			return result
 		}
 		lastInspections = reply.Calls
-		conv.pending.results = outputs
+		pending.results = outputs
 	}
 	return conclude("Review request budget exhausted before the reviewer finished")
 }

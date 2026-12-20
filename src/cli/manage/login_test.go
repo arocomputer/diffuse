@@ -266,6 +266,58 @@ func TestDoctorChatGPTRequiresPlanEvenWithOpenAIKey(t *testing.T) {
 	}
 }
 
+func TestClaudeLeavesSignInToClaude(t *testing.T) {
+	isolatedHome(t)
+	dir := t.TempDir()
+	script := "#!/bin/sh\ncase $1 in\n--version) echo '9.0.0 (Claude Code)' ;;\nauth) cat '" + dir + "/status' ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	if code, _, msg := invoke(t, "setup", "--provider", "claude"); code != 0 {
+		t.Fatal(msg)
+	}
+	for status, want := range map[string]string{`{"loggedIn":false}`: "Run 'claude auth login'", `{"loggedIn":true}`: "Claude Code 9.0.0 · signed in"} {
+		if err := os.WriteFile(filepath.Join(dir, "status"), []byte(status), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, out, _ := invoke(t, "doctor"); !strings.Contains(out, want) {
+			t.Errorf("%s: %s", status, out)
+		}
+	}
+	if code, _, msg := invoke(t, "logout"); code != 2 || !strings.Contains(msg, "claude auth logout") {
+		t.Fatalf("%d %s", code, msg)
+	}
+}
+
+func TestClaudeLoginStartsItsOwnSignInWhenSignedOut(t *testing.T) {
+	isolatedHome(t)
+	term.Interactive = func() bool { return true } // isolatedHome restores it.
+	dir := t.TempDir()
+	script := "#!/bin/sh\ncd '" + dir + "'\ncase \"$*\" in\n--version) echo '9.0.0 (Claude Code)' ;;\n'auth status') cat status ;;\n'auth login') echo \"$OLDPWD\" > started; echo '{\"loggedIn\":true}' > status ;;\nesac\n"
+	for name, text := range map[string]string{"claude": script, "status": `{"loggedIn":false}`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	started := filepath.Join(dir, "started")
+	if code, _, msg := invoke(t, "login", "claude", "--offline"); code != 1 || !strings.Contains(msg, "claude auth login") {
+		t.Fatalf("offline: %d %s", code, msg)
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Fatal("--offline started a sign-in")
+	}
+	code, _, msg := invoke(t, "login", "claude")
+	if settings, err := config.Current(); code != 0 || err != nil || settings.Provider != config.Claude {
+		t.Fatalf("%d %s %v", code, msg, err)
+	}
+	where, _ := os.ReadFile(started)
+	if cwd, _ := os.Getwd(); len(where) == 0 || strings.TrimSpace(string(where)) == cwd {
+		t.Fatalf("sign-in ran in the checkout: %q", where)
+	}
+}
+
 func TestOpenCodeLoginSelectsExistingBillingPreset(t *testing.T) {
 	for _, tc := range []struct {
 		input  string

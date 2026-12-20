@@ -186,6 +186,9 @@ func writeDetails(text *strings.Builder, t *term.Term, width int, view reviewVie
 		if model := result.Stats.ReportedModel; model != "" && model != result.Profile.Model {
 			detail("Reported", model)
 		}
+		if version := result.Stats.ClaudeCode; version != "" {
+			detail("Ran with", "Claude Code "+term.Text(version))
+		}
 	}
 	if view.Verbose && result.Stats.UsageKnown {
 		detail("Tokens", fmt.Sprintf("%d in · %d out", result.Stats.PromptTokens, result.Stats.CompletionTokens))

@@ -19,13 +19,17 @@ import (
 	"github.com/arocomputer/diffuse/src/harness/tools"
 )
 
-//go:embed provider.go history.go transport.go
+//go:embed provider.go history.go transport.go agent.go
 var providerSource embed.FS
 
 // providerIdentity changes when the code that shapes requests does, so a saved
 // review is never mistaken for one made by different provider code.
-func providerIdentity() []byte {
+func providerIdentity(protocol string) []byte {
 	var identity []byte
+	if protocol == Agent {
+		identity, _ = providerSource.ReadFile("agent.go")
+		return identity
+	}
 	for _, name := range []string{"provider.go", "history.go", "transport.go"} {
 		source, _ := providerSource.ReadFile(name)
 		identity = append(identity, source...)
@@ -57,8 +61,14 @@ type call struct {
 	ID, Name, Arguments string
 }
 
-// conversation owns the transcript of one review. It proposes tool calls and
-// never runs them.
+// dialogue proposes the tool calls of one review and never runs them.
+type dialogue interface {
+	// next sends an update and returns the complete reply. Its errors are safe to show.
+	next(context.Context, update, *engine.Stats) (turn, error)
+	close()
+}
+
+// conversation is a dialogue with a model endpoint. It owns the transcript.
 type conversation struct {
 	provider ai.Provider
 	request  ai.Request
@@ -66,7 +76,6 @@ type conversation struct {
 	history  history
 	preview  bool
 	key      string
-	pending  update
 }
 
 // update is what the next turn adds. Only results stay in the transcript.
@@ -78,7 +87,10 @@ type update struct {
 
 // converse opens a conversation without contacting the model provider. A
 // ChatGPT session close to expiry is renewed first.
-func (c *Client) converse(ctx context.Context, system, user string, diff tools.Result, definitions []tools.Definition) (*conversation, error) {
+func (c *Client) converse(ctx context.Context, system, user string, diff tools.Result, definitions []tools.Definition) (dialogue, error) {
+	if c.config.Protocol == Agent {
+		return c.newAgent(ctx, system, user, diff, definitions)
+	}
 	key := c.config.APIKey
 	if c.config.subscription {
 		var err error
@@ -126,11 +138,11 @@ func (c *Client) converse(ctx context.Context, system, user string, diff tools.R
 	return conv, nil
 }
 
+func (c *conversation) close() {}
+
 // next sends the pending update. Results join the transcript even if the turn
 // fails, so a retry needs only a fresh reminder. Its errors are safe to show.
-func (c *conversation) next(ctx context.Context, stats *engine.Stats) (turn, error) {
-	pending := c.pending
-	c.pending = update{}
+func (c *conversation) next(ctx context.Context, pending update, stats *engine.Stats) (turn, error) {
 	c.history.add(pending.results)
 	request := c.request
 	request.Messages = c.history.messages

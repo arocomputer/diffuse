@@ -105,6 +105,15 @@ func Pull(ctx context.Context, directory, base string, target github.Target, sel
 	return result, nil
 }
 
+// allows keeps the operator's personal Claude sign-in out of published and
+// automatic reviews.
+func (o options) allows(s config.Settings) error {
+	if o.publish && s.Provider == config.Claude {
+		return errors.New("The Claude provider works for local reviews only. Use another provider to publish")
+	}
+	return nil
+}
+
 func execute(ctx context.Context, opts options, target github.Target, stdout, stderr io.Writer, pending *engine.ReviewResult) int {
 	settings, configErr := config.Current()
 	if pending == nil && !opts.dryRun && errors.Is(configErr, config.ErrNotConfigured) && term.Interactive() {
@@ -124,6 +133,9 @@ func execute(ctx context.Context, opts options, target github.Target, stdout, st
 	choose := func(r report.Request) error {
 		var err error
 		selected, reason, err = opts.selectModel(ctx, settings, r, target)
+		if err == nil {
+			err = opts.allows(selected)
+		}
 		if err == nil && !opts.dryRun {
 			client, err = harness.Connect(selected)
 		}
@@ -139,6 +151,9 @@ func execute(ctx context.Context, opts options, target github.Target, stdout, st
 	if id := settings.ReviewModels.Verification; opts.verify && id != "" {
 		var err error
 		verification, err = settings.ForModel(id)
+		if err == nil {
+			err = opts.allows(verification)
+		}
 		if err == nil && !opts.dryRun {
 			verifier, err = harness.Connect(verification)
 		}

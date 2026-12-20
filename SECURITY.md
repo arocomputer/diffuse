@@ -47,7 +47,9 @@ Do not infer a response-time SLA from these reporting instructions.
   Rechecks also require a previously inspected line on the current head.
   The provider client sends requests to the configured endpoint only, with
   redirects and proxies disabled and header-only provider credentials.
-  Retries stay on the selected endpoint. Provider
+  The optional [Claude](docs/contributing/architecture.md#claude) provider runs the
+  installed `claude` program instead, without its file access, tools, settings or saved
+  sessions. Retries stay on the selected endpoint. Provider
   requests, responses, tools and time are bounded.
 - Repository guidance (`.diffuse/AGENTS.md`) is read from the base revision only,
   bounded to 8 KiB of text, and cannot change disclosure, validation or exclusions.
@@ -60,7 +62,7 @@ Do not infer a response-time SLA from these reporting instructions.
   comments by the publisher's own bot login; and publication refuses a review of any
   commit other than the pull request head.
 
-Trust the installed Git binary. Diffuse runs with the operator’s filesystem privileges. See [how it works](docs/contributing/architecture.md) for the capture limits and validation contract.
+Trust the installed Git binary, and `claude` if you use the Claude provider. Diffuse runs with the operator’s filesystem privileges. See [how it works](docs/contributing/architecture.md) for the capture limits and validation contract.
 
 ## Current limitations and data handling
 

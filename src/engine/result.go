@@ -48,6 +48,7 @@ type Stats struct {
 	TokenUsage
 	RetryUsage    *TokenUsage `json:"retry_usage,omitempty"`
 	ReportedModel string      `json:"reported_model,omitempty"`
+	ClaudeCode    string      `json:"claude_code,omitempty"` // Version that ran the review, if any.
 	ElapsedMillis int64       `json:"elapsed_millis"`
 }
 

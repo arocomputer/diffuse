@@ -299,6 +299,33 @@ With a [separate verifier](../models.md#a-second-opinion), use
 Subtract its token counts from the top-level totals before pricing the first
 session.
 
+### Claude
+
+The `claude` provider talks to the operator's own `claude` program instead of an
+endpoint. [agent.go](../../src/harness/agent.go) starts one process per model session and
+plugs into the same review loop, so inspection, evidence checks, budgets and live
+activity are shared with every other provider. Claude Code calls the review tools over
+MCP on a loopback port with a random token. Each call waits until the loop has run it.
+
+Claude Code can otherwise read files and load settings, so Diffuse restricts it:
+
+- It gets no built-in tools, hooks, project or user settings, `CLAUDE.md`, memory or other MCP servers.
+  An administrator's managed settings still apply.
+- `@path` attachments are off and file reads are denied. Without both, a path in a
+  reviewed diff could attach a private file.
+- Its environment is an allowlist without API keys, alternative endpoints or proxies.
+  It runs in a private temporary directory that also holds its logs, removed afterwards.
+- Versions older than 2.1.300 are refused before they receive any source.
+
+Some things differ from a direct endpoint. Claude Code adds its own text to the prompt,
+including the operating system, the working directory and the date. It keeps the whole
+conversation, so the history budget doesn't apply, and retries failed requests itself.
+Claude Code updates itself, so each review's stats record the version that ran it as
+`claude_code`.
+
+Diffuse never reads the sign-in. Publishing and automatic reviews refuse this provider
+because it uses a personal account.
+
 ## The report contract
 
 A finding has a path, a one-based line, a title, a failure explanation, a verbatim

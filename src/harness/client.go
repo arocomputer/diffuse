@@ -85,7 +85,7 @@ func New(cfg Config) (*Client, error) {
 	switch cfg.Protocol {
 	case "":
 		cfg.Protocol = Chat
-	case Chat, Messages:
+	case Chat, Messages, Agent:
 	case Responses:
 		if !strings.HasSuffix(cfg.Endpoint, "/responses") {
 			return nil, errors.New("Responses requires a /responses endpoint")
@@ -112,6 +112,12 @@ func New(cfg Config) (*Client, error) {
 		effort = "low"
 		if cfg.MaxCompletionTokens == 0 {
 			cfg.MaxCompletionTokens = 8192
+		}
+	}
+	if cfg.Protocol == Agent {
+		effort = "medium"
+		if cfg.MaxCompletionTokens == 0 {
+			cfg.MaxCompletionTokens = 16384
 		}
 	}
 	if cfg.MaxCompletionTokens == 0 {
@@ -150,7 +156,7 @@ func New(cfg Config) (*Client, error) {
 		Verification, VerificationClosing                     string
 		RequestBytes, ResponseBytes, ReceivedBytes, DiffBytes int
 	}{profile, system(), closing, reminder, definitions, tools.Definitions(true, true), verificationPrompt, verificationClosing, maxRequestBytes, maxResponseBytes, maxReceivedBytes, maxDiffBytes})
-	hash := sha256.Sum256(append(data, providerIdentity()...))
+	hash := sha256.Sum256(append(data, providerIdentity(cfg.Protocol)...))
 	profile.Digest = hex.EncodeToString(hash[:])
 	return &Client{config: cfg, profile: profile}, nil
 }

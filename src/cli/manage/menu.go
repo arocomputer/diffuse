@@ -27,6 +27,8 @@ func chooseProvider(pick picker, ask func(string) string, model string) (config.
 		detail := p.Name + " · " + p.KeyEnv
 		if p.ID == config.ChatGPT {
 			detail = "Plan · diffuse login chatgpt"
+		} else if p.ID == config.Claude {
+			detail = "Plan · your Claude Code program"
 		} else if p.Local {
 			detail = p.Name + " · 127.0.0.1"
 		}
