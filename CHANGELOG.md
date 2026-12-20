@@ -23,6 +23,8 @@ rejects any other shape.
 
 ## Unreleased
 
+## v0.1.1 · 2026-12-20
+
 Shorter follow-up reviews
 
 ### New
