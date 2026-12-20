@@ -4,7 +4,7 @@ name: guard
 # history for secrets, with Aro's shared actions: https://github.com/arocomputer/actions
 on:
   push:
-    branches: [main]
+    branches: [dev]
   pull_request:
 
 permissions: {}

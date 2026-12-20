@@ -1,15 +1,15 @@
 # Publishes the user guides and changelog on aro.computer. When docs/ or
-# CHANGELOG.md change on main, this asks the site (arocomputer/www) to run its
+# CHANGELOG.md change on dev, this asks the site (arocomputer/www) to run its
 # sync workflow, which copies them, checks every link, and ships them once
 # the site's CI passes; no one reviews the site's side.
 #
-# BOT_TOKEN is thearobot's token, in the Automations environment that only main
+# BOT_TOKEN is thearobot's token, in the Automations environment that only dev
 # can use. Sending the signal is all it does here.
 name: docs
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
     paths:
       - "docs/**"
       - CHANGELOG.md

@@ -1,11 +1,11 @@
-# A canonical v0.MINOR.PATCH tag on main releases Diffuse: ./x check, the four archives built
+# A canonical v0.MINOR.PATCH tag on dev releases Diffuse: ./x check, the four archives built
 # and verified, an SBOM and SHA256SUMS, build provenance and SBOM attestations, a GitHub release
 # with notes from CHANGELOG.md, the formula in Aro's Homebrew tap, and a real install of the
 # release on Linux and macOS. Running this workflow with a version opens the
-# release's pull request; once that merges and CI passes on main, the version is tagged.
+# release's pull request; once that merges and CI passes on dev, the version is tagged.
 #
 # Opening and tagging run as thearobot, with BOT_TOKEN from the Automations environment, which
-# only main can use, because a push made with the job's own token starts no workflow.
+# only dev can use, because a push made with the job's own token starts no workflow.
 # Everything that publishes (the GitHub release and the formula) is one job in the
 # Release environment, which only v0.* tags can use and the owner approves; it holds its own
 # BOT_TOKEN for the tap. docs/contributing/development.md#releasing has the whole procedure.
@@ -18,10 +18,10 @@ on:
         description: Version to release, such as v0.1.0
         required: true
         type: string
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- runs only after CI passed on a push to main, on main's own commit
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- runs only after CI passed on a push to dev, on dev's own commit
     workflows: [ci]
     types: [completed]
-    branches: [main]
+    branches: [dev]
   push:
     tags: ["v0.*"]
 
@@ -58,13 +58,13 @@ jobs:
           tag: ${{ inputs.tag }}
           token: ${{ secrets.BOT_TOKEN }}
 
-  # Tags the changelog's newest version once CI passes on main, unless it's already tagged.
+  # Tags the changelog's newest version once CI passes on dev, unless it's already tagged.
   tag:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_branch == 'dev' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     environment:
       name: Automations
@@ -100,7 +100,7 @@ jobs:
         env:
           VERSION: ${{ github.ref_name }}
         run: grep -Eq '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$VERSION"
-      # On main, with notes in CHANGELOG.md and CI passed on its commit.
+      # On dev, with notes in CHANGELOG.md and CI passed on its commit.
       - uses: arocomputer/actions/release/check@bf3ab39451da38f7d7371b6d68784576f3e83aef # release/check/v1.1.0
         with:
           tag: ${{ github.ref_name }}

@@ -42,8 +42,8 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 
 - Preserve unrelated edits and untracked files. Never reset, stash, discard,
   force-push, or remove broad paths to make a check pass.
-- Work on `<type>/<slug>` branches targeting `main`. Do not push implementation
-  changes directly to `v1` or `main`. Every published change goes through a PR.
+- Work on `<type>/<slug>` branches targeting `dev`. Do not push implementation
+  changes directly to `v1` or `dev`. Every published change goes through a PR.
 - Do not commit or publish unless the user asks. Stage explicit changed paths;
   never use `git add .` or `git add -A`. Never bypass hooks or branch protection.
 - V2 is Apache-2.0. Do not copy or translate v1 implementation (a different
@@ -116,7 +116,7 @@ Keep workflow actions pinned by commit SHA. Local checks and CI must use
 the same `./x` commands. Keep the required check names `workflows`, `secrets`
 and `ci`. The aggregate must fail closed when
 required jobs fail, cancel or skip.
-Main's ruleset is `.github/rulesets/main.json`: change it on GitHub too, then run
+Dev's ruleset is `.github/rulesets/dev.json`: change it on GitHub too, then run
 `sh .github/rulesets/check.sh`. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.
 

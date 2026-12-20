@@ -1,8 +1,8 @@
 # Installs the Go release in go.mod and restores the module and build caches that
-# main saved. Set GO_CACHE to the cached paths. Release builds must not use this:
+# dev saved. Set GO_CACHE to the cached paths. Release builds must not use this:
 # they compile from source.
 name: Go
-description: Install Go and restore main's build cache
+description: Install Go and restore dev's build cache
 outputs:
   key:
     description: The key to save this job's cache under
