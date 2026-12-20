@@ -204,7 +204,7 @@ func login(path string, current config.Settings, id string, out, stderr io.Write
 	}
 	t := term.New(out)
 	t.OK("Connected", reviewerLabel(t, resolved))
-	if offline && id != "opencode" {
+	if offline && id != "opencode" && id != config.Claude {
 		fmt.Fprintln(out, "Run 'diffuse doctor --online' to verify provider access.")
 	}
 	return 0

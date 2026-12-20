@@ -312,6 +312,9 @@ func TestClaudeLoginStartsItsOwnSignInWhenSignedOut(t *testing.T) {
 	if settings, err := config.Current(); code != 0 || err != nil || settings.Provider != config.Claude {
 		t.Fatalf("%d %s %v", code, msg, err)
 	}
+	if code, out, _ := invoke(t, "login", "claude", "--offline"); code != 0 || strings.Contains(out, "doctor --online") {
+		t.Fatalf("signed in, offline: %d %s", code, out)
+	}
 	where, _ := os.ReadFile(started)
 	if cwd, _ := os.Getwd(); len(where) == 0 || strings.TrimSpace(string(where)) == cwd {
 		t.Fatalf("sign-in ran in the checkout: %q", where)
