@@ -87,8 +87,8 @@ diffuse down
 diffuse disconnect github OWNER/REPO
 ```
 
-See [Review on your machine](machine.md). **up** also takes `--foreground`, to run without
-installing a service, and `--once`, to check a single time.
+Use **up** with `--foreground` to run without installing a service or `--once` to
+exit after one check. See [Review on your machine](machine.md).
 
 ## Diagnostics and upkeep
 
@@ -107,7 +107,8 @@ automatic review readiness without calling a model. `--online` also
 
 **paths** shows where Diffuse keeps its files and how big they are.
 
-**update** installs a newer release. `--check` only looks. See [Updating](install.md#updating).
+**update** installs a newer release. Use `--check` to look for updates without
+installing them. See [Updating](install.md#updating).
 
 **uninstall** removes Diffuse's data with `--all`. `--yes` skips the question. See
 [Uninstalling](install.md#uninstalling).
@@ -116,8 +117,6 @@ automatic review readiness without calling a model. `--online` also
 `source <(diffuse completions bash)`.
 
 ## Exit codes
-
-A review's exit code says how the run went, so a script can act on it.
 
 | Code | `diffuse review` |
 | --- | --- |

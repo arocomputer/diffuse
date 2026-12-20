@@ -1,15 +1,15 @@
 # Architecture
 
-How a review works inside, and the limits and contracts the code keeps to. The
-[user guides](../README.md) say how to use it.
+This guide covers the stages of a review, their limits and the contracts Diffuse
+enforces. To run a review, see the [user guides](../README.md).
 
 ```text
 review → capture the change → withhold sensitive files → pin an identity
        → investigate → validate → save → print / publish
 ```
 
-Everything before "investigate" is deterministic and makes no model call, which is why
-`review --dry-run` can show it all.
+`review --dry-run` shows the steps before investigation. They're deterministic
+and require no model call.
 
 ## Capture
 
@@ -19,28 +19,30 @@ For each committed tree, one `git cat-file --batch` process streams blobs in
 listing order. Capture checks each object ID, type and size before allocating
 the file and rejects incomplete or unexpected output.
 
-- **Committed work (default).** Reads every file from committed objects, never the index
-  or worktree, so staged, unstaged and untracked edits cannot leak into either the
-  changed files or the surrounding context. The comparison starts at the unique
-  merge-base of `HEAD` and the base, so unrelated base updates are not attributed to
-  you. With no `--base`, exactly one locally recorded remote `HEAD` must exist; ambiguity
-  needs an explicit base. Nothing is fetched and no branch name is guessed.
-- **`--working`.** An exact base (default `HEAD`) against staged, unstaged and new
-  non-ignored files. The owner execute bit determines the Git mode of a regular file.
+- **Committed work.** By default, Diffuse reads every file from committed objects.
+  It ignores the index and worktree, so staged, unstaged and untracked edits stay
+  out of both the change and its context. The comparison starts at the unique
+  merge base of `HEAD` and the base to exclude unrelated base updates. Unless your
+  checkout records exactly one remote `HEAD`, specify `--base`. Diffuse never
+  fetches or guesses a branch name.
+- **`--working`.** Diffuse compares the exact base, by default `HEAD`, with staged,
+  unstaged and new non-ignored files. The owner execute bit determines the Git
+  mode of a regular file.
 - **Limits.** Capture allows 2,000 files per side, 64 MiB in total and one
   minute to finish. Each file, tree listing, index listing and patch has a
   4 MiB limit. Over-limit input fails. Capture also fails on symlinked
   parent directories, submodules, sparse and skip-worktree entries and conflicts.
   Deletion-only changes have anchors on the base revision. Renames appear as a
   removal and an addition.
-- Capture is not an atomic filesystem transaction: it fails on per-file changes and
-  `HEAD`/index movement it observes, but stop writers during capture when cross-file
-  consistency matters. It targets Linux/POSIX.
+- Capture targets Linux/POSIX. It fails if it detects changes to individual files,
+  `HEAD` or the index. Capture isn't atomic, so stop writers during capture when
+  consistency across files matters.
 
-The result is a **change identity**: base and head Git IDs plus SHA-256 digests of the
-captured workspace (paths, modes, bytes), of the canonical change data, and of the
-admitted context. `HEAD` alone cannot identify dirty edits; a report must match all five
-fields. A match binds data; it is not a signature or proof of correctness.
+The **change identity** includes the base and head Git IDs and SHA-256 digests of
+the captured workspace, the canonical change data and the admitted context. The
+workspace digest covers paths, modes and bytes. A report must match all five
+fields because `HEAD` alone cannot identify uncommitted edits. A match binds the
+report to the data. It provides neither a signature nor proof of correctness.
 
 ## What is withheld
 
@@ -59,12 +61,12 @@ but cannot relax these protections. By default Diffuse withholds
   with the reason "binary file", never required for
   `completed` and never counted as reviewed. An unchanged binary file stays admitted.
 
-If either revision trips a rule, both sides of the path are withheld, and the quoted
-changed lines are stripped. Reasons never quote content. `--exclude-path` and
-`--allow-path` take exact captured paths; unknown, duplicate or conflicting overrides
-fail, denies always win, and overrides change the context digest. A withheld **changed**
-file can never be reported as reviewed, so a review that withheld one cannot be
-`completed`; it is `partial`.
+If either revision matches a rule, Diffuse withholds both versions and removes the
+quoted changed lines. Reasons never quote content. `--exclude-path` and `--allow-path`
+take exact captured paths. Diffuse rejects unknown, duplicate or conflicting
+overrides. Exclusions take precedence. Overrides change the context digest.
+A withheld **changed** file never counts as reviewed. Withholding one makes the
+review `partial` and rules out `completed`.
 
 These rules are conservative heuristics. They produce false positives, miss secrets, and
 are not a prompt-injection defense. Admitted source lives in memory only; swap, core
@@ -133,8 +135,9 @@ separate live test site. It grants no evidence toward changed-line coverage.
 - `search(side, query, path_prefix, mode, context, offset)` matches admitted text in
   path order. Use `paths` with context 0 to find readable paths by substring.
   An empty query lists all readable files, 50 per page. Paths grant no evidence.
-  A search miss cannot rule out a definition in a withheld file. Use `literal`, `regex` (Go syntax) or `symbol`. Symbol mode
-  matches identifier tokens in Go, skipping comments and strings. Other files
+  A search miss cannot rule out a definition in a withheld file. Use `literal`,
+  `regex` with Go syntax or `symbol`. Symbol mode matches identifier tokens
+  in Go, skipping comments and strings. Other files
   use word boundaries. Use `references` with a query such as `lib/math.go#Sum` or
   `metrics.py#average` to find uses of a function. Go lookup uses parsed scopes,
   package names, imports and the closest admitted `go.mod`. It also follows one
@@ -152,10 +155,10 @@ separate live test site. It grants no evidence toward changed-line coverage.
   lets the reviewer filter a page of search results.
   Start with offset 0. A page holds up to 50 matching lines, 200 lines in all
   and 64 KiB of paths and source. Continue at the returned offset. Context 0
-  finds locations only. Context 1–8 merges overlapping windows, prints the path
-  once per file and marks matches with `>`. A bare `@@` separates nonadjacent
-  windows. Complete window lines count as reads. Previews clipped at 1 KiB
-  require a separate read before they can serve as evidence.
+  finds locations only. With context set to 1 through 8, the tool merges
+  overlapping windows, prints the path once per file and marks matches with `>`.
+  A bare `@@` separates nonadjacent windows. Complete window lines count as reads.
+  Previews clipped at 1 KiB require a separate read to count as evidence.
 - `report(side, path, line, title, body, severity, evidence, support)` records
   a finding on an inspected addition or removal. The quote must match the
   nonblank line ignoring surrounding whitespace. Diffuse saves the original
@@ -163,9 +166,10 @@ separate live test site. It grants no evidence toward changed-line coverage.
   in `support` where the caller passes the input or uses the result.
   Otherwise use `null`. A Go citation requires a parseable file and an
   expression starting on that physical line inside a function body or a
-  value initializer. Diffuse appends the checked citation to the explanation. A quote mismatch returns the
-  captured line as a JSON string for retry. A same-file citation is refused
-  with a reminder to use `null`. Duplicate fingerprints are refused.
+  value initializer. Diffuse appends the checked citation to the explanation.
+  If a quote doesn't match, Diffuse returns the captured line as a JSON string
+  for retry. It rejects same-file citations with a reminder to use `null`.
+  It also rejects duplicate fingerprints.
 - `recheck(index, status, path, line, evidence, reason)` is available when
   `already_reported` contains earlier PR findings. Indices start at 1. Quote
   a previously inspected head line and explain why the issue is `fixed` or
@@ -207,32 +211,35 @@ searches, Diffuse runs up to four at once.
 Smaller batches run serially to avoid scheduling overhead. Diffuse records evidence and
 returns results in call order. Diff pages, browser calls and decisions run
 serially. Decisions based on new tool results must wait until a later turn.
-Multi-file reviews get current coverage and remaining
-time, request and tool budgets on each turn. The harness recommends unread
-pages and tracks outstanding rechecks. Repeated line counts include reads,
+
+For multi-file reviews, each turn shows current coverage and remaining
+time, request and tool budgets. Diffuse recommends unread pages and
+tracks outstanding rechecks. Repeated line counts include reads,
 diffs and search context on the same revision. Once the reviewer has seen
 all admitted changes and answered all rechecks, it can keep inspecting
-fresh evidence. If both of the last two source batches reread
-at least as many lines as they added and the latest added no new lines,
-the next turn offers only decision tools. Both batches must include actual
-overlap. Browser reviews retain their full tool set.
+new evidence. Diffuse limits the next turn to decision tools if both of the
+last two source batches reread at least as many lines as they added and the
+latest added no new lines. Both batches must include repeated lines.
+Browser reviews retain their full tool set.
 The reviewer should finish partial if a material question remains. If it
 repeats the last batch exactly after gaining no evidence, Diffuse stops
 with a partial result.
-The harness asks for a final decision with two
-average turns left or 20% of the time budget left (up to one minute for the
-percentage rule), whichever comes first. Only the current reminder is sent.
+
+Diffuse asks for a final decision when the remaining time reaches either
+two average turns or 20% of the time budget, whichever comes first. The
+percentage threshold has a one-minute cap. Diffuse sends only the current reminder.
 The provider may still run past the deadline.
 
-After a prose-only response, the reviewer gets one reminder with coverage
-and the accepted count. Chat Completions also requires a tool call on the
-next turn. A second prose-only reply ends the loop. Reports are processed
-before the single allowed finish. A refused report blocks finishing that
-turn and the reviewer can retry or abandon it.
+If the reviewer replies only in prose before `finish`, Diffuse sends one
+reminder with coverage and the accepted count. Chat Completions also
+requires a tool call on the next turn. A second prose-only reply ends the
+loop. Diffuse processes reports before the single allowed finish. If it
+refuses a report, the reviewer can't finish that turn and can retry or
+abandon the report.
 
 On interruption, coverage includes only the initial diff and tool results
 sent in requests that got a provider reply or bytes of a model stream.
-An HTTP error body earns no coverage.
+An HTTP error body doesn't count toward coverage.
 The run retains confirmed findings in a partial report if any changes were
 inspected. Otherwise it fails.
 
@@ -257,11 +264,12 @@ The worker environment excludes GitHub and provider credentials.
 The selected API key or short-lived ChatGPT access token, admitted brief and
 tool definitions arrive on private stdin. A separate Bun process handles
 [ChatGPT sign-in](../providers.md#chatgpt), renewal and revocation.
-Only that process receives the renewable token from Go. Go sends tool results on later turns. Only complete batches can reach
-the Go tools. Across all three protocols, Go checks every call ID, name and
-JSON argument object before running the first tool in a batch. A refusal,
-duplicate ID or broken stream discards the pending batch, even a proposed
-`finish`. The review deadline also stops the child process.
+Only that process receives the renewable token from Go. Go sends tool results
+on later turns. Only complete batches can reach the Go tools. Across all
+three protocols, Go checks every call ID, name and JSON argument object
+before running the first tool in a batch. A refusal, duplicate ID or broken
+stream discards the pending batch, even a proposed `finish`. The review
+deadline also stops the child process.
 
 After a temporary connection failure, early stream end, temporary rate
 limit or service error such as HTTP 503, the same worker can resume a turn
@@ -298,20 +306,22 @@ quote of its anchor line and a severity. `P1` covers most material regressions.
 access or a widespread outage. `P2` covers limited impact. Older findings without
 a severity display as unrated.
 
-At finish, the reviewer describes the submitted change in a single-line `title`
-of at most 80 characters and a `summary` of one to three sentences (1000 bytes
-maximum). Older and interrupted reports may lack these fields. Validation checks
-the following conditions.
+At finish, the reviewer describes the change in a single-line `title` of at
+most 80 characters and a `summary` of one to three sentences totaling at most
+1000 bytes. Older and interrupted reports may lack these fields. The validator
+checks the following conditions.
 
-- its identity equals the pinned one, with canonical, unique paths and locations;
-- declared coverage lists only changed files, each once;
-- every finding quotes an inspected head addition or base removal
-  exactly, with a non-blank title and explanation;
-- any severity is exactly `P0`, `P1` or `P2`, titles fit on one line (up to 120
-  characters for findings) and any summary fits the bound.
+- The report identity matches the pinned identity. Paths and locations are
+  canonical and unique.
+- Declared coverage lists only changed files, each once.
+- Every finding quotes an inspected head addition or base removal exactly.
+  Its title and explanation must both contain text.
+- Any severity is exactly `P0`, `P1` or `P2`. Titles fit on one line, with a
+  limit of 120 characters for finding titles. Any summary fits the size limit.
 
-An invalid report fails as a whole; findings are never quietly dropped to look clean.
-Exact duplicates are rejected; semantic duplicates are not reconciled.
+Diffuse rejects an invalid report in full. It never drops findings to make
+a review look clean. It rejects exact duplicates and leaves semantic duplicates
+as separate findings.
 
 | Outcome | Rule |
 | --- | --- |
@@ -319,15 +329,17 @@ Exact duplicates are rejected; semantic duplicates are not reconciled.
 | `partial` | A reason is required; findings in covered locations are allowed |
 | `failed`, `cancelled` | A reason is required; no publishable findings |
 
-Coverage reflects complete lines delivered in the initial diff or by inspection tools. Partly inspected files
-are listed separately in `partial_files` and cannot count toward completion. It cannot prove understanding. Passing
-validation does not show a defect is real. The validator assumes a trusted capture path;
-untrusted network input would need bounded decoding and authentication first.
+Coverage counts complete lines delivered in the initial diff or by inspection tools.
+The report lists partly inspected files in `partial_files`. They don't count toward
+completion. Coverage can't prove the reviewer understood the code. Validation can't
+prove a defect is real. The validator assumes a trusted capture path. Untrusted
+network input would need bounded decoding and authentication first.
 
-Each finding has a **fingerprint**: twelve hex characters of a SHA-256 over its removal marker (if any), path,
-its lowercased, whitespace-collapsed title and its trimmed evidence line. It ignores the
-line number, so a finding keeps its identity when edits above it move the line; GitHub
-publication uses it to avoid posting the same finding twice.
+Each finding's **fingerprint** consists of twelve hex characters of a SHA-256 digest.
+The inputs are the removal marker if present, the path, the lowercase title with
+whitespace collapsed and the trimmed evidence line. The fingerprint excludes the
+line number, so it stays the same when edits above the line move it. Diffuse uses
+it to avoid posting the same finding twice on GitHub.
 
 ## One report, multiple views
 
@@ -338,10 +350,9 @@ reviewer inspected, the partial count and why any changed files were withheld.
 Local diff excerpts use the admitted patch, matched by path, side, line and
 evidence. Windows stop at hunk boundaries. They stay out of model prompts,
 JSON output and GitHub publication. GitHub supplies native diff context inline.
-The saved result carries `changed_files` for this; a record saved before that field
-existed still loads and shows the reviewed count without a total, and a severity it
-does not recognize, such as the `high`, `medium` and `low` of earlier records, loads as
-unrated.
+Saved results include `changed_files`. Older records without this field still
+load and show the reviewed count without a total. Unrecognized severities,
+including the older `high`, `medium` and `low`, display as unrated.
 
 ## Records and cost
 
@@ -352,15 +363,17 @@ opt-out and provider for navigation and rechecks. Reopening reads the saved
 result. Rechecking captures fresh code and filters prior findings against
 the current disclosure policy.
 
-Each run records the reviewer (adapter, model, limits and a digest of the
-prompt, tool schemas and byte budgets, never a key), whether it concluded (`concluded`:
-reached an accepted finish rather than stopping on a budget or error), the captured
-changed files, exclusions, requests, tool calls,
-elapsed time, bytes, the provider-reported model and token totals when available
-(`usage_known: false` means some usage was missing, and even `--verbose` then omits the
-token line). JSON keeps any reported usage, including counts from a provider
-that stopped at an output limit. A broken stream can incur charges without
-reporting usage.
+Each run records the reviewer's adapter, model, limits and a digest of the
+prompt, tool schemas and byte budgets. It never records a key. The `concluded`
+field shows whether the reviewer reached an accepted finish. A budget limit
+or error can stop the review before then.
+
+The record includes the captured changed files, exclusions, requests, tool
+calls, elapsed time, bytes and the provider's reported model and token totals
+when available. If some usage is missing, `usage_known: false` appears and
+even `--verbose` omits the token line. JSON keeps any reported usage, including
+counts from a provider that stopped at an output limit. A broken stream can
+incur charges without reporting usage.
 
 In `stats`, `prompt_tokens` includes both `cached_input_tokens` and
 `cache_write_tokens`. Subtract these two counts before applying the regular
@@ -394,15 +407,13 @@ available in the disclosed base or head.
 
 ## Provider protocols
 
-The `diffuse` reviewer speaks three protocols, chosen by the provider. They share one
-bounded loop, the same review tools and the same report validation. Endpoints
-must be HTTPS or literal loopback HTTP. Diffuse rejects URL credentials,
-queries, fragments and redirects. It uses no proxy or fallback provider.
-Missing credentials stop the run before any model request.
+The provider determines which of three protocols the `diffuse` reviewer uses.
+All three share one bounded loop, the same review tools and the same report
+validation. Endpoints must use HTTPS or literal loopback HTTP. Diffuse rejects
+URL credentials, queries, fragments and redirects. It uses no proxy or
+fallback provider. Missing credentials stop the run before any model request.
 
-On a temporary provider error or an interrupted stream, Diffuse can
-[resume the current turn](#provider-worker) up to twice
-within the existing request and time limits. Each attempt sends the
+When Diffuse [resumes a turn](#provider-worker), each attempt sends the
 retained conversation to the same endpoint and can incur provider charges.
 
 Install [Bun](https://bun.sh) 1.4.5 in a trusted absolute directory on `PATH`
@@ -424,19 +435,20 @@ rejects incomplete streams and never retries with a different protocol.
   The worker replays signed thinking blocks and groups tool results by turn.
 
 Refused tool calls return a message starting with `error:`.
-The harness accepts findings through `report`, earlier issue assessments through
-`recheck` and the outcome through `finish`. A text reply before `finish` gets one
-reminder. Gemini's native API, Azure's `api-key` header, Bedrock and Vertex request
-signing remain unsupported. The offline suite uses fake providers.
+Diffuse accepts findings through `report`, earlier issue assessments through
+`recheck` and the outcome through `finish`. Gemini's native API, Azure's `api-key`
+header, Bedrock and Vertex request signing remain unsupported. The offline
+suite uses fake providers.
 
-A review also stops at 48 model requests or 256 tool calls. Other API-key models default
-to 4,096 completion tokens per turn. For `deepseek-v4.1-flash` on OpenCode Go,
-Diffuse requests low reasoning effort and up to 8,192. Reasoning and tool calls share that limit.
+A review stops at 48 model requests or 256 tool calls. For `deepseek-v4.1-flash`
+on OpenCode Go, Diffuse requests low reasoning effort and up to 8,192 completion
+tokens per turn. Reasoning and tool calls share that limit. Other API-key models
+default to 4,096 completion tokens per turn.
 
 ## Credentials
 
 Each hosted entry in `auth.json` uses the form `{"openai":{"api_key":"…"}}`. Diffuse keeps its
-own file and never reads Ask’s credentials. The file uses mode `0600` and its directory `0700`,
+own file and never reads Ask's credentials. The file uses mode `0600` and its directory `0700`,
 and both are written atomically. `diffuse login --migrate` normalizes older `type` and `key`
 entries and imports separate `auth-<provider>.key` files. It verifies the combined store before
 removing the originals. If two different keys exist for one provider, it stops and leaves both.
@@ -467,27 +479,33 @@ HTTP server.
 
 ## The updater
 
-Only canonical `v0.MINOR.PATCH` versions are compared, numerically. The updater never
-downgrades. A development or unsupported build gets an explicit manual-install message;
-an unstamped source build or `go install` build is never replaced automatically.
-`diffuse version` continues to show a release stamp, a recorded Go module version, or `dev`.
+The updater compares only canonical `v0.MINOR.PATCH` versions numerically. It never
+downgrades. For development or unsupported builds, it prints a manual installation
+message. It never replaces an unstamped source build or `go install` build automatically.
+`diffuse version` shows a release stamp, a recorded Go module version, or `dev`.
 
-For an eligible archive installation, the updater downloads this platform's archive and
-`SHA256SUMS` from the same release, checks SHA-256, extracts only the regular binary into a
-temporary file beside the executable with the old binary's permission bits (keeping it
-executable), syncs it, renames it atomically over the old binary, then syncs the directory.
-Downloads require HTTPS (literal loopback HTTP is accepted for tests), redirects require
-HTTPS, metadata and checksum manifests are limited to 1 MiB each, and archives and binaries
-to 128 MiB each. A checksum mismatch fails and leaves the old binary untouched.
+For an eligible archive installation, the updater downloads the platform archive and
+`SHA256SUMS` from the same release. It checks SHA-256 and leaves the old binary untouched
+if the checksum differs. It extracts only the regular binary into a temporary file
+beside the executable. It copies the old binary's permission bits to keep the file
+executable, syncs the file, renames it atomically over the old binary and syncs the
+directory.
 
-The CLI does **not** verify the release's attestation. Checksums detect corruption;
-manual [attestation verification](development.md#releasing) authenticates the archive to
-the release workflow. An install run through a symlink (the binary or any parent
-directory, as found from the command you ran and `PATH`), a path that does not match the
-running executable, known system/package-manager directories, Go installations and
-unwritable directories get a manual update notice and exit `0`. In a terminal,
-the notice links to the release. Piped output includes the installation commands.
-Use the original package manager for its installations; no privilege escalation is attempted.
+Downloads require HTTPS, except for literal loopback HTTP in tests. Redirects require
+HTTPS. The updater limits metadata and checksum manifests to 1 MiB each and archives
+and binaries to 128 MiB each.
+
+The CLI does **not** verify the release's attestation. Checksums detect corruption.
+Manual [attestation verification](development.md#releasing) confirms that the release
+workflow built the archive.
+
+The updater prints a manual update notice and exits `0` if the path it finds from
+your command and `PATH` differs from the running executable or includes a symlink
+to the binary or any parent directory. It does the same for Go installations and
+for known system directories, package manager directories and unwritable directories.
+In a terminal, the notice links to the release. Piped output includes the installation
+commands. Use the original package manager for its installations. The updater never
+requests elevated privileges.
 
 ## Security model in one paragraph
 

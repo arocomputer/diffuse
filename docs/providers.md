@@ -11,8 +11,8 @@ Run `diffuse login` for a menu, or name a provider.
 | A model on your own computer | [Set up a local server](#local-models) |
 | Your own endpoint | [Set up a custom URL](#custom-endpoints) |
 
-Signing in also makes that provider the one your reviews use. To add an account without
-switching, use **Connect a provider** in [diffuse settings](settings.md#diffuse-settings).
+Signing in sets the default provider for reviews. To add an account without switching,
+use **Connect a provider** in [diffuse settings](settings.md#diffuse-settings).
 
 ## ChatGPT
 
@@ -32,7 +32,7 @@ a sign-in you started yourself on a machine you trust.
 
 Diffuse waits up to five minutes. If you lose the terminal, start again and use the new
 link. Your first sign-in selects the first model your plan lists.
-[Choose another](models.md) whenever you like.
+You can [choose another model](models.md).
 
 `diffuse logout chatgpt` asks OpenAI to revoke the session and clears the saved tokens.
 
@@ -56,8 +56,8 @@ a key without checking it.
 | `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-v4-pro` |
 | `mistral` | `MISTRAL_API_KEY` | `mistral-large-4` |
 
-To use an environment variable instead, set it and choose the provider. A variable
-wins over a saved key.
+To use an environment variable instead, set it and choose the provider. It takes
+precedence over a saved key.
 
 ```sh
 export OPENAI_API_KEY=...
@@ -99,7 +99,7 @@ The model must be able to stream and call tools.
 
 ## Custom endpoints
 
-Point Diffuse at any server that speaks Chat Completions, with its full URL.
+Enter the full URL of a server that supports Chat Completions.
 
 ```sh
 diffuse setup --provider custom --endpoint https://models.example.com/v1/chat/completions --model MODEL
@@ -119,10 +119,10 @@ diffuse doctor
 diffuse doctor --online openai
 ```
 
-The first checks your setup without contacting anyone. The second asks the provider
-whether your key works. Neither sends code or runs a model, so a pass can't promise
-access to a particular model. ChatGPT, local servers and custom URLs only have the
-first check.
+The first command checks your setup offline. The second asks the provider whether
+your key works. Neither sends code or runs a model. A successful check doesn't
+guarantee access to a particular model. Only the offline check works for ChatGPT,
+local servers and custom URLs.
 
 | Response | What to check |
 | --- | --- |

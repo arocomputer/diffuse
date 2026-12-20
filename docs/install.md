@@ -30,7 +30,7 @@ Once that passes, [run your first review](first.md).
 ## Homebrew
 
 Install a published version from
-[Aro’s Homebrew tap](https://github.com/arocomputer/homebrew-tap).
+[Aro's Homebrew tap](https://github.com/arocomputer/homebrew-tap).
 
 ```sh
 brew install arocomputer/tap/diffuse
@@ -78,7 +78,8 @@ and check `diffuse doctor` before restarting with `diffuse up`.
 
 If you use automatic reviews, run `diffuse down` and
 [revoke the machine's approval](machine.md#revoke-a-machine) first. To end a ChatGPT
-session, run `diffuse logout chatgpt`. Then preview what would go, and remove it.
+session, run `diffuse logout chatgpt`. Preview the files Diffuse would delete before
+removing them.
 
 ```sh
 diffuse uninstall --dry-run

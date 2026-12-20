@@ -1,16 +1,16 @@
 # Choose review models
 
-One model is enough. You can also use a stronger one for risky changes and another to
-check the findings.
+One model is enough. In `diffuse settings` you can also choose a stronger model for
+risky changes and another to check the findings.
 
 ## Change the default
 
-Run `diffuse settings`, open **Default model** and type part of a name. The list has
-models from the providers you've [connected](providers.md).
+Open **Default model** and type part of a name. The built-in list works offline and
+shows models from the providers you've [connected](providers.md).
 
-The list is built in and works offline. Choose **Refresh models** to download a current
-one from [models.dev](https://models.dev). Diffuse sends nothing about you or your code
-to fetch it. A listed model may still not be available to your account.
+Choose **Refresh models** to download the current list from [models.dev](https://models.dev).
+Diffuse sends nothing about you or your code to fetch it. Your account may lack
+access to a listed model.
 
 **Favorites** shortens the list to the ones you use. It doesn't change which model runs.
 
@@ -37,8 +37,8 @@ diffuse review --level auto --dry-run --verbose
 | 5 files or 200 changed lines | Medium |
 | Anything smaller | Default |
 
-These are rules of thumb, worked out on your computer. Turn on **Auto** to use
-them whenever you don't name a level. A level with no model uses your default.
+Diffuse applies these rules on your computer. Turn on **Auto** to use them
+whenever you don't name a level. A level with no model uses your default.
 
 ## A second opinion
 

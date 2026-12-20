@@ -1,9 +1,8 @@
 # Your first review
 
-Review a branch you're working on. The review sends code to your provider and counts
-toward your usage there, so pick a project you're comfortable sharing with it.
-
-[Install Diffuse](install.md#set-up), then open a terminal in that project.
+[Install Diffuse](install.md#set-up), then open a terminal in a project you're
+comfortable sharing with your provider. Reviewing your branch sends code to that
+provider and counts toward your usage.
 
 ## Preview it
 
@@ -55,5 +54,5 @@ diffuse recheck --working
 Diffuse checks the earlier findings against the current code and reviews the new
 change. If it cannot tell whether a fix worked, the review is partial.
 
-From here, [tell Diffuse about your project](guidance.md), learn
+[Tell Diffuse about your project](guidance.md), learn
 [what else a review can do](reviews.md) or [review pull requests](machine.md).

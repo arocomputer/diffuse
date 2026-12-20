@@ -1,7 +1,7 @@
 # Guide the reviewer
 
-Tell Diffuse what matters in your project and it can spend its time there. Rules are
-advice. They can't change which files are sent, where they go or how a finding is checked.
+Rules advise the reviewer on what to check. They can't change which files Diffuse
+sends, where it sends them or how it checks a finding.
 
 ## Project rules
 
@@ -52,8 +52,8 @@ Both `exclude` and `scope` match whole paths. Use `?` for one character,
 directories. Omit `scope` to consider a reference on every review. Each
 repository JSON file is limited to 64 KiB. Use up to 64 references and up to
 64 patterns per list, each at most 256 bytes long. The initial hints have
-a shared byte limit. The reviewer reads the actual text on demand through
-the same disclosure filters as other source.
+a shared byte limit. The reviewer reads the text on demand. The same disclosure
+filters apply as for other source.
 
 ```json
 {
@@ -128,9 +128,9 @@ diffuse feedback REVIEW_ID 2 accept "Unknown product IDs must preserve the total
 diffuse feedback REVIEW_ID 1 clear
 ```
 
-Later local reviews see your reason when the same file changes again. Dismissing a
-finding gives the reviewer context. It doesn't hide the finding, so it can still come back
-if the code has changed.
+When the same file changes again, Diffuse includes your reason in later local reviews.
+Dismissing a finding doesn't hide it. The reviewer can report it again if the code
+has changed.
 
 Diffuse keeps your 32 most recent decisions for each repository on your computer. A
 reason can be up to 500 bytes, on one line. Comments on a pull request aren't used.

@@ -3,16 +3,15 @@
 A computer you trust can watch your repositories and review pull requests as they become
 ready. It uses the provider you've already connected, so no model key goes to GitHub.
 
-**This is limited for now.** Comments come from a shared GitHub App,
-[Diffuse Agent](https://github.com/apps/diffuse-agent), which currently accepts one
-GitHub installation. If yours isn't the one, [use your CI](ci.md) instead. It posts the
-same reviews and doesn't need the App.
+Comments come from the shared GitHub App, [Diffuse Agent](https://github.com/apps/diffuse-agent).
+It currently accepts **one GitHub installation**. For other installations,
+[use your CI](ci.md) to post the same reviews without the App.
 
 ## Before you start
 
 You need a Linux or macOS account you trust, with Git, Bun and the
 [GitHub CLI](https://cli.github.com), and Diffuse Agent installed on the repository. Use
-one automatic reviewer for each repository, so they don't both comment.
+one automatic reviewer per repository to avoid duplicate comments.
 
 ## Set it up
 
@@ -36,7 +35,7 @@ diffuse down
 `diffuse up` installs a service for your user that starts by itself and restarts if it
 fails. On Linux it's a systemd service. To keep it running after you log out, turn on
 lingering for your account. On macOS, launchd starts it when you log in. `diffuse down`
-stops it and turns that off.
+stops the service and disables automatic startup.
 
 The service doesn't see variables from your shell, so use a saved provider key and a
 GitHub CLI sign-in. In a container or under your own supervisor, run
@@ -79,13 +78,14 @@ Ed25519 key in your SSH agent that's also
 [a signing key on GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account).
 The key stays in the agent, and the machine only needs it this once.
 
-**If you're not**, choose **Request approval** and send the details it shows to whoever
-runs the App. Once they've approved it, run `diffuse connect github OWNER/REPO` again.
+**If you're not an administrator**, choose **Request approval** and send the details
+to the App operator. Once they approve the machine, run
+`diffuse connect github OWNER/REPO` again.
 
 ## Revoke a machine
 
-Disconnecting only changes that computer. If it's lost or you no longer trust it, take away
-what its approval depends on. Any of these works, and each can affect other machines.
+Disconnecting only changes that computer. If you lose it or no longer trust it, revoke
+its approval with any of these steps. Each can affect other machines.
 
 - Remove the signing key from GitHub.
 - Remove the administrator's role.
