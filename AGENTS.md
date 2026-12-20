@@ -130,8 +130,8 @@ Run a skill explicitly; none runs on its own. Use `$name` in Codex.
 | Skill | When |
 | --- | --- |
 | [decomment](.agents/skills/decomment/SKILL.md) | Before review, to trim the diff's comments and check the code behind them |
-| [writings](.agents/skills/writings/SKILL.md) | To write or rewrite prose with a human voice: release notes, READMEs, docs introductions |
-| [unslop](.agents/skills/unslop/SKILL.md) | To cut AI tells from any writing. `writings` runs it last. From pstack, kept unchanged |
+| [writing](.agents/skills/writing/SKILL.md) | To write or rewrite prose with a human voice: release notes, READMEs, docs introductions |
+| [unslop](.agents/skills/unslop/SKILL.md) | To cut AI tells from any writing. `writing` runs it last. From pstack, kept unchanged |
 
 Edit skills in `.agents/skills/`. These three are the same in every Aro
 repository, apart from the last section of `decomment`: change them everywhere

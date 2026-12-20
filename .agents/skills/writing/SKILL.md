@@ -1,10 +1,10 @@
 ---
-name: writings
-description: Write or rewrite prose the way a person would say it to the reader. Use for /writings, on a changelog, release notes, a README, a docs page or a pull request description.
+name: writing
+description: Write or rewrite prose the way a person would say it to the reader. Use for /writing, on a changelog, release notes, a README, a docs page or a pull request description.
 disable-model-invocation: true
 ---
 
-# Writings
+# Writing
 
 Write to one reader, the way you would say it to them. Keep every fact. Change what the reader takes away.
 
