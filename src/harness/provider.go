@@ -85,6 +85,14 @@ type update struct {
 	decide   bool // Offer only the tools that record a decision.
 }
 
+// app names this build to providers.
+func app() string {
+	if info, ok := debug.ReadBuildInfo(); ok && strings.HasPrefix(info.Main.Version, "v") {
+		return "diffuse/" + info.Main.Version
+	}
+	return "diffuse/dev"
+}
+
 // converse opens a conversation without contacting the model provider. A
 // ChatGPT session close to expiry is renewed first.
 func (c *Client) converse(ctx context.Context, system, user string, diff tools.Result, definitions []tools.Definition) (dialogue, error) {
@@ -104,7 +112,7 @@ func (c *Client) converse(ctx context.Context, system, user string, diff tools.R
 	}
 	w := &wire{endpoint: target, protocol: c.config.Protocol}
 	endpoint := ai.Endpoint{
-		Key: key, UserAgent: "diffuse/2.0-dev", HTTPClient: &http.Client{Transport: w},
+		Key: key, App: app(), HTTPClient: &http.Client{Transport: w},
 		Limits: ai.Limits{Request: maxRequestBytes, Response: maxResponseBytes, Event: maxResponseBytes},
 	}
 	// Ai recognizes Gemini by its API root, which replays thought signatures.
@@ -126,10 +134,13 @@ func (c *Client) converse(ctx context.Context, system, user string, diff tools.R
 		conv.provider = ai.Chat(endpoint)
 	}
 	conv.request = ai.Request{Model: c.config.Model, Turn: ai.Turn{
-		Instructions: system, Effort: c.profile.ReasoningEffort, MaxOutput: c.config.MaxCompletionTokens,
+		Instructions: system, Effort: c.profile.ReasoningEffort, MaxTokens: c.config.MaxCompletionTokens,
 	}}
+	if c.config.subscription {
+		conv.request.MaxTokens = 0 // ChatGPT plans set their own and reject ours.
+	}
 	for _, d := range definitions {
-		conv.request.Tools = append(conv.request.Tools, ai.Tool{Name: d.Name, Description: d.Description, Parameters: d.Schema})
+		conv.request.Tools = append(conv.request.Tools, ai.Tool{Name: d.Name, Description: d.Description, Schema: d.Schema})
 	}
 	// OpenCode Go routes a conversation by a stable, opaque session ID.
 	if target.Scheme == "https" && target.Host == "opencode.ai" && strings.HasPrefix(target.Path, "/inference/go/") {
@@ -155,10 +166,10 @@ func (c *conversation) next(ctx context.Context, pending update, stats *engine.S
 		})
 	}
 	var reply turn
-	request.OnDiagnostics = func(d ai.Diagnostics) { reply.Received = int(d.ResponseBytes) }
+	request.OnStats = func(s ai.Stats) { reply.Received = int(s.Received) }
 	c.wire.reset()
 	stats.Requests++
-	response, err := c.provider.Complete(ctx, request)
+	response, err := c.provider.Generate(ctx, request)
 	stats.ReceivedBytes += reply.Received
 	reply.Rejected = c.wire.status != http.StatusOK
 	if ctx.Err() != nil {
@@ -174,13 +185,12 @@ func (c *conversation) next(ctx context.Context, pending update, stats *engine.S
 	if reply.Usage, err = tokenUsage(response); err != nil {
 		return reply, err
 	}
-	if response.Incomplete != "" || response.StopReason == "stop_sequence" {
-		switch {
-		case response.Incomplete == "max_output_tokens":
-			return reply, errors.New("Provider reached the completion token limit")
-		case response.Outcome == ai.OutcomeRefused:
-			return reply, errors.New("Provider declined the review")
-		}
+	switch {
+	case response.Outcome == ai.OutcomeTruncated:
+		return reply, errors.New("Provider reached the completion token limit")
+	case response.Outcome == ai.OutcomeRefused:
+		return reply, errors.New("Provider declined the review")
+	case response.Outcome == ai.OutcomePaused || response.Stop == "stop_sequence":
 		return reply, errors.New("Provider stopped before completing a reply")
 	}
 	c.history.messages = append(c.history.messages, response.Message)
@@ -196,9 +206,9 @@ func (c *conversation) next(ctx context.Context, pending update, stats *engine.S
 }
 
 // tokenUsage keeps missing counts distinct from zero usage.
-func tokenUsage(response ai.Response) (engine.TokenUsage, error) {
+func tokenUsage(response ai.Reply) (engine.TokenUsage, error) {
 	u := response.Usage
-	if !response.UsageKnown {
+	if u == nil {
 		return engine.TokenUsage{}, nil
 	}
 	if u.Input > 1_000_000_000 || u.Output > 1_000_000_000 || u.Cached+u.CacheWrite > u.Input {
@@ -241,7 +251,7 @@ func (w *wire) retryable(err error) (bool, *time.Duration) {
 		retry = failure.Status == w.status &&
 			!slices.Contains([]string{"insufficient_quota", "billing_hard_limit_reached", "usage_limit_reached"}, failure.Code)
 	}
-	return retry, failure.RetryAfter
+	return retry, failure.Wait
 }
 
 // backoff is the delay before the first retry. It doubles for the second.
