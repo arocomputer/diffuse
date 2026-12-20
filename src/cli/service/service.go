@@ -303,7 +303,7 @@ func Remove(base string) error {
 
 func (s service) install(exe string) error {
 	var dirs []string
-	for _, tool := range []string{"git", "bun", "gh"} {
+	for _, tool := range []string{"git", "gh"} {
 		path, err := exec.LookPath(tool)
 		if err != nil && tool == "gh" {
 			continue

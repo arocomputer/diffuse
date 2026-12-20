@@ -16,7 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/sys/unix"
 
-	"github.com/arocomputer/ai/go/credentials"
+	"aro.computer/ai/credentials"
 	"github.com/arocomputer/diffuse/src/cli/service"
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine/capture"
@@ -145,7 +145,7 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 			}
 			checks = append(checks, check{"model", err == nil, description})
 		}
-		checks = append(checks, versionCheck("git"), versionCheck("bun"), storageCheck(base))
+		checks = append(checks, versionCheck("git"), storageCheck(base))
 		if registrationErr != nil {
 			checks = append(checks, check{"registration", false, registrationErr.Error()})
 		} else if len(repos) > 0 {
@@ -192,8 +192,6 @@ func printChecks(t *term.Term, checks []check, profile config.Settings, noKey bo
 			case "git":
 				t.Heading("Runtime")
 				label = "Git"
-			case "bun":
-				label = "Bun"
 			case "context":
 				label = "Context"
 			case "migration":

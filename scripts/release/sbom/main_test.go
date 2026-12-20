@@ -28,7 +28,7 @@ func TestDependenciesListThirdPartyModulesOnly(t *testing.T) {
 			t.Errorf("incomplete component %+v", c)
 		}
 	}
-	if !names["@arocomputer/ai"] || !names["github.com/BurntSushi/toml"] || names["github.com/arocomputer/diffuse"] {
+	if !names["aro.computer/ai"] || !names["github.com/BurntSushi/toml"] || names["github.com/arocomputer/diffuse"] {
 		t.Fatalf("unexpected component set: %v", names)
 	}
 }

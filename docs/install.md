@@ -1,7 +1,7 @@
 # Install Diffuse
 
-Diffuse runs on macOS and Linux, on Intel and ARM. Reviews need Git and
-[Bun](https://bun.sh) 1.4.5 in an absolute directory on your `PATH`.
+Diffuse runs on macOS and Linux, on Intel and ARM. Reviews need Git on your
+`PATH`. Version 0.1.0 also needs [Bun](https://bun.sh) 1.4.5. Later versions don't.
 
 Check [GitHub Releases](https://github.com/arocomputer/diffuse/releases) for published
 versions. If the version you want is still in development, [build it from source](#from-source).

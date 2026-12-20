@@ -19,7 +19,16 @@ Shorter follow-up reviews
 
 ### Improved
 
+- Reviews no longer need Bun. Git is the only other program to install, and a review starts without
+  launching a second one.
+- Reviews now have ten minutes to finish by default instead of five, for models that think longer.
+  Change it with `diffuse settings`.
 - Follow-up reviews on GitHub list each earlier finding once with its location. They explain only the ones that aren't fixed.
+
+### Fixed
+
+- Gemini gets its own reasoning signatures back with each tool result, so it can continue its earlier
+  thinking instead of starting over.
 
 ## v0.1.0 · 2026-12-19
 

@@ -63,7 +63,7 @@ func settings(args []string, out, stderr io.Writer) int {
 		}
 		timeout := s.Timeout
 		if timeout == "" {
-			timeout = "5m"
+			timeout = "10m"
 		}
 		choices := []term.Choice{
 			{Label: "Default model", Detail: active},

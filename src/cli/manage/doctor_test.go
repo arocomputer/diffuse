@@ -33,7 +33,7 @@ func TestDoctorChecksTheReviewerWithoutCallingAModel(t *testing.T) {
 	for _, c := range report.Checks {
 		names[c.Name] = true
 	}
-	for _, name := range []string{"review tools", "git", "bun", "storage"} {
+	for _, name := range []string{"review tools", "git", "storage"} {
 		if !names[name] {
 			t.Errorf("missing check %q", name)
 		}

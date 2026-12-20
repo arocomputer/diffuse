@@ -1,0 +1,276 @@
+package harness
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"time"
+	"uuid"
+
+	"aro.computer/ai"
+	"github.com/arocomputer/diffuse/src/engine"
+	"github.com/arocomputer/diffuse/src/harness/tools"
+)
+
+//go:embed provider.go history.go transport.go
+var providerSource embed.FS
+
+// providerIdentity changes when the code that shapes requests does, so a saved
+// review is never mistaken for one made by different provider code.
+func providerIdentity() []byte {
+	var identity []byte
+	for _, name := range []string{"provider.go", "history.go", "transport.go"} {
+		source, _ := providerSource.ReadFile(name)
+		identity = append(identity, source...)
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, module := range info.Deps {
+			if module.Path == "aro.computer/ai" {
+				identity = append(identity, module.Version...)
+			}
+		}
+	}
+	return identity
+}
+
+// turn is one complete, validated reply. After a failure it says only how far
+// the attempt got and whether it can be repeated.
+type turn struct {
+	Message    string // Public prose to preview. Empty unless activity is shown.
+	Model      string
+	Calls      []call
+	Usage      engine.TokenUsage
+	Received   int
+	Rejected   bool
+	Retry      bool
+	RetryAfter *time.Duration
+}
+
+type call struct {
+	ID, Name, Arguments string
+}
+
+// conversation owns the transcript of one review. It proposes tool calls and
+// never runs them.
+type conversation struct {
+	provider ai.Provider
+	request  ai.Request
+	wire     *wire
+	history  history
+	preview  bool
+	key      string
+	pending  update
+}
+
+// update is what the next turn adds. Only results stay in the transcript.
+type update struct {
+	results  []toolResult
+	reminder string
+	decide   bool // Offer only the tools that record a decision.
+}
+
+// converse opens a conversation without contacting the model provider. A
+// ChatGPT session close to expiry is renewed first.
+func (c *Client) converse(ctx context.Context, system, user string, diff tools.Result, definitions []tools.Definition) (*conversation, error) {
+	key := c.config.APIKey
+	if c.config.subscription {
+		var err error
+		if key, err = planKey(ctx, c.config.Timeout); err != nil {
+			return nil, err
+		}
+	}
+	target, err := url.Parse(c.config.Endpoint)
+	if err != nil {
+		return nil, err
+	}
+	w := &wire{endpoint: target, protocol: c.config.Protocol}
+	endpoint := ai.Endpoint{
+		Key: key, UserAgent: "diffuse/2.0-dev", HTTPClient: &http.Client{Transport: w},
+		Limits: ai.Limits{Request: maxRequestBytes, Response: maxResponseBytes, Event: maxResponseBytes},
+	}
+	// Ai recognizes Gemini by its API root, which replays thought signatures.
+	root := func(path string) string { return strings.TrimSuffix(c.config.Endpoint, path) }
+	conv := &conversation{wire: w, key: key, preview: c.show != nil, history: newHistory(user, diff)}
+	switch c.config.Protocol {
+	case Responses:
+		endpoint.BaseURL = root("/responses")
+		options := ai.ResponsesOptions{Reasoning: true}
+		if c.config.subscription {
+			options.Namespace = "diffuse"
+		}
+		conv.provider = ai.Responses(endpoint, options)
+	case Messages:
+		endpoint.BaseURL = root("/messages")
+		conv.provider = ai.Anthropic(endpoint)
+	default:
+		endpoint.BaseURL = root("/chat/completions")
+		conv.provider = ai.Chat(endpoint)
+	}
+	conv.request = ai.Request{Model: c.config.Model, Turn: ai.Turn{
+		Instructions: system, Effort: c.profile.ReasoningEffort, MaxOutput: c.config.MaxCompletionTokens,
+	}}
+	for _, d := range definitions {
+		conv.request.Tools = append(conv.request.Tools, ai.Tool{Name: d.Name, Description: d.Description, Parameters: d.Schema})
+	}
+	// OpenCode Go routes a conversation by a stable, opaque session ID.
+	if target.Scheme == "https" && target.Host == "opencode.ai" && strings.HasPrefix(target.Path, "/inference/go/") {
+		conv.request.Session = uuid.NewV4().String()
+	}
+	return conv, nil
+}
+
+// next sends the pending update. Results join the transcript even if the turn
+// fails, so a retry needs only a fresh reminder. Its errors are safe to show.
+func (c *conversation) next(ctx context.Context, stats *engine.Stats) (turn, error) {
+	pending := c.pending
+	c.pending = update{}
+	c.history.add(pending.results)
+	request := c.request
+	request.Messages = c.history.messages
+	if pending.reminder != "" {
+		request.Messages = append(slices.Clip(request.Messages), ai.Message{Role: "user", Text: pending.reminder})
+	}
+	if pending.decide {
+		request.Tools = slices.DeleteFunc(slices.Clone(request.Tools), func(t ai.Tool) bool {
+			return t.Name != "report" && t.Name != "recheck" && t.Name != "finish"
+		})
+	}
+	var reply turn
+	request.OnDiagnostics = func(d ai.Diagnostics) { reply.Received = int(d.ResponseBytes) }
+	c.wire.reset()
+	stats.Requests++
+	response, err := c.provider.Complete(ctx, request)
+	stats.ReceivedBytes += reply.Received
+	reply.Rejected = c.wire.status != http.StatusOK
+	if ctx.Err() != nil {
+		return reply, errors.New("Review stopped")
+	}
+	if reply.Received > maxResponseBytes || stats.ReceivedBytes > maxReceivedBytes {
+		return reply, errors.New("Provider response exceeds byte budget")
+	}
+	if err != nil {
+		reply.Retry, reply.RetryAfter = c.wire.retryable(err)
+		return reply, c.wire.explain(err)
+	}
+	if reply.Usage, err = tokenUsage(response); err != nil {
+		return reply, err
+	}
+	if response.Incomplete != "" || response.StopReason == "stop_sequence" {
+		switch {
+		case response.Incomplete == "max_output_tokens":
+			return reply, errors.New("Provider reached the completion token limit")
+		case response.Outcome == ai.OutcomeRefused:
+			return reply, errors.New("Provider declined the review")
+		}
+		return reply, errors.New("Provider stopped before completing a reply")
+	}
+	c.history.messages = append(c.history.messages, response.Message)
+	c.wire.requireCall = len(response.Message.Calls) == 0
+	reply.Model = response.Model
+	for _, proposed := range response.Message.Calls {
+		reply.Calls = append(reply.Calls, call(proposed))
+	}
+	if c.preview {
+		reply.Message = publicUpdate(response.Message.Text, c.key)
+	}
+	return reply, nil
+}
+
+// tokenUsage keeps missing counts distinct from zero usage.
+func tokenUsage(response ai.Response) (engine.TokenUsage, error) {
+	u := response.Usage
+	if !response.UsageKnown {
+		return engine.TokenUsage{}, nil
+	}
+	if u.Input > 1_000_000_000 || u.Output > 1_000_000_000 || u.Cached+u.CacheWrite > u.Input {
+		return engine.TokenUsage{}, errors.New("Provider returned invalid usage")
+	}
+	return engine.TokenUsage{
+		PromptTokens: u.Input, CompletionTokens: u.Output, UsageKnown: true,
+		CachedInputTokens: u.Cached, CacheWriteTokens: u.CacheWrite,
+	}, nil
+}
+
+// explain never quotes err, whose text may echo source or credentials.
+func (w *wire) explain(err error) error {
+	var failure *ai.Error
+	switch {
+	case w.oversized || errors.As(err, &failure) && failure.Code == "request_limit":
+		return errors.New("Conversation exceeds request byte budget")
+	case w.status != 0 && w.status != http.StatusOK:
+		return fmt.Errorf("Provider returned HTTP %d", w.status)
+	}
+	return errors.New("Invalid or interrupted provider stream")
+}
+
+// retryable accepts temporary service and connection failures. Exhausted
+// quotas, refusals, malformed turns and local limits would only fail again.
+func (w *wire) retryable(err error) (bool, *time.Duration) {
+	var failure *ai.Error
+	if !errors.As(err, &failure) {
+		return false, nil
+	}
+	retry := w.disconnected
+	switch w.status {
+	case 0:
+	case http.StatusOK:
+		switch failure.Code {
+		case "stream_interrupted", "overloaded_error", "server_error", "rate_limit_exceeded", "rate_limit_error", "timeout":
+			retry = true
+		}
+	case 408, 429, 500, 502, 503, 504, 529:
+		retry = failure.Status == w.status &&
+			!slices.Contains([]string{"insufficient_quota", "billing_hard_limit_reached", "usage_limit_reached"}, failure.Code)
+	}
+	return retry, failure.RetryAfter
+}
+
+// backoff is the delay before the first retry. It doubles for the second.
+var backoff = time.Second
+
+func (t turn) waitRetry(ctx context.Context, retries int) bool {
+	if !t.Retry || retries >= 2 {
+		return false
+	}
+	delay := backoff << retries
+	if t.RetryAfter != nil {
+		delay = *t.RetryAfter
+	}
+	if deadline, ok := ctx.Deadline(); ok && delay >= time.Until(deadline) {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(delay):
+		return ctx.Err() == nil
+	}
+}
+
+var (
+	reasoningTag = regexp.MustCompile(`(?i)</?(?:think(?:ing)?|analysis|reasoning)\b`)
+	blankLine    = regexp.MustCompile(`\n\s*\n`)
+)
+
+// publicUpdate returns the first paragraph of public prose. Some compatible
+// endpoints inline reasoning in text.
+func publicUpdate(text, key string) string {
+	if key != "" && strings.Contains(text, key) || reasoningTag.MatchString(text) {
+		return ""
+	}
+	first := blankLine.Split(strings.TrimSpace(text), 2)[0]
+	if strings.HasPrefix(first, "```") {
+		return ""
+	}
+	if runes := []rune(first); len(runes) > 384 {
+		return string(runes[:384])
+	}
+	return first
+}

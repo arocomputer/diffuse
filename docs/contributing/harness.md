@@ -65,10 +65,10 @@ Keep the [review loop](../../src/harness/review.go), [tool session](../../src/ha
 [capture](../../src/engine/capture/source.go), [validation](../../src/engine/report/validate.go)
 and [publishing](github.md) in Go.
 
-For all three provider protocols, Go starts one embedded TypeScript worker on Bun per
-review. The worker uses [Ai](https://github.com/arocomputer/ai) to stream
-model replies and keeps the transcript. It returns complete tool calls over
-private stdio. Go executes them and decides when the review ends.
+For all three provider protocols, one [conversation](../../src/harness/provider.go) per
+review uses [Ai](https://github.com/arocomputer/ai)'s Go client to stream
+model replies and keeps the transcript. It proposes complete tool calls. The
+loop executes them and decides when the review ends.
 
 ## What a useful finding says
 
@@ -81,7 +81,7 @@ does not certify that a change is safe to merge.
 ## Connections
 
 Configure one [model endpoint](architecture.md#provider-protocols) at a time.
-The worker handles Responses, Chat Completions or Messages over streaming HTTP.
+Diffuse handles Responses, Chat Completions or Messages over streaming HTTP.
 Each protocol gets five core tools plus `recheck` when earlier findings are present.
 The operator can also enable [browser reproduction](../browser.md). [ChatGPT sign-in](../providers.md#chatgpt)
 runs separately from review. There is no external coding agent, executable

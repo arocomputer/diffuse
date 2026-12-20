@@ -3,11 +3,11 @@ module github.com/arocomputer/diffuse
 go 1.27.5
 
 require (
+	aro.computer/ai v0.0.0-20261219235639-d5db69bfd3b8
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/BurntSushi/toml v1.6.0
-	github.com/arocomputer/ai/go v0.0.0-20261218031804-e71d4190ab80
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.0
 	golang.org/x/crypto v0.62.0

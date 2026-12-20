@@ -11,8 +11,7 @@ Delivery to a real PR still needs verification.
 
 ## Quick start
 
-Install Go 1.27.5, Git and [Bun](https://bun.sh) 1.4.5. Put Bun in a trusted
-absolute directory on `PATH`. From a trusted checkout, run the following.
+Install Go 1.27.5 and Git. From a trusted checkout, run the following.
 
 ```sh
 go install .
@@ -37,8 +36,8 @@ Use `diffuse login chatgpt` for a [ChatGPT subscription](docs/providers.md#chatg
 or `diffuse login openai` or `diffuse login anthropic` for an API key.
 Use `diffuse setup` for environment keys, model selection, local servers and custom URLs.
 A loopback server can run without a key. All three [provider protocols](docs/contributing/architecture.md#provider-protocols)
-require streaming and tool calls. The CLI embeds the TypeScript worker. The
-[CI job](docs/ci.md) needs Bun and no package install in the reviewed source.
+require streaming and tool calls. The [CI job](docs/ci.md) installs nothing from
+the reviewed source.
 
 For automatic PR reviews on a trusted machine, see the
 [Diffuse Agent setup](docs/machine.md). It uses the
@@ -56,7 +55,7 @@ checks and [release verification](docs/contributing/development.md#releasing).
 | --- | --- |
 | [src/cli](src/cli/) | Commands, interactive setup and terminal output |
 | [src/engine](src/engine/) | Git capture, disclosure rules and report validation |
-| [src/harness](src/harness/) | Review loop, provider worker, prompt and inspection tools |
+| [src/harness](src/harness/) | Review loop, provider client, prompt and inspection tools |
 | [src/publish](src/publish/) | Markdown, inline GitHub comments and check runs |
 | [src/services](src/services/) | Shared GitHub App and token exchange |
 | [src/store](src/store/) | Local settings and review history |

@@ -98,14 +98,11 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 		names = append(names, d.Name)
 	}
 	result.Profile.Tools = strings.Join(names, ", ")
-	worker, err := c.startWorker(ctx, prompt, string(input)+"\n\n"+end, defs)
+	conv, err := c.converse(ctx, prompt, string(input)+"\n\n"+end, diff, defs)
 	if err != nil {
 		return fail(err.Error())
 	}
-	defer worker.close()
-	worker.step.Start.Diff = diff.Text
-	worker.step.Start.DiffSpans = diff.Spans
-	worker.step.Reminder = directory
+	conv.pending.reminder = directory
 	deadline, _ := ctx.Deadline()
 	reminded := false
 	rereads := 0
@@ -125,41 +122,38 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 		reserve := max(2*average, min(time.Minute, deadline.Sub(started)/5))
 		repeated := coverage.Repeated - delivered.Repeated
 		newLines := coverage.Unique - delivered.Unique
-		if coverage.Ready() && delivered.Ready() && repeated > 0 && repeated >= newLines && onlyInspections(worker.step.Results, lastInspections) {
+		if coverage.Ready() && delivered.Ready() && repeated > 0 && repeated >= newLines && onlyInspections(conv.pending.results, lastInspections) {
 			rereads++
 		} else {
 			rereads = 0
 		}
 		decide := rereads >= 2 && newLines == 0 && request.Site == ""
-		worker.step.Decide = decide
+		conv.pending.decide = decide
+		opening := result.Stats.Requests == 0
 		progress := len(brief.Request.ChangedFiles) > 1 || !coverage.Ready()
-		recovering := worker.step.Start == nil && worker.step.Reminder != ""
-		if !request.Verifying && coverage.Ready() && (worker.step.Start != nil || !delivered.Ready()) {
+		recovering := !opening && conv.pending.reminder != ""
+		if !request.Verifying && coverage.Ready() && (opening || !delivered.Ready()) {
 			if extra := hints(hintBudget-len(directory)-1, source.GoLeads(ctx, request.Lines)); extra != "" {
-				worker.step.Reminder += "\n" + extra
+				conv.pending.reminder += "\n" + extra
 			}
 		}
-		contextNote := worker.step.Reminder
+		contextNote := conv.pending.reminder
 		if progress || recovering || repeated > 0 || requests <= 2 || calls <= 3 || left <= reserve {
 			notice := budgetNotice(coverage, requests, calls, repeated, left, reserve)
 			if decide {
 				notice = coverage.Progress(0) + fmt.Sprintf(" Consecutive inspections mostly repeated earlier lines. Only decision tools are available this turn (%d calls left). Report demonstrated failures and call finish. Use partial if a material question is unresolved.", calls)
 			}
-			worker.step.Reminder = strings.TrimSpace(worker.step.Reminder + " " + notice)
+			conv.pending.reminder = strings.TrimSpace(conv.pending.reminder + " " + notice)
 		}
 		var reply turn
 		for retries := 0; ; retries++ {
-			reply, err = worker.next(ctx, &result.Stats)
+			reply, err = conv.next(ctx, &result.Stats)
 			if err == nil || !reply.Rejected && reply.Received > 0 {
 				delivered = coverage
 			}
-			usage, usageErr := reply.validatedUsage()
-			result.Stats.TokenUsage.Add(usage)
+			result.Stats.TokenUsage.Add(reply.Usage)
 			if retries > 0 {
-				result.Stats.AddRetryUsage(usage)
-			}
-			if usageErr != nil {
-				return conclude(usageErr.Error())
+				result.Stats.AddRetryUsage(reply.Usage)
 			}
 			if err == nil {
 				break
@@ -169,12 +163,12 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 				return conclude(err.Error())
 			}
 			result.Stats.Retries++
-			worker.step.Decide = decide
+			conv.pending.decide = decide
 			checkpoint := "Initial request interrupted. No prior tool results."
 			if result.Stats.ToolCalls > 0 {
 				checkpoint = fmt.Sprintf("Interrupted reply discarded. Continue from the recorded results. Completed tool calls: %d.", result.Stats.ToolCalls)
 			}
-			worker.step.Reminder = strings.TrimSpace(contextNote + "\n" + checkpoint + " " +
+			conv.pending.reminder = strings.TrimSpace(contextNote + "\n" + checkpoint + " " +
 				budgetNotice(coverage, remaining, calls, 0, time.Until(deadline), reserve))
 		}
 		if len(reply.Model) > 200 || strings.IndexFunc(reply.Model, unicode.IsControl) >= 0 {
@@ -189,9 +183,9 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 				return conclude("The reviewer answered in prose without calling finish")
 			}
 			reminded = true
-			worker.step.Reminder = reminder
+			conv.pending.reminder = reminder
 			if request.Verifying {
-				worker.step.Reminder = verificationClosing
+				conv.pending.reminder = verificationClosing
 			}
 			continue
 		}
@@ -215,12 +209,12 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 			return result
 		}
 		lastInspections = reply.Calls
-		worker.step.Results = outputs
+		conv.pending.results = outputs
 	}
 	return conclude("Review request budget exhausted before the reviewer finished")
 }
 
-func onlyInspections(results []workerResult, calls []call) bool {
+func onlyInspections(results []toolResult, calls []call) bool {
 	for i, result := range results {
 		if !result.Source || calls[i].Name == "browser" {
 			return false
@@ -261,7 +255,7 @@ func (c call) independent() bool { return c.Name == "read" || c.Name == "search"
 func (c call) inspection() bool { return c.independent() || c.Name == "diff" || c.Name == "browser" }
 
 // Calls in one response cannot depend on each other's results.
-func (reply turn) dispatch(ctx context.Context, session *tools.Session, show func(Activity)) ([]workerResult, error) {
+func (reply turn) dispatch(ctx context.Context, session *tools.Session, show func(Activity)) ([]toolResult, error) {
 	ids := map[string]bool{}
 	investigating := false
 	var independent []int
@@ -290,7 +284,7 @@ func (reply turn) dispatch(ctx context.Context, session *tools.Session, show fun
 	}
 	prepared := reply.prepareInspections(ctx, session, independent)
 	// A refused report invalidates finish regardless of the order of calls.
-	outputs := make([]workerResult, 0, len(reply.Calls))
+	outputs := make([]toolResult, 0, len(reply.Calls))
 	var finishes []int
 	reportRefused := false
 	for i, tool := range reply.Calls {
@@ -353,9 +347,9 @@ func (reply turn) prepareInspections(ctx context.Context, session *tools.Session
 	return prepared
 }
 
-func resultFor(id string, answer tools.Result) workerResult {
+func resultFor(id string, answer tools.Result) toolResult {
 	if answer.IsError {
 		answer.Text = "error: " + answer.Text
 	}
-	return workerResult{ID: id, Output: answer.Text, Spans: answer.Spans}
+	return toolResult{ID: id, Output: answer.Text, Spans: answer.Spans}
 }

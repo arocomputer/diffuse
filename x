@@ -10,9 +10,10 @@ Usage: ./x <command>
 
   setup            fetch Go modules, install locked Bun dependencies and the
                    pre-commit and pre-push hooks (Husky)
-  check            run the platform suite: format, worker, docs, modules,
-                   vet, race tests, native packaging and CLI smoke test
-  worker [--check] rebuild the embedded worker, or verify types, license and bundle
+  check            run everything below that gates a change: go, then services
+  go               check format, docs, modules, vet, race tests, native packaging
+                   and the built CLI; needs no Bun
+  services         check types and run the GitHub App endpoint tests with Bun
   test [args]      race-enabled go test (default ./... including release tools)
   manifest         build the SBOM and checksums for VERSION in dist
   package-check    verify release archives and test the SBOM generator offline
@@ -55,10 +56,10 @@ if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
     help|-h|--help) usage; exit 0 ;;
     test) ;;
-    fmt|worker)
+    fmt)
         if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --check ]; }; then usage >&2; exit 2; fi
         ;;
-    browser|setup|check|lint|unused|shell|docs|smoke|audit|security|workflows|providers|manifest|package-check)
+    browser|setup|check|go|services|lint|unused|shell|docs|smoke|audit|security|workflows|providers|manifest|package-check)
         [ "$#" -eq 0 ] || { usage >&2; exit 2; }
         ;;
     *) usage >&2; exit 2 ;;
@@ -69,7 +70,14 @@ case "$command" in
     workflows)
         actionlint -shellcheck=shellcheck
         exec ./x shell ;;
-    worker|setup) need_bun ;;
+    setup) need_bun ;;
+    services)
+        if [ ! -x node_modules/.bin/tsc ]; then
+            echo 'Run ./x setup to install the endpoint dependencies.' >&2
+            exit 1
+        fi
+        ./node_modules/.bin/tsc
+        exec bun --no-env-file test ./src/services ;;
 esac
 need_go
 
@@ -80,22 +88,18 @@ case "$command" in
         bun --no-install --no-env-file ./node_modules/husky/bin.js
         ;;
     check)
+        ./x go
+        ./x services
+        ;;
+    go)
         ./x fmt --check
-        ./x worker --check
-        bun --no-env-file test ./src/services
         ./x docs
         go mod tidy -diff
         go mod verify
         go vet ./...
-        ./x test
+        # The line above already ran every vet check.
+        ./x test -vet=off
         ./x smoke
-        ;;
-    worker)
-        if [ "$#" -eq 0 ]; then
-            bun build src/harness/worker.ts --target=bun --outfile src/harness/worker.js
-        else
-            sh scripts/check/worker.sh
-        fi
         ;;
     unused)
         go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks U1000,SA4006 ./...
@@ -135,7 +139,7 @@ case "$command" in
     smoke|browser)
         binary=$(mktemp -d "${TMPDIR:-/tmp}/diffuse-smoke-bin.XXXXXX")
         trap 'rm -rf "$binary"' 0
-        go build -trimpath -o "$binary/diffuse" .
+        go build -o "$binary/diffuse" .
         if [ "$command" = browser ]; then
             DIFFUSE_TEST_BINARY="$binary/diffuse" go test -count=1 -tags browser -run '^TestRecordedBrowserReview$' ./src/cli/review
             exit 0

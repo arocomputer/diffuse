@@ -1,10 +1,7 @@
 {
-  "name": "diffuse-worker",
+  "name": "diffuse-services",
   "private": true,
   "type": "module",
-  "dependencies": {
-    "@arocomputer/ai": "https://codeload.github.com/arocomputer/ai/tar.gz/a722b6c4c8106ae66f7b257209077dfb0f8ce067"
-  },
   "devDependencies": {
     "@types/node": "26.6.6",
     "husky": "9.1.7",

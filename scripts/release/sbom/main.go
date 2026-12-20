@@ -1,8 +1,7 @@
-// Command sbom emits a CycloneDX inventory of the linked Go modules and embedded worker library.
+// Command sbom emits a CycloneDX inventory of the linked Go modules.
 package main
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -11,9 +10,6 @@ import (
 	"strings"
 	"uuid"
 )
-
-//go:embed ai.version
-var aiVersion string
 
 type component struct {
 	Type    string `json:"type"`
@@ -30,8 +26,7 @@ func dependencies(directory string) ([]component, error) {
 		return nil, fmt.Errorf("cannot list dependencies: %w", err)
 	}
 	seen := map[string]bool{}
-	ai := strings.TrimSpace(aiVersion)
-	components := []component{{Type: "library", Name: "@arocomputer/ai", Version: ai, PURL: "pkg:npm/%40arocomputer/ai@" + ai}}
+	components := []component{}
 	for _, line := range strings.Split(string(out), "\n") {
 		path, rest, _ := strings.Cut(line, "|")
 		version, main, _ := strings.Cut(rest, "|")
