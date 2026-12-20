@@ -200,6 +200,8 @@ duplicate comment. A guard in the caller then earned a `fixed` assessment
 with the new caller location. The same summary was updated throughout.
 The checks were neutral, neutral and successful. This exercise does not
 test GitHub permissions, webhook delivery or real inline comment placement.
+Reviews on [#87](https://github.com/arocomputer/diffuse/pull/87) since placed a comment
+on the changed line of a real pull request and marked it fixed after a push.
 
 ## Optional Diffuse GitHub App
 

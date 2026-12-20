@@ -7,7 +7,7 @@ for exploit details, credentials or proprietary
 code. Include the revision, OS/architecture, command/deployment, affected boundary,
 minimal reproduction and expected impact. Sanitize capture manifests and logs.
 
-V2 is pre-release development software, not ready for production. The `diffuse`
+Diffuse is early (v0.x) software, not ready for production. The `diffuse`
 reviewer has the review tools over the captured source (read, search, diff, report, finish and PR rechecks)
 and has no shell. The optional [browser tool](docs/browser.md) drives a
 user-selected loopback site. Its pages can execute scripts and their visible
@@ -23,7 +23,7 @@ for repository-wide PR and check writes while its [approval](docs/machine.md#app
 An SSH approval depends on the administrator retaining their role and signing key.
 Disconnecting locally does not invalidate stolen copies.
 Protect the watch directory as you would a private clone and a signing key. There is no
-published v2 release/support matrix or bug bounty.
+support matrix or bug bounty.
 Do not infer a response-time SLA from these reporting instructions.
 
 ## Implemented controls
