@@ -221,7 +221,8 @@ them. Nothing is edited on the site's side.
 - A guide's first line, `# Title`, is its title. Link to its `## ` sections only.
 - A link to any other file in the repository opens it on blob.aro.computer.
 - Use no raw HTML in a guide. The site refuses it.
-- Keep the changelog to the shape described at its top.
+- Keep the changelog to the shape described at its top. The site shows a section once it's
+  released, never `## Unreleased`.
 
 A broken link or section stops the copy, and the site keeps what it had. Contributor notes live in
 this folder, which the site doesn't publish.

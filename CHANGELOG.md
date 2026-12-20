@@ -7,10 +7,15 @@ Each release is a `## v0.MINOR.PATCH · YYYY-MM-DD` section, newest first; chang
 - the first line is the release's title, a few words;
 - an optional paragraph after it says what the release is about;
 - `### New`, `### Improved` and `### Fixed` list its changes, one bullet each, in that order,
-  leaving out any heading with nothing under it.
+  leaving out any heading with nothing under it;
+- a bullet is one sentence where it can be. It has at most one link, at its end, and only when
+  the reader needs the page to act. Link each page once per release;
+- put in backticks only what the reader types or looks up, such as a command or a setting;
+- start a change that breaks someone's setup with `**Breaking:**`, exactly so.
 
-The section becomes the GitHub release's notes, and aro.computer/diffuse/changelog shows it with
-each heading's colour, so keep to this shape.
+The section becomes the GitHub release's notes, and aro.computer/diffuse/changelog shows it once
+it's released; Unreleased stays here. The page folds Improved and Fixed behind their counts but
+always shows breaking changes, and it rejects any other shape.
 -->
 
 ## Unreleased
