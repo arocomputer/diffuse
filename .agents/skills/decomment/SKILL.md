@@ -14,7 +14,7 @@ Use the files or diff you were given. Otherwise use `git diff main...HEAD` and t
 
 ## 1. Run the reviewer
 
-Start a read-only Ask task from the repository's root. Give it the brief below, then the scope: a list of files, or "the diff against main, uncommitted changes included".
+Start a read-only [Ask](https://aro.computer/ask) task from the repository's root. Give it the brief below, then the scope: a list of files, or "the diff against main, uncommitted changes included".
 
 ```sh
 ask <<'EOF'
@@ -34,7 +34,7 @@ If `ask` isn't installed or `ask doctor` fails, be the reviewer yourself. Reread
 >
 > - License headers.
 > - A short note on a module, component or exported function that says what it's for and how to use it, when it is accurate and says more than the name. Delete one that restates the code, narrates it line by line, or is stale.
-> - The why behind behavior forced by something we can't change. A surprise in our own code doesn't count: flag it for a rename, an extraction, a type or a redesign. The list of what we can't change is under `This repository` in `.agents/skills/decomment/SKILL.md`. Read it first.
+> - The why behind behavior forced by something we can't change. A surprise in our own code doesn't count: flag it for a rename, an extraction, a type or a redesign. The repository's `AGENTS.md` may list what it can't change under a `Decomment` heading. Read it first. With no list, it is the language's runtime, the platform, other vendors' protocols and outside services.
 > - Required compiler and build directives, `// prettier-ignore`, and lint suppressions for a style-only or wrong rule.
 > - A link to an issue or a spec that explains a constraint the code can't.
 >
@@ -70,11 +70,14 @@ These say `do not remove`, `do not change the wording` or `talk to X first`.
 
 ## 5. Verify and report
 
-Run the checks under [This repository](#this-repository). Report how many comments you deleted and restored, reruns, sketches, fixes, enforcement offered and done, constraints left unenforced, and other open work.
+Run the repository's checks, as below. Report how many comments you deleted and restored, reruns, sketches, fixes, enforcement offered and done, constraints left unenforced, and other open work.
 
-## This repository
+## What the repository supplies
 
-Everything above is the same in every Aro repository. Only this section differs.
+This skill is the same in every repository. Two things differ, and the repository's `AGENTS.md` gives them under a `Decomment` heading:
 
-- **What we can't change:** Go, Bun, Git, OS sandboxes, provider protocols and GitHub.
-- **Checks:** `./x check`, `./x smoke` and `./x docs`.
+- **What it can't change.** The runtimes, platforms, protocols and services whose behavior a comment may explain.
+- **Checks.** The commands to run in step 5.
+
+With no such heading, use the defaults in the brief, and run the checks the repository's contributing guide names.
+
