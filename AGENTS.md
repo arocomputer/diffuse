@@ -133,7 +133,17 @@ Run a skill explicitly; none runs on its own. Use `$name` in Codex.
 | [writing](.agents/skills/writing/SKILL.md) | To write or rewrite prose with a human voice: release notes, READMEs, docs introductions |
 | [unslop](.agents/skills/unslop/SKILL.md) | To cut AI tells from any writing. `writing` runs it last. From pstack, kept unchanged |
 
-Edit skills in `.agents/skills/`. These three are the same in every Aro
-repository, apart from the last section of `decomment`: change them everywhere
-together. Claude Code reads skills only from `.claude/skills`, which this
-repository doesn't keep. `CLAUDE.md` links to this file.
+Don't edit skills here. They are copies, pinned in `.agents/skills.json`:
+`decomment` and `writing` come from
+[arocomputer/plugins](https://github.com/arocomputer/plugins) and `unslop` from
+pstack. Change a skill in its source; the weekly `skills` workflow opens a pull
+request with the new version, and CI fails when a copy differs from its pin.
+Claude Code reads skills only from `.claude/skills`, which this repository
+doesn't keep. `CLAUDE.md` links to this file.
+
+## Decomment
+
+What the `decomment` skill needs to know about this repository.
+
+- **What we can't change:** Go, Bun, Git, OS sandboxes, provider protocols and GitHub.
+- **Checks:** `./x check`, `./x smoke` and `./x docs`.
