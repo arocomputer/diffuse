@@ -105,23 +105,17 @@ func New(cfg Config) (*Client, error) {
 	if cfg.MaxToolCalls == 0 {
 		cfg.MaxToolCalls = 256
 	}
-	// Flash shares its output budget between reasoning and tool calls.
+	// Flash overthinks small changes at its default effort.
 	preset, _ := config.Find("opencode-go")
 	effort := ""
 	if cfg.Protocol == Chat && cfg.Endpoint == preset.Endpoint && cfg.Model == "deepseek-v4.1-flash" {
 		effort = "low"
-		if cfg.MaxCompletionTokens == 0 {
-			cfg.MaxCompletionTokens = 8192
-		}
 	}
 	if cfg.Protocol == Agent {
 		effort = "medium"
-		if cfg.MaxCompletionTokens == 0 {
-			cfg.MaxCompletionTokens = 16384
-		}
 	}
 	if cfg.MaxCompletionTokens == 0 {
-		cfg.MaxCompletionTokens = 4096
+		cfg.MaxCompletionTokens = outputLimit(cfg.Endpoint)
 	}
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 10 * time.Minute
@@ -159,6 +153,17 @@ func New(cfg Config) (*Client, error) {
 	hash := sha256.Sum256(append(data, providerIdentity(cfg.Protocol)...))
 	profile.Digest = hex.EncodeToString(hash[:])
 	return &Client{config: cfg, profile: profile}, nil
+}
+
+// outputLimit leaves hosted models room to think, which counts as output. Local
+// and custom servers may have small context windows or lower limits.
+func outputLimit(endpoint string) int {
+	for _, p := range config.All() {
+		if !p.Local && p.Endpoint == endpoint {
+			return 16384
+		}
+	}
+	return 4096
 }
 
 // Profile identifies the effective review settings without credentials.

@@ -170,6 +170,9 @@ func (c *Client) Run(parent context.Context, request report.Request, source *cap
 			if result.Stats.ToolCalls > 0 {
 				checkpoint = fmt.Sprintf("Interrupted reply discarded. Continue from the recorded results. Completed tool calls: %d.", result.Stats.ToolCalls)
 			}
+			if reply.Truncated {
+				checkpoint += " It hit the output limit. Think less and make fewer calls per reply."
+			}
 			pending.reminder = strings.TrimSpace(contextNote + "\n" + checkpoint + " " +
 				budgetNotice(coverage, remaining, calls, 0, time.Until(deadline), reserve))
 		}
