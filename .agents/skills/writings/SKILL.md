@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Write to one reader, the way you would say it to them. Keep every fact. Change what the reader takes away.
 
-Flat text is the usual failure: a changelog that lists diffs, a README that explains the design before it says what the thing is for. Hype is the other failure. Voice is neither. It is someone who knows the work telling you what matters about it.
+Flat text is one failure: a changelog that lists diffs, a README that explains the design before it says what the thing is for. Hype is another. Padding is the third, and the hardest to see, because every sentence in it is true. Voice is someone who knows the work telling you what matters about it, and then stopping.
 
 ## Scope
 
@@ -22,13 +22,26 @@ Use the files or text you were given. Otherwise use the prose in the diff agains
 
 ## Write
 
-- Open with the news, in the reader's words. How you got there comes second, or not at all.
+- Open with the news. How you got there comes second, or not at all.
+- Put the command or the link the reader acts on in the first two sentences.
+- Use the reader's words. A term the project invented stays out unless the reader's docs define it.
 - Say "you". Use contractions and the present tense.
-- Get the excitement from a fact. "Nothing runs beside it" does more than "blazing fast".
+- Get the excitement from one plain fact. "It needs only Go's standard library" does more than "blazing fast".
 - Have a view. Say what you would pick, what is rough, and what isn't supported yet.
 - Celebrate once, at the top, at the size of the moment. A big moment can take a title that makes a claim, and one exclamation mark. A small one takes neither.
 - When something went wrong, say what happened and what to do next. Don't blame the reader, and don't joke.
 - Mix sentence lengths. Read it aloud, and cut what you wouldn't say to the reader's face.
+
+## Cut
+
+Go through what you have one sentence at a time and say what the reader learns from it. Delete the sentence when the answer is one of these:
+
+- The title again, or the sentence before it again.
+- How you built it or how you test it. The reader wants what it does for them.
+- A fact already stated. Say each fact once.
+- Nothing they can use or check.
+
+Then count. A release paragraph is three sentences at most. A README opening is two.
 
 ## How much voice
 
@@ -51,21 +64,23 @@ Use the files or text you were given. Otherwise use the prose in the diff agains
 
 ## Finish
 
-Run the **unslop** skill on the result. It wins every conflict but one: a release title or an opening line may keep one figure of speech, against its rule 32.
+Run the **unslop** skill on the result. It wins every conflict but one: a release title may keep one figure of speech, against its rule 32.
 
-**Reply:** what you rewrote, where the celebration went and why, and each line you wanted but couldn't write, with the fact it needs.
+**Reply:** what you rewrote, what you cut and why, where the celebration went, and each line you wanted but couldn't write, with the fact it needs.
 
 ## Examples
 
 A big moment. Before:
 
-> Added a native Go client supporting all three protocols. Parity with TypeScript is enforced via shared fixtures.
+> Ai speaks Go
+>
+> Ai has a second native client. A Go program now gets the same turn as a TypeScript one: the same validation before a tool call reaches you, the same errors, the same limits. Nothing runs beside it and nothing sits under it but Go's standard library. Both clients run one shared set of fixtures, so a stream one accepts, the other accepts too. Install it with `go get aro.computer/ai`.
 
-After, as a release title and the paragraph under it:
+The first sentence repeats the title. The second lists three things and names none. The third says one fact twice, in figures of speech. The fourth is how it's tested. The command comes last. After:
 
 > Ai speaks Go
 >
-> Ai has a second native client. A Go program now gets the same turn as a TypeScript one, with the same checks before a tool call reaches you, the same errors and the same limits. Nothing runs beside it, and it needs only Go's standard library.
+> Ai now has a Go client. Install it with `go get aro.computer/ai`. It needs only Go's standard library, and it checks every tool call before your code sees it, as the TypeScript client does.
 
 A small one. Before:
 
