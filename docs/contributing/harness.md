@@ -6,8 +6,8 @@ requests and local reviews use the same tools and report contract. See
 
 ## When to report a regression
 
-Consider a change to a Go function that returns `nil` for an empty result where it
-used to return an empty slice. The diff alone can't tell us whether that matters.
+Suppose a Go function now returns `nil` instead of an empty slice. To decide
+whether that's a regression, check how the caller uses the result.
 
 > **Empty searches now return `null`**
 >
@@ -21,9 +21,10 @@ preserves the contract and needs no finding.
 
 ## What Diffuse owns
 
-Run one review by default. An optional verification session challenges new findings. Diffuse chooses the context, exposes
-the tools, enforces the budget, records evidence and decides when the review is
-complete. The model chooses which leads to investigate.
+Diffuse runs one review by default. An optional verification session checks
+new findings. Diffuse chooses the context, provides the tools, enforces the
+budget, records evidence and decides when the review is complete. The model
+chooses what to investigate.
 
 1. **Prepare.** Use the connection and model selected by the operator. Capture
    the PR head and its merge base, apply disclosure rules to both and bind the
@@ -40,7 +41,7 @@ complete. The model chooses which leads to investigate.
    of the file ranges returned. Count coverage only after the provider
    responds to the request containing those ranges.
 3. **Report.** Require the trigger and consequence. Anchor each `report` on an
-   addition or removal the reviewer actually read. Check the quote against captured bytes.
+   addition or removal the reviewer read. Check the quote against captured bytes.
    For a claim about another file, let the reviewer cite a supporting path and line
    it read. Validate that reference and show it in the comment body. Keep the
    discussion on the changed line. A valid citation alone cannot prove a bug.
@@ -53,10 +54,10 @@ complete. The model chooses which leads to investigate.
 
 Use `diff` with an empty path to batch unread changes across files. Use a
 named path for patch context. Use `search` with context to see
-a caller and its guard in one trip. Symbol search skips comments and strings in
+a caller and its guard in one call. Symbol search skips comments and strings in
 Go and uses identifier boundaries elsewhere. Reference search follows direct
 imports from a named Go or Python function and one local Go binding. Inspect
-the actual call and any guard that handles the changed result.
+the call and any guard that handles the changed result.
 
 ## Stack
 

@@ -1,7 +1,8 @@
 # Contributing to Diffuse v2
 
-V2 is under active development. See the [README](README.md) for what exists and what
-does not, and [development](docs/contributing/development.md) for the build, test and release process.
+V2 is under active development. See the [README](README.md) for current features
+and limitations. See [development](docs/contributing/development.md) for build, test
+and release instructions.
 
 **License.** Diffuse is licensed under the [Apache License 2.0](LICENSE). By submitting
 a contribution you agree it is licensed under those terms (Apache-2.0 section 5). Do
@@ -12,7 +13,11 @@ security channel described below.
 
 ## Set up a development checkout
 
-`main` is the default branch (`v1` is a preserved snapshot). Clone it:
+Install the Go patch release in `go.mod` and `.go-version`, Bun from `.bun-version`,
+Git and a C compiler before running `./x setup`. While the repository is private,
+you need access to clone it.
+
+Clone the default branch, `main`. The `v1` branch is a preserved snapshot.
 
 ```sh
 git clone --branch main https://github.com/arocomputer/diffuse.git
@@ -23,10 +28,7 @@ git switch -c feat/short-description
 go build .
 ```
 
-Private repository access is required while the repository is private. Install
-the Go patch release in `go.mod` (also `.go-version`), Bun from `.bun-version`, Git
-and a C compiler before running `./x setup`.
-CI runs on Linux amd64, Linux arm64 and macOS (Apple silicon). No provider account,
+CI runs on Linux amd64, Linux arm64 and macOS on Apple silicon. No provider account,
 `.env`, or paid subscription is needed to build and run the offline suite.
 See [development](docs/contributing/development.md) for commands and audit-tool setup.
 
@@ -61,10 +63,10 @@ go build .
 ./x audit       # additional installed tools; uses advisory network access
 ```
 
-`./x fmt` writes Go formatting; `./x fmt --check` is read-only. `./x check` does
-not rewrite source. All new documentation file links and toolchain pins are
-checked by `./x docs`, which is included in check. See [development](docs/contributing/development.md)
-for what the checks do and do not prove.
+`./x fmt` formats Go files. `./x fmt --check` is read-only. `./x check` leaves
+source unchanged and includes `./x docs`, which checks documentation file links
+and toolchain pins. See [development](docs/contributing/development.md) for
+what the checks cover and what they miss.
 
 Open a focused PR targeting **`main`**. Use a conventional
 title such as `fix: reject ambiguous capture inputs`. State the problem, solution,

@@ -2,21 +2,23 @@
 
 ## Prerequisites
 
-Go **1.27.5** (`go.mod` is authoritative and `.go-version` must match; `./x` sets
-`GOTOOLCHAIN=local` and checks the version first, so an old install fails with a clear
-message instead of downloading another compiler), Git, and a C compiler (race tests).
-Linux or macOS: CI runs Linux amd64, Linux arm64 and macOS (Apple silicon). No
-provider credentials, `.env`, database or model calls are needed.
+On Linux or macOS, install Go **1.27.5**, Git and a C compiler for race tests.
+`go.mod` sets the Go version and `.go-version` must match. `./x` sets
+`GOTOOLCHAIN=local` and checks the version first. If Go is out of date, it reports
+the error without downloading another compiler.
 
-Install Bun **1.4.5** (`.bun-version`) and run
-`./x setup` in a trusted development checkout. It downloads Go modules and runs
+CI runs on Linux amd64, Linux arm64 and macOS on Apple silicon. You don't need
+provider credentials, `.env`, a database or model calls.
+
+Install Bun **1.4.5** as pinned in `.bun-version`. In a trusted development
+checkout, run `./x setup`. It downloads Go modules and runs
 `bun install --frozen-lockfile --ignore-scripts`. Setup runs the locked copy of
 Husky to set this checkout's `core.hooksPath` to `.husky/_`. The pre-commit hook
 checks staged files for conflict markers and Go formatting. It scans staged
 changes for secrets if Gitleaks is installed and warns if it is missing.
 The pre-push hook runs `go vet ./...`.
 
-The CLI’s sole bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
+The CLI's only bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
 The lockfile pins a Git commit. The worker check and SBOM share the
 [reviewed library version](../../scripts/release/sbom/ai.version). To update the library,
 pin the new commit in `package.json`, run `bun install --ignore-scripts` and review
@@ -78,15 +80,17 @@ show ID` prints it again.
 
 ## What the tests prove
 
-A passing run is not evidence of good findings or a working
-service. Tests sit beside the code and use synthetic temporary Git repositories without
-remotes; they read no `.env`, call no provider and fetch nothing.
+Passing tests don't establish the quality of findings or show that the service
+works. Tests sit beside the code and use temporary synthetic Git repositories
+without remotes. They read no `.env`, call no provider and fetch nothing.
 
-- `engine/report`, `engine/capture`, `engine`: identity, evidence and coverage; captured
-  bytes, dirty edits, committed-context isolation, base discovery, hostile paths, limits,
-  cancellation; the unified diff per changed file and its removal for withheld files;
-  root and directory guidance filtered and bounded on the base revision; both-revision
-  exclusions and overrides, cross-file Go hints and physical citation lines.
+- Tests for `engine/report`, `engine/capture` and `engine` check identity, evidence
+  and coverage. They cover captured bytes, uncommitted edits, isolation of committed
+  context, base discovery, hostile paths, limits and cancellation. They check the
+  unified diff for each changed file and its removal for withheld files. Other tests
+  cover filtering and size limits for root and directory guidance on the base
+  revision, exclusions and overrides on both revisions, cross-file Go hints and
+  physical citation lines.
 - `harness/tools` checks anchors and caller citations against returned head
   lines. Tests cover incorrect quotes and retries, invalid anchors, duplicates,
   unread files, empty files, oversized lines, withheld files and unfinished
@@ -100,23 +104,25 @@ remotes; they read no `.env`, call no provider and fetch nothing.
   replies, credentials, OpenCode Go session routing, redirects, budgets
   and cancellation.
 - CLI tests run setup, doctor, preview and saved reviews against loopback
-  providers. They check base-revision guidance and previously posted findings
-  reaching the model. Publication uses a fake GitHub API. Other checks include
-  golden files for the terminal renderer (plain and colored, narrow, a real saved review
-  without severity, clean, failed), and release updates against a loopback fake
-  (checksums, atomic replacement, read-only checks, manual fallbacks and rejected HTTP
-  redirects).
-- `store/config`, `store/reviews`, `publish/github`: strict parsing, record lifecycle, the log kept beside the record, the summary comment
-  created then edited in place (or replaced when it cannot be edited), findings never
-  posted twice (only a marker by the publisher's own bot login counts), the bot's own
-  findings read back newest first for the next run, pushes during publication, text
-  neutralization, golden files for each body.
+  providers. They check that the model receives base-revision guidance and
+  previously posted findings. Publication uses a fake GitHub API. Terminal
+  golden files cover plain and colored output, narrow displays, a real saved
+  review without severity, clean reviews and failures. Release update tests
+  use a loopback server to check checksums, atomic replacement, read-only
+  checks, manual fallbacks and rejected HTTP redirects.
+- Tests for `store/config`, `store/reviews` and `publish/github` cover strict
+  parsing, the record lifecycle and the log beside each record. They check
+  that Diffuse creates the summary, edits it in place or replaces it if it
+  can't edit it. Duplicate checks count only the publishing bot's markers.
+  Tests also cover reading that bot's findings newest first for the next run,
+  pushes during publication, text neutralization and golden files for each body.
 
 Golden files live in a `testdata` directory beside the renderer. After an intended
 output change run `go test ./src/cli/review ./src/publish/github -update` and review the diff.
 
-`./x smoke` additionally drives the real binary through committed versus dirty input,
-new-file inclusion, byte-for-byte index preservation and a missing-base failure.
+`./x smoke` runs the built binary on committed and uncommitted changes. It checks
+that Diffuse includes new files, preserves the index byte for byte and fails if
+the base is missing.
 
 ## CI
 
@@ -124,10 +130,10 @@ The required `ci` check collects the results of three jobs. The `unit` matrix
 runs `./x setup` and `./x check` on Linux amd64 (`linux`), Linux arm64
 (`linux-arm`) and macOS arm64 (`macos`), then checks that the checkout stayed
 clean. The `lint` job runs `./x shell` and `./x unused`. The `audit` job reuses
-Aro’s pinned secret scanner for `./x security`, which checks the working tree and
-HEAD history with Diffuse’s additional rule and runs govulncheck.
+Aro's pinned secret scanner for `./x security`, which checks the working tree and
+HEAD history with Diffuse's additional rule and runs govulncheck.
 
-The [guard](../../.github/workflows/guard.yml) workflow runs Aro’s pinned actionlint
+The [guard](../../.github/workflows/guard.yml) workflow runs Aro's pinned actionlint
 and zizmor checks (`workflows`) and the secret scanner over all refs, using the
 default rules and reviewed fingerprints in `.github/secrets.allow` (`secrets`).
 
@@ -196,9 +202,10 @@ are committed in `src/store/config/table.go`. The table selects the transport, a
 default for each provider, and Diffuse reads it offline. A catalogue refresh in the CLI can't change
 an endpoint, protocol or credential source. Only `./x providers` can.
 
-Defaults are mid-priced flagship models chosen by hand, not "the newest": the newest tool calling
-model is often the cheapest tier, a free preview or an experiment. The generator checks that each
-default still exists and can call tools, and prints newer models to consider. Refresh the snapshot
+Maintainers choose mid-priced flagship models by hand. The newest tool-calling
+model is often in the cheapest tier or offered as a free preview or an experiment.
+The generator checks that each default still exists and can call tools. It prints newer
+models to consider. Refresh the snapshot
 (`store.Snapshot`) when releasing, and update the defaults in [the provider guide](../providers.md#api-keys).
 
 ## The website's docs
@@ -229,14 +236,15 @@ Tags must be canonical `v0.MINOR.PATCH` (no leading zeroes, suffixes or prerelea
    type it, or run `gh workflow run release.yml -f tag=v0.MINOR.PATCH`. A pull request opens
    that moves the `## Unreleased` notes in [CHANGELOG.md](../../CHANGELOG.md) under a dated
    heading. Run it again with the same version to include changes merged since.
-2. Review and merge it. That is the release: once `ci` passes on main, `thearobot` tags the
-   commit from the `Automations` environment. If tagging fails, rerun the failed run.
+2. Review the pull request. Merging it releases the version. Once `ci` passes on main,
+   `thearobot` tags the commit from the `Automations` environment. If tagging fails,
+   rerun the failed run.
 3. The tag starts the workflow again. **verify** checks the tag and runs `./x setup` and
-   `./x check`. **build** makes and verifies each archive. **publish** waits in the `Release`
-   environment for the owner's approval, then writes the SBOM and `SHA256SUMS`, attests
-   build provenance for every asset and the SBOM for the archives, and publishes the GitHub
+   `./x check`. **build** makes and verifies each archive. **publish** waits for the owner's
+   approval in the `Release` environment. It writes the SBOM and `SHA256SUMS`, attests build
+   provenance for every asset and attests the SBOM for the archives. It publishes the GitHub
    release with the changelog notes, then commits `Formula/diffuse.rb` to
-   [arocomputer/homebrew-tap](https://github.com/arocomputer/homebrew-tap), where the tap's own
+   [arocomputer/homebrew-tap](https://github.com/arocomputer/homebrew-tap). The tap's own
    check installs and tests it. **install** downloads the archive on Linux and macOS, checks
    its checksum and attestation, and runs `diffuse version`.
 
@@ -250,9 +258,10 @@ scripts/release/package.sh [DIR]` builds one archive in `DIR` (default `dist`)
 without publishing. `./x package-check` builds in a temporary directory by default.
 To verify an existing archive, set `VERSION`, `DIFFUSE_PACKAGE_DIR` and
 `DIFFUSE_PACKAGE_PLATFORM` (for example `linux_amd64`) when running that check.
-The release workflow verifies the exact archive before uploading it; local checks
-also execute the packaged native binary to verify its version. All targets get content, file mode, GOOS, GOARCH and CGO checks using the
-packaged binary’s build metadata.
+The release workflow verifies the exact archive before uploading it. Local checks
+also run the packaged native binary to verify its version. For every target, the
+checks cover contents, file modes and the GOOS, GOARCH and CGO values in the
+packaged binary's build metadata.
 
 After building all four archives, run `VERSION=v0.1.0 ./x manifest` with the same
 version. Set `DIFFUSE_PACKAGE_DIR` to use a directory other than `dist`. This step
@@ -278,9 +287,9 @@ which only `main` can use. Two jobs, `ready` and `done`, keep one comment on the
 pull request: the link to approve it, then where to get it or what failed. Other jobs have
 only read access.
 
-To verify an archive, download it with `SHA256SUMS`, then check both. The attestation
-proves the file came from this repository's release workflow; the checksum that it is the
-file the release lists:
+Download the archive and `SHA256SUMS`. Verify the attestation to confirm that this
+repository's release workflow built the archive. Check the checksum to confirm that
+the archive matches the file listed in the release.
 
 ```sh
 version=v0.1.0                     # the release you're installing
@@ -308,7 +317,7 @@ on its own behalf. It checks HTTPS release metadata and the archive checksum, bu
 Manual verification above authenticates the archive. See [usage](architecture.md#the-updater)
 for limits, the loopback-test override and manual-install behavior.
 
-Undecided: a support policy.
+The project hasn't settled on a support policy.
 
 ## Troubleshooting
 

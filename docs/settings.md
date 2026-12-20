@@ -57,15 +57,15 @@ can narrow access but only you can choose destinations.
 ## Experimental code mode
 
 Set `"experimental": {"codeMode": true}` in personal settings to let the
-reviewer filter a page of search results locally. This is disabled by default.
+reviewer filter a page of search results locally.
 The tool interprets up to eight literal filters on contiguous source windows.
 `path` and `skip-path` select files, while `near` and `omit` filter by text.
 For example, `skip-path _test.go` followed by `near Encode(` selects candidate
 serialization paths. A filter can hide important counterexamples.
 
-Each invocation uses one search under the normal tool budget and a two-second
-deadline. The language offers no shell, general-purpose code execution,
-network or host file operations. Only visible complete lines count as evidence.
+Each call counts as one search against the tool budget and has a two-second
+deadline. Filters can't run a shell or general-purpose code, access the
+network or open files on the host. Only visible complete lines count as evidence.
 
 ## Environment variables
 
@@ -100,8 +100,8 @@ your machine identity and pending reviews.
 Finish active reviews and stop automatic reviews with `diffuse down` before
 upgrading. `diffuse doctor` reports pending moves. A normal command such as
 `diffuse history` migrates the old storage layout. Previews leave files in place.
-Valid `config.toml` settings are converted once, with the original retained.
-Existing JSON takes precedence, including errors. Check for conflicts before
+Diffuse converts valid `config.toml` settings once and keeps the original.
+Existing JSON takes precedence even if it contains errors. Check for conflicts before
 removing old files. Keep every copy private.
 
 | Previous home entry | Current location |

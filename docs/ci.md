@@ -54,15 +54,15 @@ jobs:
 Replace `COMMIT` with the full ID of a Diffuse commit you've reviewed. For another provider, change the name in **Configure** and the
 [key variable](providers.md#api-keys) in **Review**.
 
-This exact file is a starting point, so [try it on a test pull request](#try-it-first).
+[Try the workflow on a test pull request](#try-it-first).
 
 ## Why it's written this way
 
 - **`fetch-depth: 0`** fetches the history Diffuse needs to find where the branch started.
 - **`concurrency`** stops two runs from posting at the same time. Diffuse doesn't guard
   against that itself.
-- **Diffuse is installed before the checkout**, and the job never runs the pull request's own
-  scripts. Keep it that way, because the job holds your model key.
+- **Install Diffuse before checkout.** The job has your model key, so it must never run
+  scripts from the pull request.
 - **Drafts and forks are skipped.** GitHub gives a fork's pull request no secrets and
   a token that can't comment.
 
@@ -109,5 +109,5 @@ the pull request's latest commit.
 
 The shared App has a reusable workflow that comments as Diffuse Agent. It's open to
 [one GitHub installation](machine.md) for now, and the App's operator has to enable the
-workflow commit you use. The [App notes](contributing/github.md#connect-a-repository-in-actions)
-have the setup.
+workflow commit you use. See the
+[App setup instructions](contributing/github.md#connect-a-repository-in-actions).

@@ -9,9 +9,10 @@ Aro, and Diffuse has no telemetry.
 diffuse review --dry-run
 ```
 
-This lists the files in the review, the ones held back and why, the rules that apply, and
-which provider and model would receive them. It works offline. Add `--format json`
-to see matched references and the exact commits of [linked repositories](guidance.md#linked-repositories).
+This offline preview lists the files in the review and explains any exclusions.
+It shows the rules that apply and which provider and model would receive the code.
+Add `--format json` to see matched references and the exact commits of
+[linked repositories](guidance.md#linked-repositories).
 Approved linked files are available to the reviewer and any verifier. A finding
 on a public PR can reveal details of the linked implementation.
 
@@ -30,8 +31,8 @@ By default Diffuse doesn't send these.
 - Symbolic links
 - Changed files that aren't text
 
-If the old or new version of a file matches, both are held back. If that file is part of your
-change, the review is partial, because not all of the change was read.
+If either version of a file matches, Diffuse holds back both. If you changed that
+file, the review is partial because the reviewer couldn't read the whole change.
 
 **This isn't a secret scanner.** It can miss a secret in an ordinary file, and it can hold
 back a harmless one. Use [`--exclude-path` and `--allow-path`](reviews.md#keep-files-out)
@@ -65,9 +66,9 @@ Aro's service never receives your code, findings, provider key or personal GitHu
 
 ## What is saved
 
-Saved reviews contain findings and excerpts of the diff. Treat them as private source code. Your settings and keys are beside them. See
-[where files are](settings.md#where-files-are), and [Uninstalling](install.md#uninstalling) to
-delete them.
+Saved reviews contain findings and excerpts of the diff. Treat them as private source
+code. Diffuse stores your settings and keys alongside them. See
+[where files are](settings.md#where-files-are) and [how to delete them](install.md#uninstalling).
 
 While it compares files, Diffuse writes some code to your temporary folder and removes it
 afterwards. A crash can leave it behind.

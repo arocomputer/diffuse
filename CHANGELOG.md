@@ -19,7 +19,7 @@ Shorter follow-up reviews
 
 ### Improved
 
-- A follow-up review on GitHub lists each earlier finding once with its location, and explains only those that aren't fixed.
+- Follow-up reviews on GitHub list each earlier finding once with its location. They explain only the ones that aren't fixed.
 
 ## v0.1.0 · 2026-12-19
 

@@ -5,12 +5,12 @@ The root `main.go` delegates to `cli`. Follow a review from
 [the loop](harness/review.go) and [validation](engine/report/validate.go).
 
 The CLI separates [flags](cli/review/flags.go), [model selection](cli/review/models.go), [local output](cli/review/output.go)
-and [PR publishing](cli/review/publish.go). [Review identity](store/reviews/identity.go)
-keys saved results by the prepared request, scope and execution profiles. [History](store/reviews/reviews.go)
+and [PR publishing](cli/review/publish.go). The [review ID](store/reviews/identity.go)
+identifies saved results by the prepared request, scope and execution profiles. [History](store/reviews/reviews.go)
 serializes record and log updates across processes. Model calls run outside the lock.
 The [history browser](cli/review/browser.go) opens saved reports through the
-review renderer. Explicit [GitHub history](runner/history.go) reads published
-summaries with the operator's account.
+review renderer. When requested, [GitHub history](runner/history.go) reads
+published summaries with the operator's account.
 
 | Package | Responsibility |
 | --- | --- |
@@ -39,9 +39,9 @@ import the report contract. Review tools use capture and report for source
 and findings. The optional [browser](harness/tools/browser.go) uses store/home
 for private recordings and an embedded [driver](harness/tools/browser.mjs).
 The [verification pass](engine/verify.go) uses a separate session over the same snapshot.
-The provider worker owns the transcript. It cannot dispatch a tool or mark a
-review complete. Publishing consumes validated results and the GitHub token
-stays out of the worker.
+The provider worker keeps the transcript. It cannot dispatch a tool or mark a
+review complete. The publisher uses validated results. The worker never
+receives the GitHub token.
 
 ## Editing the harness
 

@@ -15,8 +15,8 @@ A committed review never includes uncommitted edits, so the result always matche
 something you can check out. With `--working`, Diffuse compares your files with `HEAD`,
 or with `--base`. It skips files Git ignores.
 
-Diffuse finds the default branch from what your checkout already knows and fetches
-nothing. Run `git fetch` first if your copy of the base is old.
+Diffuse uses local Git data to find the default branch. It fetches nothing.
+Run `git fetch` first if your copy of the base is old.
 
 ## Ask for something specific
 
@@ -77,8 +77,8 @@ diffuse review --verify
 ```
 
 If a completed review has findings, a fresh session tries to disprove each one against
-the same code. Those it disproves are withdrawn. It can use
-[a different model](models.md#a-second-opinion), and it costs up to another review.
+the same code. Diffuse withdraws any findings the session disproves. Verification can
+use [a different model](models.md#a-second-opinion) and cost as much as another review.
 A clean review doesn't start a second session.
 
 If that session can't finish, you get the original findings in a partial review. See
@@ -123,7 +123,7 @@ Keep that folder private. Reports include excerpts of your code.
 
 ## When a review is partial
 
-A partial review keeps the findings it confirmed and gives its reason.
+A partial review lists confirmed findings and explains what prevented completion.
 
 - **A changed file was held back.** Allow it, if it's safe to send.
 - **A linked checkout was unavailable.** Check [the access settings](guidance.md#linked-repositories) and preview again.

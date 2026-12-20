@@ -8,14 +8,14 @@ choose the model it uses.
 
 ## Following a change
 
-Suppose you tidy up a search function, and it now returns nothing instead of an empty
-list when there are no matches. That file looks fine. But another file sends the
-result to clients that expect a list, and they break.
+Suppose you change a search function so it returns nothing instead of an empty list
+when there are no matches. The change looks harmless until you check another file.
+It sends the result to clients that expect a list.
 
-Diffuse starts with your change and a short list of code likely to depend on it, and
-searches further when it needs to. Here it finds the code that sends the result and
-checks whether anything handles the difference. If nothing does, it reports the
-problem on the line you changed.
+Diffuse starts with your change and a short list of code likely to depend on it.
+It searches further as needed. Here it finds the code that sends the result and
+checks whether anything handles the difference. If nothing does, the clients
+break and Diffuse reports the problem on the line that caused it.
 
 **Every finding has to quote a changed line exactly.** Diffuse checks the quote against
 the code it captured and refuses one that doesn't match. That proves the line is real.
@@ -23,7 +23,7 @@ It doesn't prove the bug is, so read the explanation before you act on it.
 
 ## Knowing what was read
 
-Diffuse keeps track of which changed lines the model was shown. A review is only
+Diffuse tracks which changed lines the model has seen. A review is only
 **completed** once it has been through every one of them. If it ran out of time, or a
 changed file was [held back](privacy.md#what-is-held-back), the review is **partial**
 and says why.

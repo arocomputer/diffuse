@@ -1,15 +1,15 @@
 # GitHub publishing
 
-How Diffuse watches and posts to GitHub, and how to run the shared App. To use it, read
-[Review on your machine](../machine.md), [Review in CI](../ci.md) and
-[What Diffuse posts](../comments.md).
+To set up pull request reviews, see [Review on your machine](../machine.md) or
+[Review in CI](../ci.md). [What Diffuse posts](../comments.md) shows the result.
+This guide covers the watcher, publishing and how to run the shared App.
 
 ## The watcher
 
 `diffuse up` installs and enables a user service running the same binary
 with `up --foreground`. On Linux, systemd starts `diffuse.service` with
-your user manager. Use a persistent user manager (lingering) to run after
-logout and at boot. On macOS, launchd loads `computer.aro.diffuse` at login
+your user manager. Enable lingering to keep the user manager running
+after logout and start it at boot. On macOS, launchd loads `computer.aro.diffuse` at login
 in your GUI session. Both restart on failure. `diffuse down` disables
 automatic startup. Stop the service before updating the binary. Follow the
 [upgrade steps](../settings.md#upgrading) before running `diffuse up` again.
@@ -36,9 +36,9 @@ out. The configured provider receives admitted source. The App service
 only handles bot authorization. No registration or heartbeat is sent while
 idle.
 
-The watcher checks for superseding revisions during review and again before
-publication. It saves a pending result before writing to GitHub so a failed
-publish can retry without repeating inference. Failed model runs get up to
+The watcher checks for newer revisions during review and again before
+publication. It saves the result before writing to GitHub so it can retry
+a failed publication without calling the model again. Failed model runs get up to
 three attempts. Check the logs for failures. Stop the watcher and run
 `diffuse up --once` to retry exhausted jobs. A new head or a different
 target branch starts a new review. Advancing the same base branch alone
@@ -106,47 +106,47 @@ in the terminal or `o` to visit its PR.
 
 ## What it posts
 
-- One **summary comment** per pull request, created on the first run and edited in
-  place on every later one, found by a hidden `<!-- diffuse:summary -->` marker on a
-  comment by the publisher's own bot login. The reviewer supplies a title and
-  short description of the submitted change. The author's PR title and description
-  stay untouched. A partial review shows a warning with its reason.
-  The findings table lists
-  priority, failure and a link to the exact source line on the reviewed commit
-  (base for removals, head for additions). Previous findings get their own section, one line each, with a reason only
-  for those that remain.
-  “Changes recommended” includes new and persistent issues.
+- Diffuse creates one **summary comment** per pull request on the first run and
+  edits it in place on later runs. It looks for the hidden `<!-- diffuse:summary -->`
+  marker on a comment by the publishing bot. The reviewer supplies a title and
+  short description of the change. The author's PR title and description stay
+  untouched. A partial review shows a warning with its reason.
+  The findings table lists each failure, its priority and a link to the exact
+  source line on the reviewed commit. Links use the base for removals and the
+  head for additions. Previous findings have their own section with one line
+  per finding and a reason only for those that remain.
+  "Changes recommended" includes new and persistent issues.
   Expand **Coverage** for issue counts by file and reviewed, partial and withheld paths. The footer
   identifies the review number and short head SHA.
-- One pull request **review** (event `COMMENT`, never an approval or a change request)
-  with one inline comment per *new* finding. Additions use the head line (`RIGHT`)
-  and removals use the base line (`LEFT`). Summaries and fallback comments mark
-  removals with `(base)`. A comment
-  starts `🔴 **P0** · **<title>**` (no badge when unrated), then the explanation, then a
-  hidden `<!-- diffuse:finding:<fingerprint> -->` marker. If GitHub rejects the inline
-  lines (for example a line outside the pull request diff), the findings are moved into
-  the review body so none are lost; when that body would pass GitHub's size limit, each
-  explanation is shortened evenly and every marker is kept, so the findings still count
-  as posted next time. If the titles, locations, recording links and markers
-  alone exceed the limit, Diffuse splits the fallback across multiple reviews.
-  No review is posted when nothing is new.
-- One **check run** named `diffuse` with a one-line title such as
-  `3 issues (1 P0) · 35 of 37 files reviewed`, prefixed "Partial review ·" when the
-  review is partial. The check summary includes the standalone review. The conclusion
-  is `success` only for a completed review with no findings, `neutral` for findings
-  or a partial review, `failure` when the review could not complete, and
-  `cancelled` when cancelled. Findings
-  never fail the check by themselves. A cancelled run (Ctrl-C or a job stop while the
-  model works) posts only the check, on a fresh 15-second budget.
+- Diffuse posts one pull request **review** with one inline comment per *new*
+  finding. It uses the `COMMENT` event and never approves or requests changes.
+  Additions use the head line on `RIGHT` and removals use the base line on `LEFT`.
+  Summaries and fallback comments mark removals with `(base)`. A comment starts
+  with `🔴 **P0** · **<title>**`, followed by the explanation and a hidden
+  `<!-- diffuse:finding:<fingerprint> -->` marker. Unrated findings omit the badge.
+  If GitHub rejects an inline position, for example outside the pull request
+  diff, Diffuse moves the findings into the review body. To fit GitHub's size
+  limit, it shortens explanations evenly and keeps every marker so the next
+  run counts each finding as posted. If the titles, locations, recording links
+  and markers alone exceed the limit, Diffuse splits the fallback across
+  multiple reviews. It skips the review if there are no new findings.
+- Diffuse posts one **check run** named `diffuse`. Its one-line title looks like
+  `3 issues (1 P0) · 35 of 37 files reviewed`. Partial reviews add the prefix
+  "Partial review ·". The check summary includes the standalone review.
+  Only a completed review with no findings gets `success`. Findings or a partial
+  review give `neutral`. A review that can't finish gets `failure`. Findings alone
+  never fail the check. If you press Ctrl-C or the job stops while the model
+  works, Diffuse gets a fresh 15-second budget to post only the `cancelled` check.
 
-Before the review, `--publish` reads the findings its own bot already posted on the
-pull request (inline comments and folded review bodies merged newest first by posting
-time, at most 4 KiB) and gives the reviewer the list as data in its request
-(`already_reported`, one `path:line title` entry each, control characters stripped and
-titles cut at 160 bytes). Diffuse withholds entries whose original path is
-absent from both sides of the disclosed snapshot. The reviewer uses `recheck`
-to assess each remaining entry against an inspected line on the current head.
-The PR summary lists the earlier
+Before the review, `--publish` reads findings the publishing bot posted on the
+pull request. It combines inline comments and findings in review bodies, newest
+first by posting time. The reviewer receives up to 4 KiB of this list as data
+in `already_reported`, with one `path:line title` entry per finding. Diffuse
+strips control characters and limits titles to 160 bytes. It withholds entries
+whose original path is absent from both sides of the disclosed snapshot.
+
+The reviewer uses `recheck` to assess each remaining entry against an inspected
+line on the current head. The PR summary lists the earlier
 finding, its status and the new location and explanation. Persistent issues
 count toward the CLI exit code and keep the check neutral without generating a
 duplicate inline comment. Unverified entries require a partial review. These are
@@ -159,34 +159,37 @@ an otherwise completed review becomes partial. A review that was already
 partial keeps its original reason alongside the history limitation. Its
 check stays neutral because reassessment is incomplete.
 
-Before posting, Diffuse lists every page of the pull request's existing review comments
-and reviews and skips every finding whose fingerprint marker is already there, so a
-finding reported again despite the list is still never posted twice. Only a
-marker on a comment written by the publisher's own bot login counts (`github-actions[bot]`
-for the Actions token; set `DIFFUSE_BOT_LOGIN` to an App's `<slug>[bot]` when publishing
-with its token), so neither a person nor another bot can suppress a finding by pasting
-one. The same rule finds the newest summary comment. If GitHub returns 403
-or 404 when editing it, Diffuse creates a successor and continues the review
-count. Other edit errors stop publication to avoid duplicate summaries.
-The fingerprint ignores the
-line number (see [the architecture](architecture.md#the-report-contract)), so a re-run on
-the same head, or a later run after unrelated edits above the line, does not repeat an
-open finding. A pull request with more than 10,000 comments or reviews of one kind is
-refused rather than deduplicated against part of its history. There is no
-`@diffuse review` command and no thread replies yet.
+Before posting, Diffuse checks every page of the pull request's review comments
+and reviews. It skips findings whose fingerprint marker the publishing bot
+already posted, even if the reviewer reports them again. A person or another
+bot can't suppress a finding by copying the marker. The Actions token uses
+`github-actions[bot]`. When publishing with an App token, set `DIFFUSE_BOT_LOGIN`
+to the App's `<slug>[bot]`.
+
+Diffuse uses the same authorship rule to find the newest summary comment.
+If GitHub returns 403 or 404 when editing it, Diffuse creates a new summary
+and continues the review count. Other edit errors stop publication to avoid
+duplicate summaries.
+
+The [fingerprint](architecture.md#the-report-contract) excludes the line number.
+Rerunning on the same head or after unrelated edits above the line won't repeat
+an open finding. Diffuse refuses pull requests with more than 10,000 comments
+or reviews of one kind because it can't check the full history for duplicates.
+There is no `@diffuse review` command and no thread replies yet.
 
 Check out the pull request head. Publication requires committed source.
 The CLI rejects `--working --publish` because uncommitted edits have no PR
 commit to anchor them to. Before calling the model, Diffuse compares the
 captured commit with the job event or `DIFFUSE_GITHUB_SHA`. It also asks
 GitHub for the current head immediately before each write, including retries.
-If the head changes, publication stops. Earlier writes remain visible. GitHub handles the head check and the write as
-separate requests, so a push can still race a write.
+If the head changes, publication stops. Earlier writes remain visible.
+GitHub handles the head check and the write as separate requests, so a push
+can still arrive between them.
 
-Model-written text has `@` mentions, Markdown images, raw `img`,
-`picture`, `source`, `iframe`, `video` and `audio` tags and HTML comments neutralized
-before it is posted, so no remote content is fetched from a comment, and every body is
-bounded below GitHub's size limit.
+Before posting model text, Diffuse neutralizes `@` mentions, Markdown images,
+raw `img`, `picture`, `source`, `iframe`, `video` and `audio` tags and HTML comments.
+This prevents comments from loading remote content. Diffuse keeps each body
+below GitHub's size limit.
 
 ## Local workflow exercise
 

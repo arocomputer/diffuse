@@ -1,7 +1,7 @@
 # Reproduce a UI bug
 
-Some bugs only show up on the page. Give Diffuse a local test site and the reviewer can
-open it, try the interaction it's worried about and record what happens.
+Give Diffuse a local test site so the reviewer can try to reproduce a UI bug
+and record what happens.
 
 **Use a site you can throw away**, with made-up data and no accounts or secrets. Page text
 goes to your provider, and [the rules that hold back files](privacy.md#what-is-held-back)
@@ -35,7 +35,7 @@ diffuse review --working --site http://127.0.0.1:4173 \
 
 The reviewer decides whether the browser would help. It can read the page, fill in a field
 by its label, click text and wait for a result. Each attempt starts with a fresh profile.
-It gets three attempts for each review, with six steps and 25 seconds for each.
+The reviewer gets three attempts per review, each with up to six steps and 25 seconds.
 
 A recording supports a finding. It doesn't replace reading the code, and the finding
 still has to quote a changed line.
@@ -50,9 +50,9 @@ Run the site somewhere isolated if that matters.
 
 ## Find the recording
 
-The result shows the path of a recording that a finding uses. Recordings are private
-WebM files under `~/.diffuse/data/recordings`, up to 8 MiB each. Attempts that no finding uses
-aren't kept. Delete recordings when you're done with them, as they can outlive the review.
+The result shows the path to each recording a finding uses. Diffuse keeps only those
+recordings as private WebM files under `~/.diffuse/data/recordings`, up to 8 MiB each.
+Delete recordings when you're done with them. They can outlast the review.
 
 ## Share it on a pull request
 
