@@ -1,0 +1,31 @@
+name: skills
+
+# Each Monday, copies in newer versions of the skills .agents/skills.json pins
+# and opens a pull request: https://github.com/arocomputer/actions/tree/main/skills
+# It runs as thearobot, with BOT_TOKEN from the Automations environment, which
+# only main can use, so CI runs on that pull request.
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  update:
+    if: github.repository == 'arocomputer/diffuse'
+    environment:
+      name: Automations
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: arocomputer/actions/skills@2243ae04b42a8f3d636130aa03ca7347151ba6fd # skills/v1.0.0
+        with:
+          mode: update
+          token: ${{ secrets.BOT_TOKEN }}
