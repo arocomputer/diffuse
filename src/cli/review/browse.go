@@ -21,7 +21,7 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/runner"
-	"github.com/arocomputer/diffuse/src/store/reviews"
+	"github.com/arocomputer/diffuse/src/store/sessions"
 )
 
 // entry indexes local reports by store and ID. Published summaries exist only for this session.
@@ -34,7 +34,7 @@ type entry struct {
 	Model                        string    `json:"model,omitempty"`
 	Status                       string    `json:"status"`
 	Updated                      time.Time `json:"updated_at"`
-	store                        reviews.Store
+	store                        sessions.Store
 	thread, search, remote, head string
 	recheck, feedback            bool
 }
@@ -70,13 +70,13 @@ func (e entry) source() string {
 	return e.Repo + " · " + e.Branch
 }
 
-func savedEntry(s reviews.Store, r reviews.Record) entry {
+func savedEntry(s sessions.Store, r sessions.Record) entry {
 	e := entry{store: s, head: r.HeadSHA, ID: r.ID, Repo: r.Scope.Repository, Branch: r.Scope.Branch, Title: reviewName(r), URL: r.PullRequestURL,
 		Updated: r.UpdatedAt, Status: string(r.Effective()), thread: cmp.Or(r.Scope.Thread, r.ID)}
 	if r.Result != nil {
 		e.search = strings.Join(r.Result.ChangedFiles, " ")
 		e.Model = r.Result.Profile.Model
-		if r.State == reviews.Completed {
+		if r.State == sessions.Completed {
 			e.Status = "Clean"
 			if n := r.Result.Report.IssueCount(); n > 0 {
 				e.Status = plural(n, "issue")
@@ -90,14 +90,14 @@ func savedEntry(s reviews.Store, r reviews.Record) entry {
 
 func entries(ctx context.Context, repo string) ([]entry, error) {
 	root, head, _ := capture.Locate(ctx, ".")
-	var local *reviews.Store
+	var local *sessions.Store
 	var branch string
 	if root != "" {
-		local, _ = reviews.Open(root)
+		local, _ = sessions.Open(root)
 		branch = capture.Branch(ctx, root, head)
 	}
 	var all []entry
-	err := reviews.Metadata(func(s reviews.Store, r reviews.Record) {
+	err := sessions.Metadata(func(s sessions.Store, r sessions.Record) {
 		if repo != "" && !strings.HasPrefix(strings.ToLower(r.PullRequestURL), "https://github.com/"+strings.ToLower(repo)+"/pull/") {
 			return
 		}

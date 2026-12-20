@@ -147,7 +147,7 @@ func Current() (Settings, error) {
 // NeedsKey permits anonymous access only to a loopback provider. Claude
 // Code signs in by itself.
 func (s Settings) NeedsKey() bool {
-	if s.Provider == Claude {
+	if p, _ := Find(s.Provider); p.External {
 		return false
 	}
 	u, err := url.Parse(s.Endpoint)
@@ -159,12 +159,13 @@ func (s Settings) Resolve() (Settings, error) {
 		return s, err
 	}
 	s.Protocol = "chat"
-	if preset, ok := Find(s.Provider); ok {
+	preset, ok := Find(s.Provider)
+	if ok {
 		s.Protocol, s.Endpoint = preset.Protocol, preset.Endpoint
 		s.APIKeyEnv = cmp.Or(s.APIKeyEnv, preset.KeyEnv)
 		s.Model = cmp.Or(s.Model, preset.Model)
 	}
-	if s.Provider != ChatGPT && s.Provider != Claude {
+	if !preset.Subscription {
 		s.APIKeyEnv = cmp.Or(s.APIKeyEnv, DefaultAPIKeyEnv)
 	}
 	if s.Provider == ChatGPT && s.Model == "" {

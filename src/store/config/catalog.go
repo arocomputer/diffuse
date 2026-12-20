@@ -106,12 +106,12 @@ func saveCatalog(r io.Reader) (int, error) {
 	}
 	var entries []Model
 	for _, p := range All() {
-		if p.Local || p.ID == ChatGPT {
-			continue
-		}
 		source := p.ID
-		if source == Claude {
-			source = "anthropic"
+		if p.Subscription {
+			source = p.Catalog
+		}
+		if p.Local || source == "" {
+			continue
 		}
 		for id, m := range catalog[source].Models {
 			full := p.ID + "/" + id

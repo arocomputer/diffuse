@@ -161,7 +161,7 @@ func preflight(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if settings.Provider == config.Claude {
+	if p, _ := config.Find(settings.Provider); p.External {
 		return errors.New("The Claude provider reviews only on request. Choose another provider for automatic reviews")
 	}
 	if settings.NeedsKey() {

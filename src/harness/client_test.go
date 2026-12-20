@@ -60,3 +60,10 @@ func TestUnknownProtocolIsRejectedAndDigestsDifferByProtocol(t *testing.T) {
 		t.Fatal("profiles of different protocols must have different identities")
 	}
 }
+
+func TestBehaviorFollowsCodeNotComments(t *testing.T) {
+	base := string(tokens([]byte("package p\n\nvar a = 1\n")))
+	if base != string(tokens([]byte("package p\n\n// Note.\nvar  a = 1 // More.\n"))) || base == string(tokens([]byte("package p\n\nvar a = 2\n"))) {
+		t.Fatal("digest should change with code alone")
+	}
+}

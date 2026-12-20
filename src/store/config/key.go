@@ -19,7 +19,7 @@ const maxKeyBytes = 8192
 // share an environment variable can still have different billing accounts.
 func (s Settings) KeyPath() (string, error) {
 	p, ok := Find(s.Provider)
-	if !ok || p.Local || p.ID == Claude || s.Endpoint != p.Endpoint || s.APIKeyEnv != p.KeyEnv {
+	if !ok || p.Local || p.External || s.Endpoint != p.Endpoint || s.APIKeyEnv != p.KeyEnv {
 		return "", nil
 	}
 	dir, err := home.Dir()

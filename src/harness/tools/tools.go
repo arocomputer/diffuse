@@ -299,7 +299,8 @@ func (s *Session) finish(arguments []byte) Result {
 	reason := args.Reason
 	if outcome == report.Completed {
 		reason = ""
-		if len(s.request.ExcludedFiles) > 0 {
+		// Coverage still lists withheld agent files, but a change of nothing else has no review to complete.
+		if n := len(s.request.ExcludedFiles); n > len(s.request.AgentFiles) || n > 0 && len(s.changed) == 0 {
 			outcome, reason = report.Partial, s.withheldReason()
 		}
 	}

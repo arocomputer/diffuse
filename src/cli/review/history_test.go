@@ -15,7 +15,7 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/report"
-	"github.com/arocomputer/diffuse/src/store/reviews"
+	"github.com/arocomputer/diffuse/src/store/sessions"
 )
 
 func TestRecheckFollowsTheBranchAndOriginalScope(t *testing.T) {
@@ -62,14 +62,14 @@ func TestRecheckFollowsTheBranchAndOriginalScope(t *testing.T) {
 
 func TestHistoryOpensMatchingRunAndReturnsToSearch(t *testing.T) {
 	isolatedHome(t)
-	s, err := reviews.Open(t.TempDir())
+	s, err := sessions.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	const first = "1234567890abcdef"
 	for i, id := range []string{first, "234567890abcdef1"} {
 		now := time.Now().Add(time.Duration(i-2) * time.Minute)
-		if err := s.Begin(id, "head", reviews.Scope{Thread: first, Repository: "project", Branch: "fix"}, now); err != nil {
+		if err := s.Begin(id, "head", sessions.Scope{Thread: first, Repository: "project", Branch: "fix"}, now); err != nil {
 			t.Fatal(err)
 		}
 		rep := report.Report{Outcome: report.Completed, Title: []string{"First change", "Later fix"}[i], Summary: []string{"Older explanation", "Latest result"}[i]}

@@ -14,7 +14,7 @@ import (
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/harness"
 	"github.com/arocomputer/diffuse/src/store/config"
-	"github.com/arocomputer/diffuse/src/store/reviews"
+	"github.com/arocomputer/diffuse/src/store/sessions"
 )
 
 const settingsUsage = `Usage: diffuse settings [--refresh]
@@ -128,7 +128,7 @@ func accountMenu(pick picker, disconnect bool, out, stderr io.Writer) error {
 		note := ""
 		if stored {
 			note = "saved key"
-			if p.ID == config.ChatGPT {
+			if p.Subscription {
 				note = "signed in"
 			}
 		}
@@ -232,8 +232,8 @@ func connectedChoices(t *term.Term, s config.Settings, multi bool) ([]term.Choic
 	}
 	choices := modelChoices(s, saved, models, multi)
 	recent := map[string]time.Time{}
-	_ = reviews.Metadata(func(_ reviews.Store, r reviews.Record) {
-		if r.Result != nil && r.Scope.Provider != "" && r.State == reviews.Completed {
+	_ = sessions.Metadata(func(_ sessions.Store, r sessions.Record) {
+		if r.Result != nil && r.Scope.Provider != "" && r.State == sessions.Completed {
 			id := r.Scope.Provider + "/" + r.Result.Profile.Model
 			if recent[id].Before(r.UpdatedAt) {
 				recent[id] = r.UpdatedAt
@@ -419,7 +419,7 @@ func modelChoices(s config.Settings, saved []string, models []config.Model, mult
 		if p.ID == s.Provider && s.APIKeyEnv != "" && s.APIKeyEnv != p.KeyEnv {
 			connected[p.ID] = os.Getenv(s.APIKeyEnv) != ""
 		}
-		if p.ID == config.Claude {
+		if p.External {
 			_, err := exec.LookPath("claude")
 			connected[p.ID] = err == nil
 		}

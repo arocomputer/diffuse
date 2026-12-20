@@ -2,9 +2,13 @@ package harness
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
 	"errors"
 	"fmt"
+	"go/scanner"
+	"go/token"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -12,6 +16,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -20,29 +25,46 @@ import (
 	"github.com/arocomputer/diffuse/src/harness/tools"
 )
 
-//go:embed provider.go history.go transport.go agent.go
-var providerSource embed.FS
+//go:embed *.go tools/*.go tools/*.mjs
+var source embed.FS
 
-// providerIdentity changes when the code that shapes requests does, so a saved
-// review is never mistaken for one made by different provider code.
-func providerIdentity(protocol string) []byte {
-	var identity []byte
-	if protocol == Agent {
-		identity, _ = providerSource.ReadFile("agent.go")
-		return identity
-	}
-	for _, name := range []string{"provider.go", "history.go", "transport.go"} {
-		source, _ := providerSource.ReadFile(name)
-		identity = append(identity, source...)
-	}
+// behavior identifies the code that shapes a review, so a saved one is never
+// mistaken for one made by different code. Comments and tests don't count.
+var behavior = sync.OnceValue(func() []byte {
+	hash := sha256.New()
+	fs.WalkDir(source, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || strings.HasSuffix(name, "_test.go") {
+			return err
+		}
+		data, err := source.ReadFile(name)
+		if strings.HasSuffix(name, ".go") {
+			data = tokens(data)
+		}
+		fmt.Fprintf(hash, "%s %d\n%s", name, len(data), data)
+		return err
+	})
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, module := range info.Deps {
 			if module.Path == "aro.computer/ai" {
-				identity = append(identity, module.Version...)
+				hash.Write([]byte(module.Version))
 			}
 		}
 	}
-	return identity
+	return hash.Sum(nil)
+})
+
+// tokens reduces Go source to its code, without comments or spacing.
+func tokens(src []byte) []byte {
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(src)), src, nil, 0)
+	var out []byte
+	for {
+		_, kind, text := s.Scan()
+		if kind == token.EOF {
+			return out
+		}
+		out = fmt.Appendf(out, "%s %s\n", kind, text)
+	}
 }
 
 // turn is one complete, validated reply. After a failure it says only how far

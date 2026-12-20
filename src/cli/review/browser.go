@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/arocomputer/diffuse/src/cli/term"
-	"github.com/arocomputer/diffuse/src/store/reviews"
+	"github.com/arocomputer/diffuse/src/store/sessions"
 )
 
 // browser keeps the selected thread and filter when returning from a report.
@@ -30,7 +30,7 @@ type browser struct {
 func newBrowser(t *term.Term, all []entry) *browser {
 	m := &browser{t: t, width: 80, height: 24}
 	type key struct {
-		store reviews.Store
+		store sessions.Store
 		id    string
 	}
 	groups := map[key]int{}

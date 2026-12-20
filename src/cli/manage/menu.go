@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"slices"
@@ -24,12 +25,8 @@ func chooseProvider(pick picker, ask func(string) string, model string) (config.
 	saved, _ := config.SavedProviders()
 	var choices []term.Choice
 	for _, p := range presets {
-		detail := p.Name + " · " + p.KeyEnv
-		if p.ID == config.ChatGPT {
-			detail = "Plan · diffuse login chatgpt"
-		} else if p.ID == config.Claude {
-			detail = "Plan · your Claude Code program"
-		} else if p.Local {
+		detail := cmp.Or(p.Detail, p.Name+" · "+p.KeyEnv)
+		if p.Local {
 			detail = p.Name + " · 127.0.0.1"
 		}
 		note := ""
@@ -37,7 +34,7 @@ func chooseProvider(pick picker, ask func(string) string, model string) (config.
 			note = p.KeyEnv + " found"
 		} else if slices.Contains(saved, p.ID) {
 			note = "saved key"
-			if p.ID == config.ChatGPT {
+			if p.Subscription {
 				note = "signed in"
 			}
 		}

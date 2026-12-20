@@ -66,7 +66,8 @@ quoted changed lines. Reasons never quote content. `--exclude-path` and `--allow
 take exact captured paths. Diffuse rejects unknown, duplicate or conflicting
 overrides. Exclusions take precedence. Overrides change the context digest.
 A withheld **changed** file never counts as reviewed. Withholding one makes the
-review `partial` and rules out `completed`.
+review `partial` and rules out `completed`, unless its reason is "agent configuration"
+and other changed files were reviewed. Coverage lists it either way.
 
 These rules are conservative heuristics. They produce false positives, miss secrets, and
 are not a prompt-injection defense. Admitted source lives in memory only; swap, core
@@ -179,7 +180,7 @@ separate live test site. It grants no evidence toward changed-line coverage.
   admitted addition and removal has been inspected. Empty or mode-only changes
   require a read of the file, on base if deleted. A refusal lists the first
   missing lines by path and side. Use `partial` with a reason for incomplete
-  work. Withheld changes automatically make the result partial. When multiple
+  work. Withheld changes other than agent configuration automatically make the result partial. When multiple
   files are withheld, the reason gives their count and the coverage section
   lists the paths. The finding count must match accepted new reports,
   including reports accepted earlier in the same batch. Rechecks are separate.
@@ -353,7 +354,7 @@ as separate findings.
 
 | Outcome | Rule |
 | --- | --- |
-| `completed` | Every changed file is in declared coverage; zero findings is allowed |
+| `completed` | Every changed file is in declared coverage, except withheld agent configuration; zero findings is allowed |
 | `partial` | A reason is required; findings in covered locations are allowed |
 | `failed`, `cancelled` | A reason is required; no publishable findings |
 
@@ -392,7 +393,8 @@ result. Rechecking captures fresh code and filters prior findings against
 the current disclosure policy.
 
 Each run records the reviewer's adapter, model, limits and a digest of the
-prompt, tool schemas and byte budgets. It never records a key. The `concluded`
+prompt, tool schemas, byte budgets and review code. Comments and tests don't count toward
+it, and a different digest means a saved review isn't reused. It never records a key. The `concluded`
 field shows whether the reviewer reached an accepted finish. A budget limit
 or error can stop the review before then.
 
