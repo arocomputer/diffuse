@@ -90,7 +90,7 @@ class Diffuse < Formula
 
   def caveats
     <<~EOS
-      Reviews need Git and Bun on PATH. Next: diffuse login
+      Reviews need Git on PATH. Next: diffuse login
     EOS
   end
 

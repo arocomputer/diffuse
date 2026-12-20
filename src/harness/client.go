@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -45,7 +43,6 @@ type Config struct {
 type Client struct {
 	config  Config
 	profile engine.Profile
-	bun     string
 	show    func(Activity)
 }
 
@@ -80,7 +77,7 @@ func FromSettings(settings config.Settings, key string) (*Client, error) {
 	return New(cfg)
 }
 
-// New validates the endpoint, execution limits and Bun executable without contacting the provider.
+// New validates the endpoint and execution limits without contacting the provider.
 func New(cfg Config) (*Client, error) {
 	if err := config.ValidateEndpoint(cfg.Endpoint); err != nil {
 		return nil, err
@@ -121,14 +118,10 @@ func New(cfg Config) (*Client, error) {
 		cfg.MaxCompletionTokens = 4096
 	}
 	if cfg.Timeout == 0 {
-		cfg.Timeout = 5 * time.Minute
+		cfg.Timeout = 10 * time.Minute
 	}
 	if cfg.MaxRequests < 1 || cfg.MaxRequests > 64 || cfg.MaxToolCalls < 1 || cfg.MaxToolCalls > 512 || cfg.MaxCompletionTokens < 1 || cfg.MaxCompletionTokens > 16384 || cfg.Timeout < time.Second || cfg.Timeout > time.Hour || cfg.Timeout%time.Second != 0 {
 		return nil, fmt.Errorf("execution limits are outside supported bounds")
-	}
-	bun, err := bunPath()
-	if err != nil {
-		return nil, err
 	}
 	definitions := tools.Definitions(true, false)
 	names := make([]string, 0, len(definitions))
@@ -157,18 +150,10 @@ func New(cfg Config) (*Client, error) {
 		Verification, VerificationClosing                     string
 		RequestBytes, ResponseBytes, ReceivedBytes, DiffBytes int
 	}{profile, system(), closing, reminder, definitions, tools.Definitions(true, true), verificationPrompt, verificationClosing, maxRequestBytes, maxResponseBytes, maxReceivedBytes, maxDiffBytes})
-	hash := sha256.Sum256(append(data, workerSource...))
+	hash := sha256.Sum256(append(data, providerIdentity()...))
 	profile.Digest = hex.EncodeToString(hash[:])
-	return &Client{config: cfg, profile: profile, bun: bun}, nil
+	return &Client{config: cfg, profile: profile}, nil
 }
 
 // Profile identifies the effective review settings without credentials.
 func (c *Client) Profile() engine.Profile { return c.profile }
-
-func bunPath() (string, error) {
-	bun, err := exec.LookPath("bun")
-	if err != nil || !filepath.IsAbs(bun) {
-		return "", errors.New("provider reviews require Bun on PATH (use an absolute PATH entry)")
-	}
-	return bun, nil
-}

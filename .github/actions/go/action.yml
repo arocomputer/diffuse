@@ -1,0 +1,24 @@
+# Installs the Go release in go.mod and restores the module and build caches that
+# main saved. Set GO_CACHE to the cached paths. Release builds must not use this:
+# they compile from source.
+name: Go
+description: Install Go and restore main's build cache
+outputs:
+  key:
+    description: The key to save this job's cache under
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.GO_CACHE }}
+        key: go-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.go-version', 'go.sum') }}-${{ github.sha }}
+        restore-keys: |
+          go-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.go-version', 'go.sum') }}-
+          go-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-

@@ -13,8 +13,15 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Pull requests only read these caches. Each job saves its own after it passes on main.
+env:
+  GO_CACHE: |
+    ~/.cache/go-build
+    ~/Library/Caches/go-build
+    ~/go/pkg/mod
+
 jobs:
-  # ./x check on each platform Diffuse ships for.
+  # ./x go on each platform Diffuse ships for.
   unit:
     name: unit (${{ matrix.name }})
     strategy:
@@ -30,16 +37,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-          no-cache: true
-      - run: ./x setup
-      - run: ./x check
+      - id: go
+        uses: ./.github/actions/go
+      - run: ./x go
       - name: Check for unexpected writes
         run: |
           changes=$(git status --porcelain)
@@ -47,6 +47,26 @@ jobs:
             printf '%s\n' "$changes"
             exit 1
           fi
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.GO_CACHE }}
+          key: ${{ steps.go.outputs.key }}
+
+  # The GitHub App endpoints, the only part of Diffuse that uses Bun.
+  services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: ./x services
 
   lint:
     runs-on: ubuntu-24.04
@@ -55,12 +75,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
+      - id: go
+        uses: ./.github/actions/go
       - run: ./x shell
       - run: ./x unused
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.GO_CACHE }}
+          key: ${{ steps.go.outputs.key }}
 
   # Go advisories, and Diffuse's extra secret rule over the source and history.
   audit:
@@ -71,10 +94,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
+      - id: go
+        uses: ./.github/actions/go
       - name: Install Go advisory scanner
         run: GOTOOLCHAIN=local go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
       - uses: arocomputer/actions/secrets@2b58de01625ed6c3776539f328146a61cac66450 # secrets/v1.0.0
@@ -84,12 +105,17 @@ jobs:
         run: |
           test -x "$RUNNER_TEMP/gitleaks/gitleaks"
           PATH="$RUNNER_TEMP/gitleaks:$PATH" ./x security
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.GO_CACHE }}
+          key: ${{ steps.go.outputs.key }}
 
   # The one check main's ruleset requires: it passes only when every job above did.
   gate:
     name: ci
     if: always()
-    needs: [unit, lint, audit]
+    needs: [unit, services, lint, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

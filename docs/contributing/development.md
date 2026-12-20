@@ -18,19 +18,14 @@ checks staged files for conflict markers and Go formatting. It scans staged
 changes for secrets if Gitleaks is installed and warns if it is missing.
 The pre-push hook runs `go vet ./...`.
 
-The CLI's only bundled library is [@arocomputer/ai](https://github.com/arocomputer/ai).
-The lockfile pins a Git commit. The worker check and SBOM share the
-[reviewed library version](../../scripts/release/sbom/ai.version). To update the library,
-pin the new commit in `package.json`, run `bun install --ignore-scripts` and review
-the lockfile, license, runtime dependencies and NOTICE. Update the version pin and
-notices together. Run
-`./x worker` after editing `src/harness/worker.ts` or changing the library.
-Commit the generated JS so `go install` can embed it without fetching npm packages.
-Worker tests start Bun with disposable credentials and use either a stubbed
-fetch or a loopback HTTP server streaming scripted replies.
+Model requests go through [Ai](https://github.com/arocomputer/ai)'s Go client, `aro.computer/ai`.
+Update it like any other module and compare its NOTICE with ours. The harness
+tests answer its requests from a stubbed transport or a loopback HTTP server
+streaming scripted replies. The files that shape requests are part of each saved
+review's identity, so editing one makes an unchanged review run again.
 
-The [GitHub App Worker](../../src/services/index.ts) runs independently of the
-embedded worker. Run `bun --no-env-file test ./src/services` for its offline
+The [GitHub App Worker](../../src/services/index.ts) is TypeScript and the only code
+that needs Bun. Run `./x services` for its types and offline
 HTTP and signature tests. The [Wrangler config](../../src/services/wrangler.jsonc)
 limits the [public routes](github.md#worker-operations). The Worker uses the
 MIT-licensed `jose` package for JWT verification and signing. Preserve its
@@ -44,8 +39,9 @@ Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
 | Command | Behavior |
 | --- | --- |
 | `./x setup` | Download Go modules, install locked Bun dependencies and enable the Git hooks |
-| `./x worker` / `./x worker --check` | Rebuild the embedded worker or verify types, license, notices and bundled bytes without writing |
-| `./x` / `./x check` | TypeScript, GitHub App endpoint tests, worker licenses and reproducibility, formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) and a built CLI smoke test |
+| `./x` / `./x check` | Run `./x go`, then `./x services` |
+| `./x services` | TypeScript and the GitHub App endpoint tests, with Bun |
+| `./x go` | Formatting, docs/pins/dependency-license checks, the import rules between the packages under `src` ([src/README.md](../../src/README.md)) and one-word Go file names, module tidy diff, vet, race-enabled uncached tests (including release tools and native packaging) and a built CLI smoke test |
 | `./x test [args]` | Race-enabled tests; args go to `go test` and default to all packages, including `scripts/release/...` (`./x test ./src/cli/manage -run Setup`) |
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` | Check formatting, tidy diff, vet, unused Go code, workflows and shell scripts |
@@ -96,7 +92,7 @@ without remotes. They read no `.env`, call no provider and fetch nothing.
   unread files, empty files, oversized lines, withheld files and unfinished
   sessions. They also check that the event log survives an interruption.
 - `harness` exercises all three protocols with simulated replies, including
-  the Bun worker and interrupted streams. Tests check measured coverage, the
+  interrupted streams and ChatGPT sign-in. Tests check measured coverage, the
   numbered initial diff and row limits, first-turn findings, parallel inspection
   order, stable prompt prefixes, one-time hints, citation refusals,
   compaction before eviction and inspection loops. Tests also cover PR
@@ -126,10 +122,10 @@ the base is missing.
 
 ## CI
 
-The required `ci` check collects the results of three jobs. The `unit` matrix
-runs `./x setup` and `./x check` on Linux amd64 (`linux`), Linux arm64
+The required `ci` check collects the results of four jobs. The `unit` matrix
+runs `./x go` on Linux amd64 (`linux`), Linux arm64
 (`linux-arm`) and macOS arm64 (`macos`), then checks that the checkout stayed
-clean. The `lint` job runs `./x shell` and `./x unused`. The `audit` job reuses
+clean. The `services` job runs `./x services`. The `lint` job runs `./x shell` and `./x unused`. The `audit` job reuses
 Aro's pinned secret scanner for `./x security`, which checks the working tree and
 HEAD history with Diffuse's additional rule and runs govulncheck.
 
@@ -142,7 +138,12 @@ exact check names for merges to `main`: `workflows` and `secrets` from guard, an
 `ci`. Do not add path filters or a merge
 queue that would leave it pending. External actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
-provider secret. Go and Bun setup caches are disabled for CI and release builds.
+provider secret.
+
+The Go jobs [restore](../../.github/actions/go/action.yml) the module and build caches their
+own job last saved on `main`. Pull requests never save one, so a branch can't change
+what another build reads. Tests always run again. Release builds use no cache.
+
 Run `./x workflows` for local workflow and shell lint. For the additional
 permissions and unsafe workflow checks, run
 `zizmor --offline --no-progress --min-severity medium .github/workflows`.
@@ -275,7 +276,7 @@ Release assets are:
   `CGO_ENABLED=0`: the Linux binaries are static and the macOS binaries link only the
   system libraries. They are built with `-trimpath` and stamped using
   `-ldflags "-s -w -X github.com/arocomputer/diffuse/src/cli/manage.version=${VERSION}"`.
-- `diffuse.cdx.json`, the CycloneDX SBOM for linked Go modules and the embedded AI client from `go run ./scripts/release/sbom VERSION`.
+- `diffuse.cdx.json`, the CycloneDX SBOM for linked Go modules from `go run ./scripts/release/sbom VERSION`.
 - `SHA256SUMS`, covering all four archives **and the SBOM**.
 
 Each asset has a build provenance attestation, signed through Sigstore with the release

@@ -429,7 +429,7 @@ func TestProviderRedirectsAndErrorsStayPrivate(t *testing.T) {
 	}
 }
 
-func TestCancellationStopsWorkerDuringStream(t *testing.T) {
+func TestCancellationStopsAnOpenStream(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -440,7 +440,7 @@ func TestCancellationStopsWorkerDuringStream(t *testing.T) {
 		select {
 		case <-r.Context().Done():
 		case <-time.After(3 * time.Second):
-			t.Error("worker left stream open")
+			t.Error("review left the stream open")
 		}
 	}))
 	defer server.Close()

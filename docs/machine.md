@@ -9,7 +9,7 @@ It currently accepts **one GitHub installation**. For other installations,
 
 ## Before you start
 
-You need a Linux or macOS account you trust, with Git, Bun and the
+You need a Linux or macOS account you trust, with Git and the
 [GitHub CLI](https://cli.github.com), and Diffuse Agent installed on the repository. Use
 one automatic reviewer per repository to avoid duplicate comments.
 

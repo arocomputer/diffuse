@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/arocomputer/ai/go/credentials"
+	"aro.computer/ai/credentials"
 	"github.com/arocomputer/diffuse/src/cli/term"
 	"github.com/arocomputer/diffuse/src/store/config"
 )

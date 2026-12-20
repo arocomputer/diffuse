@@ -1,3 +1,5 @@
+aro.computer/ai v0.0.0-20261219235639-d5db69bfd3b8 h1:WOCvupIiq3oCyCoZZht/Mygtligj0hwHhUD69Z0JBDU=
+aro.computer/ai v0.0.0-20261219235639-d5db69bfd3b8/go.mod h1:GCw6U3jDwMqwahgWy6YRhMaA8serbctFKi2x1ZmVgX8=
 charm.land/bubbles/v2 v2.2.2 h1:lXTAX9eRzW4t92r+pG4qTzkV1vU6rIO6TaIoETFf7v4=
 charm.land/bubbles/v2 v2.2.2/go.mod h1:fuhrxpXZGQ6D+Yl2cr+/72Vyp/JNhpZFqsuIEmUiyLk=
 charm.land/bubbletea/v2 v2.4.1 h1:ffowP0sl4LYVQ4iTi3EcIStTwveDREAunEGcKowMpbo=
@@ -8,8 +10,6 @@ charm.land/lipgloss/v2 v2.1.1 h1:F+vKWis9Kz3MFRsbICSDFtT1ZwVL+8f+36Dtg+OpKwc=
 charm.land/lipgloss/v2 v2.1.1/go.mod h1:k79y/56yThpkJvbwyrcHr8MyZF42e84Q5fW9Ibu6LFc=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/arocomputer/ai/go v0.0.0-20261218031804-e71d4190ab80 h1:qdNl8/G5UYFEC1LuGyMF/RHxCsk33/Y9bcXlgPvbQm8=
-github.com/arocomputer/ai/go v0.0.0-20261218031804-e71d4190ab80/go.mod h1:pXPamHnv/CBV4Fuj3CmK3sGtkYAwTXN6FsgcdNB6+fs=
 github.com/aymanbagabas/go-udiff v0.4.1 h1:OEIrQ8maEeDBXQDoGCbbTTXYJMYRCRO1fnodZ12Gv5o=
 github.com/aymanbagabas/go-udiff v0.4.1/go.mod h1:0L9PGwj20lrtmEMeyw4WKJ/TMyDtvAoK9bf2u/mNo3w=
 github.com/bits-and-blooms/bitset v1.24.6 h1:qcrftZUVBIwfs+m+nhoCBAPT+ZPZZjti8SbHbDQQkZ4=

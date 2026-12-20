@@ -36,7 +36,7 @@ this configuration uses a model available through OpenRouter.
   "model": "openrouter/anthropic/claude-sonnet-5.5",
   "favorites": ["openrouter/anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol"],
   "apiKeyEnv": "OPENROUTER_API_KEY",
-  "timeout": "5m"
+  "timeout": "10m"
 }
 ```
 
@@ -44,7 +44,7 @@ this configuration uses a model available through OpenRouter.
 | --- | --- |
 | `favorites` | Models to show in the picker. An empty list shows all connected models. |
 | `apiKeyEnv` | Name of the environment variable holding the key. Never put a key here. |
-| `timeout` | Whole seconds from `1s` to `1h`. The default is `5m`. |
+| `timeout` | Whole seconds from `1s` to `1h`. The default is `10m`. |
 | `endpoint` | The full URL for a [custom provider](providers.md). |
 | `review` | [Model levels, verification and alternate reviewers](models.md#in-the-config-file) |
 | `context.repositories` | [Local checkouts approved for related reviews](guidance.md#linked-repositories) |

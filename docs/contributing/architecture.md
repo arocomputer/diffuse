@@ -185,13 +185,13 @@ separate live test site. It grants no evidence toward changed-line coverage.
   including reports accepted earlier in the same batch. Rechecks are separate.
   This check cannot verify the accuracy of a free-text title or summary.
 
-The worker keeps the brief and numbered diff stable across requests so a
+Diffuse keeps the brief and numbered diff stable across requests so a
 provider can reuse their prefix. The file list and changing progress reminders
 follow that prefix. On the Messages protocol, the cache marker precedes
 these temporary blocks. Cache hits depend on the provider.
 
 The initial diff and visible source results share a 64 KiB history budget.
-The worker keeps the latest batch even when it alone exceeds that budget.
+Diffuse keeps the latest batch even when it alone exceeds that budget.
 It can keep earlier pages that fit after shortening overlapping reads,
 provided the original tool results also fit in 64 KiB. Otherwise it keeps
 the initial diff if it fits alongside the latest batch and replaces older
@@ -248,46 +248,47 @@ No tool runs repository code or contacts an external service. Protocol limits
 are 2 MiB per request, 1 MiB per response, 8 MiB received, eight tool
 executions per completion, 8 KiB of tool arguments and JSON depth 64.
 
-### Provider worker
+### Provider client
 
-Go starts one Bun process per model session in a fresh temporary directory. The embedded
-[worker](../../src/harness/worker.ts) uses [Ai](https://github.com/arocomputer/ai)
-to enforce the request and response byte budgets, request the configured output
-limit where supported and stream replies. Go checks the cumulative byte budget. The worker
-reports the provider model ID and distinguishes zero usage from missing counts.
-For animated or verbose text reviews, the worker can also return a short preview of
+The review process talks to the provider itself, through
+[Ai](https://github.com/arocomputer/ai)'s Go client. Ai enforces the request and
+response byte budgets, requests the configured output limit where supported and
+streams replies. The [conversation](../../src/harness/provider.go) keeps the
+transcript, checks the cumulative byte budget, records the provider's model ID
+and distinguishes zero usage from missing counts. The
+[transport](../../src/harness/transport.go) pins every turn to the exact
+configured URL, refuses redirects and ignores proxy environment variables. It
+also adds the settings Ai leaves to applications, such as strict tool schemas.
+
+For animated or verbose text reviews, the conversation also returns a short preview of
 the public assistant text from a completed turn. Reasoning blocks stay out
 of the preview. This adds no provider requests or prompt tokens. Diffuse
 does not save the preview in review history or tool logs.
 
-The worker environment excludes GitHub and provider credentials.
-The selected API key or short-lived ChatGPT access token, admitted brief and
-tool definitions arrive on private stdin. A separate Bun process handles
-[ChatGPT sign-in](../providers.md#chatgpt), renewal and revocation.
-Only that process receives the renewable token from Go. Go sends tool results
-on later turns. Only complete batches can reach the Go tools. Across all
-three protocols, Go checks every call ID, name and JSON argument object
-before running the first tool in a batch. A refusal, duplicate ID or broken
-stream discards the pending batch, even a proposed `finish`. The review
-deadline also stops the child process.
+The provider credential is sent only as a request header. GitHub credentials never
+reach this code. [ChatGPT sign-in](../providers.md#chatgpt), renewal and
+revocation run in the same process, under the account lock because the refresh
+token rotates. Only complete batches can reach
+the Go tools. Across all three protocols, Diffuse checks every call ID, name and
+JSON argument object before running the first tool in a batch. A refusal,
+duplicate ID or broken stream discards the pending batch, even a proposed
+`finish`. The review deadline cancels an open request.
 
 After a temporary connection failure, early stream end, temporary rate
-limit or service error such as HTTP 503, the same worker can resume a turn
+limit or service error such as HTTP 503, the conversation can resume a turn
 up to twice. Diffuse waits one second and then two seconds unless the
 provider specifies `Retry-After`. An attempt must fit the remaining request
 budget and its delay must fit the review deadline. Cancellation stops the wait.
 Invalid credentials, explicit quota exhaustion, refusals, malformed tool
 calls and local byte limits stop the turn.
 
-The worker retains the brief, completed responses and tool results. It drops
+The transcript retains the brief, completed responses and tool results. Diffuse drops
 the interrupted reply and sends a fresh progress note with coverage, accepted
 finding count, outstanding rechecks and the remaining budget. The note applies
 only to this attempt. Recovery never reruns completed tools or changes models.
 An interrupted first request has no previous tool results to resume from.
 
-Trust the installed Bun executable. The process boundary alone provides no
-filesystem sandbox. All three protocols use the same Go tools over
-captured source. None provides a shell.
+All three protocols use the same Go tools over captured source. None provides a shell.
 
 When [verification](../reviews.md#get-a-second-opinion) is enabled, the second
 session receives up to 32 KiB of candidate findings and must reassess them
@@ -413,26 +414,24 @@ validation. Endpoints must use HTTPS or literal loopback HTTP. Diffuse rejects
 URL credentials, queries, fragments and redirects. It uses no proxy or
 fallback provider. Missing credentials stop the run before any model request.
 
-When Diffuse [resumes a turn](#provider-worker), each attempt sends the
+When Diffuse [resumes a turn](#provider-client), each attempt sends the
 retained conversation to the same endpoint and can incur provider charges.
 
-Install [Bun](https://bun.sh) 1.4.5 in a trusted absolute directory on `PATH`
-for every built-in provider, including existing configurations. The embedded
-worker requires streaming server-sent events (SSE) and function tools. Custom
+Every provider must support streaming server-sent events (SSE) and function tools. Custom
 gateways must support these at the exact URL configured in `endpoint`. Diffuse
 rejects incomplete streams and never retries with a different protocol.
 
-- **OpenAI Responses** uses the `openai` preset and `OPENAI_API_KEY`. The worker
+- **OpenAI Responses** uses the `openai` preset and `OPENAI_API_KEY`. Diffuse
   sends `store: false` and `max_output_tokens`. The `chatgpt` preset uses the same
   Responses endpoint with a plan token, `store: false`, the `diffuse` tool namespace
   and a provider-managed output limit.
 - **Chat Completions** requires strict function tools, `max_completion_tokens`
-  and `store: false`. The worker requests usage with `stream_options.include_usage`.
+  and `store: false`. Diffuse requests usage with `stream_options.include_usage`.
   [OpenCode Go](https://opencode.ai/docs/go/) also requires a stable session ID.
   Diffuse generates a random UUID per review and sends it as `x-opencode-session`
   only to the OpenCode Go API. It contains no repository or account identifiers.
 - **Anthropic Messages** sends `x-api-key` and `anthropic-version: 2023-06-01`.
-  The worker replays signed thinking blocks and groups tool results by turn.
+  Diffuse replays signed thinking blocks and groups tool results by turn.
 
 Refused tool calls return a message starting with `error:`.
 Diffuse accepts findings through `report`, earlier issue assessments through
@@ -471,7 +470,7 @@ It retains the host ID, client ID and account identifier for the next sign-in. U
 ## Environment
 
 Git runs with an allowlisted environment, an isolated temporary `HOME`, no global or system
-configuration and no ambient `GIT_*` overrides. `PATH` locates Git and Bun. `TMPDIR` affects where
+configuration and no ambient `GIT_*` overrides. `PATH` locates Git. `TMPDIR` affects where
 captured source is briefly written for diffing. It is removed on normal exit, but a crash can leave
 files behind. The CLI never loads `.env`. `DIFFUSE_RELEASE_URL` overrides the API base URL that
 `diffuse update` checks (default `https://api.github.com`). Offline tests use a literal loopback

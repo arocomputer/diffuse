@@ -45,8 +45,8 @@ Do not infer a response-time SLA from these reporting instructions.
 - The `diffuse` reviewer measures coverage from the lines returned by its tools.
   `report` requires an exact quote from an addition or removal returned in an earlier turn.
   Rechecks also require a previously inspected line on the current head.
-  The embedded Bun worker sends requests to the configured endpoint only, with
-  redirects disabled, a private environment and header-only provider credentials.
+  The provider client sends requests to the configured endpoint only, with
+  redirects and proxies disabled and header-only provider credentials.
   Retries stay on the selected endpoint. Provider
   requests, responses, tools and time are bounded.
 - Repository guidance (`.diffuse/AGENTS.md`) is read from the base revision only,
@@ -60,8 +60,7 @@ Do not infer a response-time SLA from these reporting instructions.
   comments by the publisher's own bot login; and publication refuses a review of any
   commit other than the pull request head.
 
-Trust the installed Git and Bun binaries. The provider worker runs with the
-operator’s filesystem privileges. See [how it works](docs/contributing/architecture.md) for the capture limits and validation contract.
+Trust the installed Git binary. Diffuse runs with the operator’s filesystem privileges. See [how it works](docs/contributing/architecture.md) for the capture limits and validation contract.
 
 ## Current limitations and data handling
 
@@ -100,7 +99,7 @@ untrusted. Do not execute repository-supplied code simply to inspect it.
   before provider calls. Its heuristics are not complete secret detection;
   source destinations must remain operator-controlled. See
   [how it works](docs/contributing/architecture.md#what-is-withheld) for the implemented rules and limitations.
-- Keep GitHub credentials out of the provider worker. Give provider
+- Keep GitHub credentials out of the provider client. Give provider
   credentials only to the execution boundary that needs them. No Docker socket,
   key in process arguments or secret in logs.
 - Bound and validate remote decoding/artifacts, archive member types, paths,

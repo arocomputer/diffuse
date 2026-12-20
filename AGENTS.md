@@ -1,6 +1,6 @@
 # Working on Diffuse v2
 
-Diffuse v2 uses Go and TypeScript on Bun for a self-hosted, operator-controlled reviewer.
+Diffuse v2 uses Go for a self-hosted, operator-controlled reviewer.
 Implemented: capture and disclosure filtering, one review harness with five core tools, rechecks, optional browser reproduction and verification,
 three streaming model protocols, report validation, provider configuration,
 local review history, automatic reviews on an approved machine and CI publishing.
@@ -21,7 +21,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 | Configure a provider | `src/store/config/` and `src/harness/client.go` |
 | Change the first model message | `src/harness/brief.go` |
 | Change the review loop | `src/harness/review.go` |
-| Change the provider worker | `src/harness/worker.ts` and `worker.go` |
+| Change how a turn is sent or replayed | `src/harness/provider.go`, `transport.go` and `history.go` |
 | Change review tools | `src/harness/tools/` |
 | Drive a disposable test site | [browser guide](docs/browser.md) and `src/harness/tools/browser.go` |
 | Publish findings on a PR | `src/publish/github/` |
@@ -68,12 +68,13 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 image). Git, a C compiler, and Linux/POSIX filesystem support are required
 for the current capture/race tests. Install the Bun version in `.bun-version` and run
 `./x setup` before checking. It runs `bun install --frozen-lockfile --ignore-scripts` and
-installs the pre-commit and pre-push hooks with Husky. Edit
-`src/harness/worker.ts` and regenerate its embedded JS with `./x worker`.
+installs the pre-commit and pre-push hooks with Husky. Only the GitHub App endpoints in
+`src/services` need Bun; `./x go` runs every other check without it.
 `./x help` lists commands.
 
 ```sh
-./x check           # docs/pins, formatting, module consistency, vet, race tests, smoke
+./x check           # ./x go and ./x services
+./x go              # docs/pins, formatting, module consistency, vet, race tests, smoke
 ./x package-check   # native release archive and SBOM tests, without publishing
 ./x smoke           # the built program against disposable local Git input
 ./x docs            # local Markdown file links and toolchain pin consistency

@@ -3,11 +3,19 @@ package harness
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"math/big"
+	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,72 +24,102 @@ import (
 	"github.com/arocomputer/diffuse/src/store/config"
 )
 
-const planFixture = `
-import {generateKeyPairSync, sign} from "node:crypto"
-const localFetch = globalThis.fetch
-const log = console.log
-let auth, jwk
-console.log = line => {
-  log(line)
-  const url = JSON.parse(line).url
-  if (!url) return
-  auth = new URL(url).searchParams
-  const target = new URL(auth.get("redirect_uri"))
-  if (target.hostname !== "127.0.0.1") process.exit(1)
-  target.search = new URLSearchParams({state:auth.get("state"), client_id:"app", code:"fixture"})
-  if (automatic) localFetch(target, {redirect: "error"}).catch(()=>process.exit(1))
-}
-globalThis.fetch = async (url, options) => {
-  const body = options.body
-  switch (url) {
-    case "https://auth.openai.com/api/accounts/oauth/token": {
-      if (body.get("client_id") !== "app") break
-      if (body.get("refresh_token") === "renew")
-        return Response.json({access_token:"rotated", refresh_token:"next"})
-      if (body.get("code") !== "fixture" || !auth.get("ext_agent_host_id").startsWith("urn:uuid:")) break
-      const {privateKey,publicKey} = generateKeyPairSync("rsa",{modulusLength:2048})
-      jwk = {...publicKey.export({format:"jwk"}),kid:"one"}
-      const encode = x=>Buffer.from(JSON.stringify(x)).toString("base64url")
-      const claims = {iss:"https://auth.openai.com",aud:"app",sub:"subject",nonce:auth.get("nonce"),exp:Date.now()/1000+300}
-      const jwt = encode({kid:"one",alg:"RS256"})+"."+encode(claims)
-      const id_token = jwt+"."+sign("RSA-SHA256",Buffer.from(jwt),privateKey).toString("base64url")
-      return Response.json({id_token,access_token:"initial",refresh_token:"renew",scope:auth.get("scope"),expires_in:60})
-    }
-    case "https://auth.openai.com/.well-known/jwks.json": return Response.json({keys:[jwk]})
-    case "https://api.openai.com/v1/models":
-      if (options.headers.authorization !== "Bearer initial") break
-      return Response.json({models:[{slug:"hidden"},{slug:"first",visibility:"list"},{slug:"preferred",visibility:"list"}]})
-    case "https://auth.openai.com/api/accounts/oauth/revoke":
-      return new Response("",{status:body.get("token")==="next"?200:400})
-    case "https://api.openai.com/v1/responses": {
-      const req = JSON.parse(body)
-      if (options.headers.authorization !== "Bearer rotated" || req.tools[0].type !== "namespace" ||
-          req.tools[0].name !== "diffuse" || req.max_output_tokens !== undefined || req.store !== false) break
-      const call = {type:"function_call",call_id:"1",namespace:"diffuse",name:"diffuse.read",arguments:"{}"}
-      return new Response("data: "+JSON.stringify({type:"response.completed",response:{status:"completed",output:[call]}})+"\n\n")
-    }
-  }
-  throw Error("unexpected request")
-}
-`
+var signingKey = sync.OnceValue(func() *rsa.PrivateKey {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	return key
+})
 
-func planHome(t *testing.T, automatic bool) {
-	t.Helper()
-	t.Setenv("DIFFUSE_HOME", t.TempDir()+"/private")
-	t.Setenv("OPENAI_API_KEY", "api-billing")
-	t.Setenv("DIFFUSE_API_KEY", "custom-billing")
-	original := workerSource
-	t.Cleanup(func() { workerSource = original })
-	workerSource = "const automatic = " + strconv.FormatBool(automatic) + "\n" + planFixture + original
+// planService stands in for OpenAI. It learns the attempt's nonce from the
+// sign-in link, as the real service does.
+type planService struct{ auth url.Values }
+
+func (s *planService) callback(link string) string {
+	address, _ := url.Parse(link)
+	s.auth = address.Query()
+	return s.auth.Get("redirect_uri") + "?code=fixture&client_id=app&state=" + url.QueryEscape(s.auth.Get("state"))
 }
 
-func waitForBrowser(ctx context.Context, _ string) (string, error) {
+// browser completes sign-in on the loopback listener, then waits to be cancelled.
+func (s *planService) browser(ctx context.Context, link string) (string, error) {
+	res, err := http.Get(s.callback(link))
+	if err != nil {
+		return "", err
+	}
+	res.Body.Close()
 	<-ctx.Done()
 	return "", ctx.Err()
 }
 
+func (s *planService) idToken() string {
+	encode := func(v any) string {
+		data, _ := json.Marshal(v)
+		return base64.RawURLEncoding.EncodeToString(data)
+	}
+	signed := encode(map[string]string{"kid": "one", "alg": "RS256"}) + "." + encode(map[string]any{
+		"iss": "https://auth.openai.com", "aud": "app", "sub": "subject", "nonce": s.auth.Get("nonce"), "exp": time.Now().Add(5 * time.Minute).Unix()})
+	digest := sha256.Sum256([]byte(signed))
+	signature, _ := rsa.SignPKCS1v15(rand.Reader, signingKey(), crypto.SHA256, digest[:])
+	return signed + "." + base64.RawURLEncoding.EncodeToString(signature)
+}
+
+func (s *planService) answer(t *testing.T, r *http.Request, body string) (int, string) {
+	encode := func(v any) string {
+		data, _ := json.Marshal(v)
+		return string(data)
+	}
+	form, _ := url.ParseQuery(body)
+	switch r.URL.String() {
+	case "https://auth.openai.com/api/accounts/oauth/token":
+		if form.Get("client_id") == "app" && form.Get("refresh_token") == "renew" {
+			return 200, `{"access_token":"rotated","refresh_token":"next"}`
+		}
+		if form.Get("client_id") == "app" && form.Get("code") == "fixture" && strings.HasPrefix(s.auth.Get("ext_agent_host_id"), "urn:uuid:") {
+			return 200, encode(map[string]any{"id_token": s.idToken(), "access_token": "initial", "refresh_token": "renew", "scope": s.auth.Get("scope"), "expires_in": 60})
+		}
+	case "https://auth.openai.com/.well-known/jwks.json":
+		key := signingKey().PublicKey
+		return 200, encode(map[string]any{"keys": []map[string]string{{"kid": "one", "kty": "RSA",
+			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
+	case "https://api.openai.com/v1/models":
+		if r.Header.Get("Authorization") == "Bearer initial" {
+			return 200, `{"models":[{"slug":"hidden"},{"slug":"first","visibility":"list"},{"slug":"preferred","visibility":"list"}]}`
+		}
+	case "https://auth.openai.com/api/accounts/oauth/revoke":
+		if form.Get("token") == "next" {
+			return 200, ""
+		}
+		return 400, ""
+	case "https://api.openai.com/v1/responses":
+		var request struct {
+			Store *bool
+			Limit *int `json:"max_output_tokens"`
+			Tools []struct{ Type, Name string }
+		}
+		if json.Unmarshal([]byte(body), &request) == nil && r.Header.Get("Authorization") == "Bearer rotated" && len(request.Tools) == 1 &&
+			request.Tools[0].Type == "namespace" && request.Tools[0].Name == "diffuse" && request.Limit == nil && request.Store != nil && !*request.Store {
+			return 200, event(map[string]any{"type": "response.completed", "response": map[string]any{"status": "completed", "output": []any{
+				map[string]string{"type": "function_call", "call_id": "1", "namespace": "diffuse", "name": "diffuse.read", "arguments": "{}"}}}})
+		}
+	}
+	t.Errorf("unexpected request to %s", r.URL)
+	return 500, ""
+}
+
+func planHome(t *testing.T) *planService {
+	t.Helper()
+	t.Setenv("DIFFUSE_HOME", t.TempDir()+"/private")
+	t.Setenv("OPENAI_API_KEY", "api-billing")
+	t.Setenv("DIFFUSE_API_KEY", "custom-billing")
+	service := &planService{}
+	offline(t, func(r *http.Request, body string) (int, string) { return service.answer(t, r, body) })
+	return service
+}
+
 func TestChatGPTRemoteLoginRetriesOnTheSameAttempt(t *testing.T) {
-	planHome(t, false)
+	service := planHome(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var valid string
@@ -90,12 +128,7 @@ func TestChatGPTRemoteLoginRetriesOnTheSameAttempt(t *testing.T) {
 		attempts++
 		switch attempts {
 		case 1:
-			u, err := url.Parse(link)
-			if err != nil {
-				return "", err
-			}
-			q := u.Query()
-			valid = q.Get("redirect_uri") + "?code=fixture&client_id=app&state=" + q.Get("state")
+			valid = service.callback(link)
 			return strings.Replace(valid, "127.0.0.1", "example.invalid", 1), nil
 		case 2:
 			return valid + "wrong", nil
@@ -110,8 +143,8 @@ func TestChatGPTRemoteLoginRetriesOnTheSameAttempt(t *testing.T) {
 }
 
 func TestChatGPTSubscriptionUsesRotatedGrantForNamespacedTools(t *testing.T) {
-	planHome(t, true)
-	model, err := LoginChatGPT(t.Context(), waitForBrowser, "preferred")
+	service := planHome(t)
+	model, err := LoginChatGPT(t.Context(), service.browser, "preferred")
 	if err != nil || model != "preferred" {
 		t.Fatalf("sign-in: %v model %q", err, model)
 	}
@@ -127,14 +160,11 @@ func TestChatGPTSubscriptionUsesRotatedGrantForNamespacedTools(t *testing.T) {
 	if err != nil || c.Profile().Adapter != "chatgpt-v1" {
 		t.Fatalf("subscription configuration: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	w, err := c.startWorker(ctx, "instructions", "input", tools.Definitions(false, false))
+	conv, err := c.converse(t.Context(), "instructions", "input", tools.Result{}, tools.Definitions(false, false))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.close()
-	reply, err := w.next(ctx, &engine.Stats{})
+	reply, err := conv.next(t.Context(), &engine.Stats{})
 	if err != nil || len(reply.Calls) != 1 || reply.Calls[0].Name != "read" {
 		t.Fatalf("plan tool call: %v", err)
 	}
@@ -161,7 +191,7 @@ func TestChatGPTSubscriptionUsesRotatedGrantForNamespacedTools(t *testing.T) {
 }
 
 func TestChatGPTRejectsAPIKeyAndCredentialRedirection(t *testing.T) {
-	planHome(t, true)
+	planHome(t)
 	if _, err := (config.Settings{Provider: config.ChatGPT, Model: "m", APIKeyEnv: "OPENAI_API_KEY"}).Resolve(); err == nil {
 		t.Fatal("accepted key override")
 	}
@@ -176,8 +206,8 @@ func TestChatGPTRejectsAPIKeyAndCredentialRedirection(t *testing.T) {
 }
 
 func TestFailedRevocationStillClearsChatGPTSession(t *testing.T) {
-	planHome(t, true)
-	if model, err := LoginChatGPT(t.Context(), waitForBrowser, ""); err != nil || model != "first" {
+	service := planHome(t)
+	if model, err := LoginChatGPT(t.Context(), service.browser, ""); err != nil || model != "first" {
 		t.Fatalf("plan model selection: %v", err)
 	}
 	if revoked, err := LogoutChatGPT(); err != nil || revoked {

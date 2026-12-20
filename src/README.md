@@ -28,7 +28,7 @@ published summaries with the operator's account.
 | `publish/github` | GitHub API, duplicate suppression, summaries, inline comments and checks |
 
 The [Diffuse Worker](services/index.ts) handles GitHub App requests separately
-from the CLI and the embedded provider worker. See
+from the CLI. See
 [Worker operations](../docs/contributing/github.md#worker-operations) for deployment status.
 
 ## Boundaries
@@ -39,9 +39,9 @@ import the report contract. Review tools use capture and report for source
 and findings. The optional [browser](harness/tools/browser.go) uses store/home
 for private recordings and an embedded [driver](harness/tools/browser.mjs).
 The [verification pass](engine/verify.go) uses a separate session over the same snapshot.
-The provider worker keeps the transcript. It cannot dispatch a tool or mark a
-review complete. The publisher uses validated results. The worker never
-receives the GitHub token.
+The [conversation](harness/provider.go) keeps the transcript. It cannot dispatch a tool or mark a
+review complete. The publisher uses validated results. The GitHub token stays out
+of the harness.
 
 ## Editing the harness
 
@@ -51,9 +51,10 @@ receives the GitHub token.
   [leads.go](engine/capture/leads.go). The review loop in
   [review.go](harness/review.go) tracks inspection progress.
 - Change provider configuration in [client.go](harness/client.go), presets
-  in [the generator](../scripts/providers/main.go) and stream handling in
-  [worker.ts](harness/worker.ts). [ChatGPT exchanges](harness/chatgpt.ts) run separately
-  with [locked session storage](store/config/plan.go). Rebuild the embedded JS with `./x worker`.
+  in [the generator](../scripts/providers/main.go), turns and retries in
+  [provider.go](harness/provider.go), request bodies in [transport.go](harness/transport.go)
+  and what stays in the transcript in [history.go](harness/history.go).
+  [ChatGPT sign-in](harness/chatgpt.go) uses [locked session storage](store/config/plan.go).
 - Register tools in [tools.go](harness/tools/tools.go). Search windows and patch
   numbering live in [search.go](engine/capture/search.go) and [diff.go](engine/capture/diff.go).
   Follow function references in [references.go](engine/capture/references.go).

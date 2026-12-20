@@ -2,112 +2,127 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
+	"aro.computer/ai/chatgpt"
 	"github.com/arocomputer/diffuse/src/store/config"
 )
-
-type planReply struct {
-	Account config.Plan
-	Models  []string
-	Revoked bool
-	URL     string
-	Retry   bool
-}
 
 // LoginPrompt reads a masked redirect until the browser completes sign-in or the
 // context expires. An empty link asks for a corrected paste on the same attempt.
 type LoginPrompt func(ctx context.Context, link string) (string, error)
 
-func runPlanWorker(ctx context.Context, action string, p config.Plan, prompt LoginPrompt) (planReply, error) {
-	bun, err := bunPath()
+// planError hides the service's own text, which can quote a credential.
+func planError(action string) error {
+	return errors.New("could not complete ChatGPT " + action + ". Try 'diffuse login chatgpt' again")
+}
+
+func planContext(ctx context.Context) context.Context {
+	return chatgpt.WithHTTPClient(ctx, &http.Client{Transport: transport})
+}
+
+func planAccount(p config.Plan) chatgpt.Account {
+	return chatgpt.Account{
+		ClientID: p.Client, Subject: p.Subject, AccessToken: p.Access,
+		RefreshToken: p.Refresh, ExpiresAt: p.Expires, Scopes: p.Scopes,
+	}
+}
+
+// grant applies a new session to p. It refuses one that belongs to another account.
+func grant(p config.Plan, a chatgpt.Account) (config.Plan, bool) {
+	if a.AccessToken == "" || a.RefreshToken == "" || a.ExpiresAt <= time.Now().UnixMilli() || a.Subject == "" || a.ClientID == "" ||
+		p.Client != "" && (a.ClientID != p.Client || a.Subject != p.Subject) {
+		return p, false
+	}
+	p.Client, p.Subject, p.Access, p.Refresh = a.ClientID, a.Subject, a.AccessToken, a.RefreshToken
+	p.Expires, p.Scopes = a.ExpiresAt, a.Scopes
+	return p, true
+}
+
+// signIn waits for the browser or a pasted address. A bad paste leaves the
+// original listener and exchange active.
+func signIn(ctx context.Context, p config.Plan, prompt LoginPrompt) (chatgpt.Account, error) {
+	options := chatgpt.Options{App: "Diffuse", HostID: p.Host}
+	if p.Client != "" {
+		previous := planAccount(p)
+		options.Previous = &previous
+	}
+	attempt, err := chatgpt.Begin(options)
 	if err != nil {
-		return planReply{}, err
+		return chatgpt.Account{}, planError("login")
 	}
-	ctx, stop := context.WithCancel(ctx)
-	defer stop()
-	w, err := launch(ctx, bun)
-	if err != nil {
-		return planReply{}, err
-	}
-	defer w.close()
-	failed := errors.New("could not complete ChatGPT " + action + ". Try 'diffuse login chatgpt' again")
-	if json.NewEncoder(w.input).Encode(map[string]any{"plan": map[string]any{"action": action, "account": p}}) != nil {
-		return planReply{}, failed
-	}
-	read := func() (r planReply, ok bool) {
-		ok = w.output.Scan() && json.Unmarshal(w.output.Bytes(), &r) == nil
-		return
-	}
-	r, ok := read()
-	if action == "login" {
-		if !ok || !strings.HasPrefix(r.URL, "https://auth.openai.com/api/accounts/authorize?") || strings.ContainsAny(r.URL, "\r\n\x1b") {
-			return planReply{}, failed
+	defer attempt.Close()
+	redirect := fmt.Sprintf("http://127.0.0.1:%d/auth/callback?", attempt.Port)
+	for link := attempt.URL; ; link = "" {
+		address, landed, err := awaitCallback(ctx, attempt.Callback, prompt, link)
+		if err != nil {
+			return chatgpt.Account{}, err
 		}
-		link := r.URL
-		for {
-			waiting, cancel := context.WithCancel(ctx)
-			done := make(chan struct{})
-			go func() {
-				r, ok = read()
-				cancel()
-				close(done)
-			}()
-			address, err := prompt(waiting, link)
-			if waiting.Err() == nil {
-				if err == nil && json.NewEncoder(w.input).Encode(address) != nil {
-					err = failed
-				}
-				if err != nil {
-					stop()
-					<-done
-					return planReply{}, err
-				}
-			}
-			<-done
-			if !ok || !r.Retry {
-				break
-			}
-			link = ""
+		if !landed && !strings.HasPrefix(strings.TrimSpace(address), redirect) {
+			continue
 		}
-	}
-	if !ok {
-		return planReply{}, failed
-	}
-	if action != "logout" {
-		a := &r.Account
-		if a.Access == "" || a.Refresh == "" || a.Expires <= time.Now().UnixMilli() || a.Subject == "" || a.Client == "" ||
-			p.Client != "" && (a.Client != p.Client || a.Subject != p.Subject) {
-			return planReply{}, failed
+		account, err := attempt.Finish(ctx, address)
+		var correctable *chatgpt.CallbackError
+		if !landed && errors.As(err, &correctable) {
+			continue
 		}
-		a.Host = p.Host
-		if action == "refresh" {
-			a.Models = p.Models
+		if err != nil {
+			return chatgpt.Account{}, planError("login")
 		}
+		return account, nil
 	}
-	return r, nil
+}
+
+// awaitCallback cancels the prompt when the browser returns first. It waits for
+// the prompt to finish so that only one reader ever owns the terminal.
+func awaitCallback(ctx context.Context, callback <-chan string, prompt LoginPrompt, link string) (address string, landed bool, err error) {
+	waiting, cancel := context.WithCancel(ctx)
+	defer cancel()
+	arrived := make(chan string, 1)
+	go func() {
+		defer close(arrived)
+		select {
+		case address := <-callback:
+			arrived <- address
+			cancel()
+		case <-waiting.Done():
+		}
+	}()
+	address, err = prompt(waiting, link)
+	cancel()
+	if browser, ok := <-arrived; ok {
+		return browser, true, nil
+	}
+	return address, false, err
 }
 
 // LoginChatGPT saves the grant before selecting from the account's visible models.
 func LoginChatGPT(ctx context.Context, prompt LoginPrompt, preferred string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(planContext(ctx), 5*time.Minute)
 	defer cancel()
 	var models []string
 	err := config.AuthorizePlan(ctx, func(p *config.Plan) error {
-		r, err := runPlanWorker(ctx, "login", *p, prompt)
+		account, err := signIn(ctx, *p, prompt)
 		if err != nil {
 			return err
 		}
-		*p = r.Account
-		for _, slug := range r.Models {
-			if config.HostedModelID(config.ChatGPT + "/" + slug) {
-				models = append(models, slug)
+		next, ok := grant(*p, account)
+		if !ok {
+			return planError("login")
+		}
+		// The grant is worth saving even if its models can't be listed yet.
+		visible, _ := chatgpt.Models(ctx, account.AccessToken, "")
+		for _, m := range visible {
+			if config.HostedModelID(config.ChatGPT + "/" + m.Slug) {
+				models = append(models, m.Slug)
 			}
 		}
-		p.Models = models
+		next.Models = models
+		*p = next
 		return nil
 	})
 	if err != nil {
@@ -134,32 +149,33 @@ func LogoutChatGPT() (bool, error) {
 	if key, _, err := settings.Credential(); err != nil || key == "" {
 		return err == nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(planContext(context.Background()), 45*time.Second)
 	defer cancel()
 	revoked := true
 	err := config.UpdatePlan(ctx, func(p *config.Plan) error {
-		if p.Refresh != "" {
-			r, _ := runPlanWorker(ctx, "logout", *p, nil)
-			revoked = r.Revoked
-		}
+		revoked = chatgpt.Revoke(ctx, planAccount(*p), "")
 		*p = config.Plan{Host: p.Host, Client: p.Client, Subject: p.Subject}
 		return nil
 	})
 	return revoked, err
 }
 
+// planKey returns an access token that outlives the review, renewing it under
+// the account lock because the refresh token rotates.
 func planKey(ctx context.Context, budget time.Duration) (string, error) {
+	ctx = planContext(ctx)
 	var key string
 	err := config.UpdatePlan(ctx, func(p *config.Plan) error {
 		if p.Access == "" {
 			return errors.New("run 'diffuse login chatgpt' to sign in")
 		}
 		if p.Expires <= time.Now().Add(budget+time.Minute).UnixMilli() {
-			r, err := runPlanWorker(ctx, "refresh", *p, nil)
-			if err != nil {
-				return err
+			account, err := chatgpt.Refresh(ctx, planAccount(*p), "")
+			next, ok := grant(*p, account)
+			if err != nil || !ok {
+				return planError("refresh")
 			}
-			*p = r.Account
+			*p = next
 		}
 		key = p.Access
 		return nil
