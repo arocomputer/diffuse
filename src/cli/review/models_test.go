@@ -73,3 +73,13 @@ func TestConflictingOrUnattributedAuthorsKeepTheReviewer(t *testing.T) {
 		t.Fatal("conflicting trailer")
 	}
 }
+
+func TestClaudeReviewsStayLocal(t *testing.T) {
+	s := config.Settings{Provider: config.Claude}
+	if err := (options{publish: true}).allows(s); err == nil {
+		t.Fatal("a published review used the operator's Claude sign-in")
+	}
+	if err := (options{}).allows(s); err != nil {
+		t.Fatal(err)
+	}
+}

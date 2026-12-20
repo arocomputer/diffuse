@@ -19,7 +19,7 @@ const maxKeyBytes = 8192
 // share an environment variable can still have different billing accounts.
 func (s Settings) KeyPath() (string, error) {
 	p, ok := Find(s.Provider)
-	if !ok || p.Local || s.Endpoint != p.Endpoint || s.APIKeyEnv != p.KeyEnv {
+	if !ok || p.Local || p.ID == Claude || s.Endpoint != p.Endpoint || s.APIKeyEnv != p.KeyEnv {
 		return "", nil
 	}
 	dir, err := home.Dir()
@@ -169,6 +169,9 @@ func (s Settings) updateKey(key string) error {
 func (s Settings) Credential() (key, source string, err error) {
 	if s.Provider == ChatGPT {
 		return s.planCredential()
+	}
+	if s.Provider == Claude {
+		return "", "your Claude Code sign-in", nil
 	}
 	if key = os.Getenv(s.APIKeyEnv); key != "" {
 		if s.Provider == "opencode-go" && !ValidKey(key) {

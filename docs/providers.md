@@ -6,6 +6,7 @@ Run `diffuse login` for a menu, or name a provider.
 | What you have | What to run |
 | --- | --- |
 | A ChatGPT plan | `diffuse login chatgpt` |
+| A Claude plan, through Claude Code | `diffuse login claude` |
 | An API key | `diffuse login openai`, `diffuse login anthropic` or [another provider](#api-keys) |
 | An OpenCode plan | `diffuse login opencode` |
 | A model on your own computer | [Set up a local server](#local-models) |
@@ -35,6 +36,28 @@ link. Your first sign-in selects the first model your plan lists.
 You can [choose another model](models.md).
 
 `diffuse logout chatgpt` asks OpenAI to revoke the session and clears the saved tokens.
+
+## Claude
+
+If you use Claude Code, Diffuse can review through it with the account it's signed in to.
+
+```sh
+diffuse login claude
+```
+
+If Claude Code is signed out, this starts its own sign-in first.
+
+Diffuse runs the `claude` program on your `PATH`, version 2.1.300 or later. Reviews look the
+same as with any other provider and count toward that account's usage. Diffuse never
+sees the sign-in. `claude auth logout` ends it.
+
+Claude gets only Diffuse's review tools. It can't open your files, run commands or use your
+Claude Code settings, and the review isn't saved in your Claude history.
+
+This works only for reviews you start yourself. Posting to GitHub and
+[automatic reviews](machine.md) need another provider. Anthropic decides
+[what a Claude plan covers](https://code.claude.com/docs/en/legal-and-compliance). If you
+have an API key, use `diffuse login anthropic` instead.
 
 ## API keys
 
@@ -121,7 +144,7 @@ diffuse doctor --online openai
 
 The first command checks your setup offline. The second asks the provider whether
 your key works. Neither sends code or runs a model. A successful check doesn't
-guarantee access to a particular model. Only the offline check works for ChatGPT,
+guarantee access to a particular model. Only the offline check works for ChatGPT and Claude,
 local servers and custom URLs.
 
 | Response | What to check |

@@ -45,6 +45,9 @@ The model can read, search and compare the captured code, and report what it fin
 no shell, can't edit a file and can't run your project. Diffuse ignores your repository's hooks,
 filters and agent settings.
 
+[Claude](providers.md#claude) has the same limits. Claude Code also adds a little
+text of its own, such as your operating system and the date.
+
 [Browser checks](browser.md) are the exception, and only run when you add `--site`. They open
 pages from your test site, which can run their own scripts.
 

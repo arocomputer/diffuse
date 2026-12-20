@@ -164,7 +164,7 @@ func TestChatGPTSubscriptionUsesRotatedGrantForNamespacedTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, err := conv.next(t.Context(), &engine.Stats{})
+	reply, err := conv.next(t.Context(), update{}, &engine.Stats{})
 	if err != nil || len(reply.Calls) != 1 || reply.Calls[0].Name != "read" {
 		t.Fatalf("plan tool call: %v", err)
 	}

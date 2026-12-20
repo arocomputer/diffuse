@@ -15,6 +15,7 @@ func TestModelChoicesRespectProviderBoundaries(t *testing.T) {
 		}
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "fixture")
+	t.Setenv("PATH", "") // An installed claude counts as connected.
 	saved := []string{"opencode-go"}
 	const model = "opencode-go/group/model"
 	s := config.Settings{Provider: "anthropic", Models: []string{"opencode/other", model}}

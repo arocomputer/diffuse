@@ -92,7 +92,8 @@ without remotes. They read no `.env`, call no provider and fetch nothing.
   unread files, empty files, oversized lines, withheld files and unfinished
   sessions. They also check that the event log survives an interruption.
 - `harness` exercises all three protocols with simulated replies, including
-  interrupted streams and ChatGPT sign-in. Tests check measured coverage, the
+  interrupted streams and ChatGPT sign-in. Claude provider tests use the test binary
+  as a stand-in `claude` program. Tests check measured coverage, the
   numbered initial diff and row limits, first-turn findings, parallel inspection
   order, stable prompt prefixes, one-time hints, citation refusals,
   compaction before eviction and inspection loops. Tests also cover PR

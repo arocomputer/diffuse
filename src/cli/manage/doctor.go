@@ -56,7 +56,7 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 	var err error
 	if flags.NArg() == 1 {
 		p, ok := config.Find(flags.Arg(0))
-		if !ok || p.Local || p.ID == config.ChatGPT {
+		if !ok || p.Local || p.ID == config.ChatGPT || p.ID == config.Claude {
 			fmt.Fprintln(stderr, "diffuse doctor: choose an API key provider")
 			return 2
 		}
@@ -99,13 +99,16 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 	key, detail, keyErr := profile.Credential()
 	client, err := harness.FromSettings(profile, key)
 	checks = append(checks, check{Name: "endpoint and model", OK: err == nil, Detail: cmp.Or(errorText(err), term.Text(profile.Endpoint)+", model "+term.Text(profile.Model))})
+	if profile.Provider == config.Claude && keyErr == nil {
+		detail, keyErr = harness.CheckAgent(context.Background())
+	}
 	if keyErr != nil {
 		detail = keyErr.Error()
-	} else if key == "" && !profile.NeedsKey() {
+	} else if key == "" && !profile.NeedsKey() && profile.Provider != config.Claude {
 		detail += " (fine for a local server)"
 	}
 	name := "api key"
-	if profile.Provider == config.ChatGPT {
+	if profile.Provider == config.ChatGPT || profile.Provider == config.Claude {
 		name = "subscription"
 	}
 	checks = append(checks, check{Name: name, OK: keyErr == nil && (key != "" || !profile.NeedsKey()), Detail: detail})
@@ -218,7 +221,7 @@ func printChecks(t *term.Term, checks []check, profile config.Settings, noKey bo
 				detail = strings.ReplaceAll(detail, ", ", " · ")
 			case "api key", "subscription":
 				label = "Account"
-				if check.OK && noKey {
+				if check.OK && noKey && profile.Provider != config.Claude {
 					detail = "Local · no key required"
 				}
 			case "provider access":

@@ -84,5 +84,6 @@ Configure one [model endpoint](architecture.md#provider-protocols) at a time.
 Diffuse handles Responses, Chat Completions or Messages over streaming HTTP.
 Each protocol gets five core tools plus `recheck` when earlier findings are present.
 The operator can also enable [browser reproduction](../browser.md). [ChatGPT sign-in](../providers.md#chatgpt)
-runs separately from review. There is no external coding agent, executable
-override or general shell.
+runs separately from review. [Claude](architecture.md#claude)
+runs the operator's `claude` program with these tools and nothing else. There is no
+executable override or general shell.

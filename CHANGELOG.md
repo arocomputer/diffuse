@@ -17,6 +17,11 @@ each heading's colour, so keep to this shape.
 
 Shorter follow-up reviews
 
+### New
+
+- Review with Claude Code and the account it's signed in to. Run `diffuse login claude`. It works
+  for reviews you start yourself, and Claude can use only Diffuse's review tools.
+
 ### Improved
 
 - Reviews no longer need Bun. Git is the only other program to install, and a review starts without

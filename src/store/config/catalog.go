@@ -109,7 +109,11 @@ func saveCatalog(r io.Reader) (int, error) {
 		if p.Local || p.ID == ChatGPT {
 			continue
 		}
-		for id, m := range catalog[p.ID].Models {
+		source := p.ID
+		if source == Claude {
+			source = "anthropic"
+		}
+		for id, m := range catalog[source].Models {
 			full := p.ID + "/" + id
 			text := slices.Contains(m.Modalities.Input, "text") && slices.Contains(m.Modalities.Output, "text")
 			if !text || !m.Tools || m.Status == "deprecated" {

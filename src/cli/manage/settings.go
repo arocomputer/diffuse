@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -166,6 +167,9 @@ func accountMenu(pick picker, disconnect bool, out, stderr io.Writer) error {
 	if provider == config.ChatGPT {
 		_, err := signInChatGPT(stderr, "")
 		return err
+	}
+	if provider == config.Claude {
+		return connectClaude(stderr, false)
 	}
 	profile, err := (config.Settings{Provider: provider}).Resolve()
 	if err != nil {
@@ -414,6 +418,10 @@ func modelChoices(s config.Settings, saved []string, models []config.Model, mult
 		connected[p.ID] = os.Getenv(p.KeyEnv) != "" || slices.Contains(saved, p.ID)
 		if p.ID == s.Provider && s.APIKeyEnv != "" && s.APIKeyEnv != p.KeyEnv {
 			connected[p.ID] = os.Getenv(s.APIKeyEnv) != ""
+		}
+		if p.ID == config.Claude {
+			_, err := exec.LookPath("claude")
+			connected[p.ID] = err == nil
 		}
 		if p.Model != "" {
 			entries[p.ID+"/"+p.Model] = "Built-in · tools"

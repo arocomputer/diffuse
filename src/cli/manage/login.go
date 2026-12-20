@@ -2,6 +2,7 @@ package manage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -46,7 +47,8 @@ func account(command string, args []string, out, stderr io.Writer) int {
 		usage += `Sign in and set the default provider.
 
   chatgpt    Browser sign-in, including over SSH
-  API key    ` + strings.Join(loginChoices()[1:], ", ") + `
+  claude     Your own Claude Code program and its sign-in
+  API key    ` + strings.Join(loginChoices()[2:], ", ") + `
 
 Use opencode to choose Zen or Go, or skip the menu with opencode-zen or opencode-go.
 
@@ -182,7 +184,12 @@ func login(path string, current config.Settings, id string, out, stderr io.Write
 		fmt.Fprintln(stderr, "diffuse login:", err)
 		return 2
 	}
-	if id != config.ChatGPT {
+	if id == config.Claude {
+		if err := connectClaude(stderr, offline); err != nil {
+			fmt.Fprintln(stderr, "diffuse login:", err)
+			return 1
+		}
+	} else if id != config.ChatGPT {
 		if err := enterKey(resolved, stderr, offline); err != nil {
 			fmt.Fprintln(stderr, "diffuse login:", err)
 			return 1
@@ -197,7 +204,7 @@ func login(path string, current config.Settings, id string, out, stderr io.Write
 	}
 	t := term.New(out)
 	t.OK("Connected", reviewerLabel(t, resolved))
-	if offline && id != "opencode" {
+	if offline && id != "opencode" && id != config.Claude {
 		fmt.Fprintln(out, "Run 'diffuse doctor --online' to verify provider access.")
 	}
 	return 0
@@ -230,6 +237,10 @@ func logout(id string, out, stderr io.Writer) int {
 		}
 		return 0
 	}
+	if id == config.Claude {
+		fmt.Fprintln(stderr, "diffuse logout: Claude Code keeps this sign-in. Run 'claude auth logout' to end it everywhere.")
+		return 2
+	}
 	if path, err := s.KeyPath(); err != nil {
 		fmt.Fprintln(stderr, "diffuse logout:", err)
 		return 1
@@ -246,6 +257,31 @@ func logout(id string, out, stderr io.Writer) int {
 		fmt.Fprintln(out, s.APIKeyEnv+" is still set.")
 	}
 	return 0
+}
+
+// connectClaude checks the operator's own sign-in and, unless offline, hands the
+// terminal to Claude Code when there is none. Diffuse never reads the sign-in.
+func connectClaude(stderr io.Writer, offline bool) error {
+	t := term.New(stderr)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer cancel()
+	check := func() (string, error) {
+		stop := t.Working("Checking Claude Code")
+		defer stop()
+		return harness.CheckAgent(ctx)
+	}
+	status, err := check()
+	if errors.Is(err, harness.ErrSignedOut) && !offline {
+		t.Say("%s  %s", t.Bold("Claude Code"), t.Dim("Starting its own sign-in"))
+		if err := harness.SignInAgent(ctx, os.Stdin, stderr); err != nil {
+			return err
+		}
+		status, err = check()
+	}
+	if err == nil {
+		t.OK(status, "")
+	}
+	return err
 }
 
 func signInChatGPT(stderr io.Writer, preferred string) (string, error) {

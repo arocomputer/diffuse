@@ -108,6 +108,9 @@ func (s Settings) validate() error {
 	if s.Provider == ChatGPT && s.APIKeyEnv != "" {
 		return errors.New("ChatGPT uses diffuse login chatgpt and cannot take an API key")
 	}
+	if s.Provider == Claude && s.APIKeyEnv != "" {
+		return errors.New("The Claude provider uses your Claude Code sign-in and cannot take an API key")
+	}
 	if s.APIKeyEnv != "" && !envName.MatchString(s.APIKeyEnv) {
 		return errors.New("invalid apiKeyEnv")
 	}
@@ -141,8 +144,12 @@ func Current() (Settings, error) {
 	return settings.Resolve()
 }
 
-// NeedsKey permits anonymous access only to a loopback provider.
+// NeedsKey permits anonymous access only to a loopback provider. Claude
+// Code signs in by itself.
 func (s Settings) NeedsKey() bool {
+	if s.Provider == Claude {
+		return false
+	}
 	u, err := url.Parse(s.Endpoint)
 	return err != nil || !net.ParseIP(u.Hostname()).IsLoopback()
 }
@@ -157,7 +164,7 @@ func (s Settings) Resolve() (Settings, error) {
 		s.APIKeyEnv = cmp.Or(s.APIKeyEnv, preset.KeyEnv)
 		s.Model = cmp.Or(s.Model, preset.Model)
 	}
-	if s.Provider != ChatGPT {
+	if s.Provider != ChatGPT && s.Provider != Claude {
 		s.APIKeyEnv = cmp.Or(s.APIKeyEnv, DefaultAPIKeyEnv)
 	}
 	if s.Provider == ChatGPT && s.Model == "" {

@@ -54,6 +54,7 @@ of the harness.
   in [the generator](../scripts/providers/main.go), turns and retries in
   [provider.go](harness/provider.go), request bodies in [transport.go](harness/transport.go)
   and what stays in the transcript in [history.go](harness/history.go).
+  [agent.go](harness/agent.go) runs the Claude provider in their place.
   [ChatGPT sign-in](harness/chatgpt.go) uses [locked session storage](store/config/plan.go).
 - Register tools in [tools.go](harness/tools/tools.go). Search windows and patch
   numbering live in [search.go](engine/capture/search.go) and [diff.go](engine/capture/diff.go).

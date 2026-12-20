@@ -15,7 +15,7 @@ func TestTheTableIsWellFormed(t *testing.T) {
 			t.Errorf("%q: duplicate or incomplete entry", p.ID)
 		}
 		seen[p.ID] = true
-		if p.Protocol != "chat" && p.Protocol != "messages" && p.Protocol != "responses" {
+		if p.Protocol != "chat" && p.Protocol != "messages" && p.Protocol != "responses" && p.ID != Claude {
 			t.Errorf("%s: protocol %q", p.ID, p.Protocol)
 		}
 		u, err := url.Parse(p.Endpoint)
@@ -24,7 +24,7 @@ func TestTheTableIsWellFormed(t *testing.T) {
 		if !secure && !(p.Local && loopback) {
 			t.Errorf("%s: endpoint %q must be https, or loopback http for a local server", p.ID, p.Endpoint)
 		}
-		if (p.Local || p.ID == ChatGPT) == (p.KeyEnv != "") {
+		if (p.Local || p.ID == ChatGPT || p.ID == Claude) == (p.KeyEnv != "") {
 			t.Errorf("%s: unexpected key variable for this provider", p.ID)
 		}
 		if p.KeyEnv != "" && !keyName.MatchString(p.KeyEnv) {

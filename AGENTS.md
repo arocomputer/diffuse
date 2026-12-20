@@ -22,6 +22,7 @@ Licensed under Apache-2.0 (Copyright 2026 Fischer Hunt).
 | Change the first model message | `src/harness/brief.go` |
 | Change the review loop | `src/harness/review.go` |
 | Change how a turn is sent or replayed | `src/harness/provider.go`, `transport.go` and `history.go` |
+| Change how the Claude provider runs | `src/harness/agent.go` |
 | Change review tools | `src/harness/tools/` |
 | Drive a disposable test site | [browser guide](docs/browser.md) and `src/harness/tools/browser.go` |
 | Publish findings on a PR | `src/publish/github/` |

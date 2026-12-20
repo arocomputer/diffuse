@@ -38,7 +38,7 @@ var catalog = []command{
 	}},
 	{"login", "sign in and select a provider", []string{"--offline", "--list", "--migrate"}, append(config.LoginProviders(), "opencode-zen"), nil},
 	{"logout", "sign out of a provider", nil, append(config.LoginProviders(), "opencode-zen"), nil},
-	{"doctor", "check the reviewer works", []string{"--format", "--online"}, config.LoginProviders()[1:], nil},
+	{"doctor", "check the reviewer works", []string{"--format", "--online"}, config.LoginProviders()[2:], nil},
 	{"update", "update Diffuse", []string{"--check"}, nil, nil},
 	{"uninstall", "remove reviews, keys, cache and config with --all", []string{"--dry-run", "--all", "--yes"}, nil, nil},
 	{"paths", "show where Diffuse keeps things", nil, nil, nil},
