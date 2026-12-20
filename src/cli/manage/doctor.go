@@ -56,7 +56,7 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 	var err error
 	if flags.NArg() == 1 {
 		p, ok := config.Find(flags.Arg(0))
-		if !ok || p.Local || p.ID == config.ChatGPT || p.ID == config.Claude {
+		if !ok || p.Local || p.Subscription {
 			fmt.Fprintln(stderr, "diffuse doctor: choose an API key provider")
 			return 2
 		}
@@ -85,7 +85,8 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() == 0 {
 		repos, registrationErr = runner.Repositories(dir)
 	}
-	canVerify := profile.Provider != config.ChatGPT && profile.NeedsKey() && profile.Provider != config.Custom && profile.Provider != "opencode"
+	provider, _ := config.Find(profile.Provider)
+	canVerify := !provider.Subscription && profile.NeedsKey() && profile.Provider != config.Custom && profile.Provider != "opencode"
 	if *online && !canVerify && len(repos) == 0 {
 		fmt.Fprintln(stderr, "diffuse doctor: --online requires a provider with an API key verification endpoint")
 		return 2
@@ -99,16 +100,16 @@ func doctor(args []string, stdout, stderr io.Writer) int {
 	key, detail, keyErr := profile.Credential()
 	client, err := harness.FromSettings(profile, key)
 	checks = append(checks, check{Name: "endpoint and model", OK: err == nil, Detail: cmp.Or(errorText(err), term.Text(profile.Endpoint)+", model "+term.Text(profile.Model))})
-	if profile.Provider == config.Claude && keyErr == nil {
+	if provider.External && keyErr == nil {
 		detail, keyErr = harness.CheckAgent(context.Background())
 	}
 	if keyErr != nil {
 		detail = keyErr.Error()
-	} else if key == "" && !profile.NeedsKey() && profile.Provider != config.Claude {
+	} else if key == "" && !profile.NeedsKey() && !provider.External {
 		detail += " (fine for a local server)"
 	}
 	name := "api key"
-	if profile.Provider == config.ChatGPT || profile.Provider == config.Claude {
+	if provider.Subscription {
 		name = "subscription"
 	}
 	checks = append(checks, check{Name: name, OK: keyErr == nil && (key != "" || !profile.NeedsKey()), Detail: detail})
@@ -221,7 +222,7 @@ func printChecks(t *term.Term, checks []check, profile config.Settings, noKey bo
 				detail = strings.ReplaceAll(detail, ", ", " · ")
 			case "api key", "subscription":
 				label = "Account"
-				if check.OK && noKey && profile.Provider != config.Claude {
+				if p, _ := config.Find(profile.Provider); check.OK && noKey && !p.External {
 					detail = "Local · no key required"
 				}
 			case "provider access":

@@ -107,6 +107,7 @@ func (p *Prepared) Request() report.Request {
 	r := p.snapshot.Request
 	r.ChangedFiles = append([]string(nil), r.ChangedFiles...)
 	r.ExcludedFiles = append([]string(nil), r.ExcludedFiles...)
+	r.AgentFiles = append([]string(nil), r.AgentFiles...)
 	r.Lines = append([]report.ChangedLine(nil), r.Lines...)
 	r.ScopedGuidance = append([]report.DirectoryGuide(nil), r.ScopedGuidance...)
 	r.Feedback = append([]report.Feedback(nil), r.Feedback...)

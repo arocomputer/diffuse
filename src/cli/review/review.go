@@ -23,7 +23,7 @@ import (
 	"github.com/arocomputer/diffuse/src/harness"
 	"github.com/arocomputer/diffuse/src/publish/github"
 	"github.com/arocomputer/diffuse/src/store/config"
-	"github.com/arocomputer/diffuse/src/store/reviews"
+	"github.com/arocomputer/diffuse/src/store/sessions"
 )
 
 // Run dispatches reviews and their history with the command name in args[0].
@@ -108,7 +108,7 @@ func Pull(ctx context.Context, directory, base string, target github.Target, sel
 // allows keeps the operator's personal Claude sign-in out of published and
 // automatic reviews.
 func (o options) allows(s config.Settings) error {
-	if o.publish && s.Provider == config.Claude {
+	if p, _ := config.Find(s.Provider); o.publish && p.External {
 		return errors.New("The Claude provider works for local reviews only. Use another provider to publish")
 	}
 	return nil
@@ -254,7 +254,7 @@ func execute(ctx context.Context, opts options, target github.Target, stdout, st
 		digest += "+verification:" + verifier.Profile().Digest
 	}
 	link := target.PullRequestURL(request.Identity.HeadSHA)
-	scope := reviews.Scope{Working: opts.working, NoLocal: opts.noLocal, Base: opts.base, Deny: opts.deny, Provider: selected.Provider, Automatic: opts.publish}
+	scope := sessions.Scope{Working: opts.working, NoLocal: opts.noLocal, Base: opts.base, Deny: opts.deny, Provider: selected.Provider, Automatic: opts.publish}
 	if len(input.Disclosure.PriorDeny) > 0 {
 		scope.Deny = append(scope.Deny, input.Disclosure.PriorDeny...)
 		slices.Sort(scope.Deny)
@@ -271,7 +271,7 @@ func execute(ctx context.Context, opts options, target github.Target, stdout, st
 		digest += "\x00parent:" + opts.prior.ID
 	}
 	digest += fmt.Sprintf("\x00branch:%s\x00working:%t\x00no-local:%t\x00pr:%s", scope.Branch, scope.Working, scope.NoLocal, link)
-	id := reviews.ID(request, digest)
+	id := sessions.ID(request, digest)
 	store, err := historyStore(ctx, opts.directory, &scope)
 	if err == nil && !opts.publish && t.Interactive() && term.Interactive() && os.Getenv("CI") == "" {
 		if saved, ok := unchanged(store, id, opts.prior, request); ok {

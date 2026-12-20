@@ -15,15 +15,15 @@ import (
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
 	"github.com/arocomputer/diffuse/src/store/home"
-	"github.com/arocomputer/diffuse/src/store/reviews"
+	"github.com/arocomputer/diffuse/src/store/sessions"
 )
 
-func localStore(ctx context.Context) (*reviews.Store, error) {
+func localStore(ctx context.Context) (*sessions.Store, error) {
 	root, _, err := capture.Locate(ctx, ".")
 	if err != nil {
 		return nil, err
 	}
-	return reviews.Open(root)
+	return sessions.Open(root)
 }
 
 func (o *options) local(ctx context.Context, input *engine.Preparation) error {
@@ -77,7 +77,7 @@ func personal(ctx context.Context, input *engine.Preparation) error {
 	return nil
 }
 
-func priorFindings(input *engine.Preparation, record *reviews.Record) error {
+func priorFindings(input *engine.Preparation, record *sessions.Record) error {
 	if record == nil {
 		return nil
 	}

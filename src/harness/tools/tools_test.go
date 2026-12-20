@@ -189,6 +189,26 @@ func TestCompletedBecomesPartialWhenAFileWasWithheld(t *testing.T) {
 	reject(t, s, "report", strings.Replace(finding, `"code.go"`, `".env"`, 1), ".env was withheld from this review")
 }
 
+func TestWithheldAgentFilesLeaveAReviewCompleted(t *testing.T) {
+	end := `{"new_findings":0,"outcome":"completed","reason":"","title":"Update the example behavior","summary":"Changes add."}`
+	request, source := toolsChange()
+	request.ChangedFiles = append(request.ChangedFiles, "CLAUDE.md")
+	request.ExcludedFiles, request.AgentFiles = []string{"CLAUDE.md"}, []string{"CLAUDE.md"}
+	s := NewSession(source, request, nil)
+	accept(t, s, "read", `{"side":"head","path":"code.go","start":1,"count":200}`)
+	accept(t, s, "read", `{"side":"base","path":"gone.go","start":1,"count":200}`)
+	accept(t, s, "finish", end)
+	if rep := s.Report(); rep.Outcome != report.Completed || report.Validate(request, rep) != nil {
+		t.Fatalf("report = %+v, %v", rep, report.Validate(request, rep))
+	}
+	request.ChangedFiles, request.Lines = []string{"CLAUDE.md"}, nil
+	s = NewSession(source, request, nil)
+	accept(t, s, "finish", end)
+	if rep := s.Report(); rep.Outcome != report.Partial || report.Validate(request, rep) != nil {
+		t.Fatalf("nothing was reviewed: %+v", rep)
+	}
+}
+
 func TestFinishRefusalsNameEverythingAndASecondFinishAbandonsTheRejectedReport(t *testing.T) {
 	request, source := toolsChange()
 	s := NewSession(source, request, nil)

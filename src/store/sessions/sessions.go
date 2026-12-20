@@ -1,5 +1,5 @@
 // Package reviews stores private review records and tool logs by repository.
-package reviews
+package sessions
 
 import (
 	"encoding/json"

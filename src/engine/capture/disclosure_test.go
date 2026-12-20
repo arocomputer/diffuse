@@ -145,3 +145,21 @@ func TestDisclosureSeparatesRepositoryRulesFromPrivateDiffuseFiles(t *testing.T)
 		t.Fatal(out, exclusions, err)
 	}
 }
+
+func TestDisclosureSeparatesAgentFilesFromOtherExclusions(t *testing.T) {
+	files := map[string]File{}
+	names := []string{".env", "CLAUDE.md", "a.go"}
+	for _, name := range names {
+		files[name] = File{Mode: "100644", Content: []byte("x\n")}
+	}
+	input := Snapshot{Request: report.Request{ChangedFiles: names}, Files: files}
+	for _, test := range []struct {
+		deny []string
+		want int
+	}{{nil, 1}, {[]string{"CLAUDE.md"}, 0}} {
+		out, _, err := Disclose(input, Policy{Deny: test.deny})
+		if err != nil || len(out.Request.ExcludedFiles) != 2 || len(out.Request.AgentFiles) != test.want {
+			t.Fatalf("deny %v: %v %v %v", test.deny, out.Request.ExcludedFiles, out.Request.AgentFiles, err)
+		}
+	}
+}

@@ -32,7 +32,9 @@ By default Diffuse doesn't send these.
 - Changed files that aren't text
 
 If either version of a file matches, Diffuse holds back both. If you changed that
-file, the review is partial because the reviewer couldn't read the whole change.
+file, the review is partial because the reviewer couldn't read the whole change. Instructions
+and settings for coding agents are the exception: if the rest was read, the review completes
+and lists them as withheld.
 
 **This isn't a secret scanner.** It can miss a secret in an ordinary file, and it can hold
 back a harmless one. Use [`--exclude-path` and `--allow-path`](reviews.md#keep-files-out)

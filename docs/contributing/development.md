@@ -107,7 +107,7 @@ without remotes. They read no `.env`, call no provider and fetch nothing.
   review without severity, clean reviews and failures. Release update tests
   use a loopback server to check checksums, atomic replacement, read-only
   checks, manual fallbacks and rejected HTTP redirects.
-- Tests for `store/config`, `store/reviews` and `publish/github` cover strict
+- Tests for `store/config`, `store/sessions` and `publish/github` cover strict
   parsing, the record lifecycle and the log beside each record. They check
   that Diffuse creates the summary, edits it in place or replaces it if it
   can't edit it. Duplicate checks count only the publishing bot's markers.

@@ -26,7 +26,7 @@ It doesn't prove the bug is, so read the explanation before you act on it.
 Diffuse tracks which changed lines the model has seen. A review is only
 **completed** once it has been through every one of them. If it ran out of time, or a
 changed file was [held back](privacy.md#what-is-held-back), the review is **partial**
-and says why.
+and says why. Held-back agent instructions, such as `CLAUDE.md`, are listed but don't make it partial.
 
 A completed review with no findings isn't proof that a change is safe. It means the
 reviewer read all of it and reported nothing.

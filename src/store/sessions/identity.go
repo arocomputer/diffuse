@@ -1,4 +1,4 @@
-package reviews
+package sessions
 
 import (
 	"crypto/sha256"

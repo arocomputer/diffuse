@@ -40,6 +40,13 @@ func Validate(request Request, report Report) error {
 		}
 		excluded[file] = true
 	}
+	agent := make(map[string]bool)
+	for _, file := range request.AgentFiles {
+		if !excluded[file] || agent[file] {
+			return fmt.Errorf("invalid or duplicate agent file")
+		}
+		agent[file] = true
+	}
 	for _, line := range request.Lines {
 		if !validPath(line.Path) || line.Line < 1 || files[line.Path] == nil || excluded[line.Path] {
 			return fmt.Errorf("invalid changed-line location")
@@ -64,8 +71,8 @@ func Validate(request Request, report Report) error {
 	}
 	switch report.Outcome {
 	case Completed:
-		if len(covered) != len(files) {
-			return fmt.Errorf("completed review must cover all changed files")
+		if len(covered)+len(agent) != len(files) || len(covered) == 0 && len(agent) > 0 {
+			return fmt.Errorf("completed review must cover all changed files except agent configuration")
 		}
 	case Partial, Failed, Cancelled:
 		if strings.TrimSpace(report.Reason) == "" {

@@ -16,10 +16,10 @@ import (
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/engine/capture"
 	"github.com/arocomputer/diffuse/src/engine/report"
-	"github.com/arocomputer/diffuse/src/store/reviews"
+	"github.com/arocomputer/diffuse/src/store/sessions"
 )
 
-func historyStore(ctx context.Context, directory string, scope *reviews.Scope) (*reviews.Store, error) {
+func historyStore(ctx context.Context, directory string, scope *sessions.Scope) (*sessions.Store, error) {
 	root, _, err := capture.Locate(ctx, directory)
 	if err != nil {
 		return nil, err
@@ -27,10 +27,10 @@ func historyStore(ctx context.Context, directory string, scope *reviews.Scope) (
 	if scope.Repository == "" {
 		scope.Repository = filepath.Base(root)
 	}
-	return reviews.Open(root)
+	return sessions.Open(root)
 }
 
-func finishHistory(store *reviews.Store, stderr io.Writer, id string, result engine.ReviewResult, pullRequestURL string) string {
+func finishHistory(store *sessions.Store, stderr io.Writer, id string, result engine.ReviewResult, pullRequestURL string) string {
 	if store == nil {
 		return ""
 	}
@@ -41,15 +41,15 @@ func finishHistory(store *reviews.Store, stderr io.Writer, id string, result eng
 	return id
 }
 
-func unchanged(store *reviews.Store, id string, prior *reviews.Record, request report.Request) (reviews.Record, bool) {
-	if prior != nil && prior.Result != nil && prior.State == reviews.Completed && prior.Result.Report.Identity == request.Identity {
+func unchanged(store *sessions.Store, id string, prior *sessions.Record, request report.Request) (sessions.Record, bool) {
+	if prior != nil && prior.Result != nil && prior.State == sessions.Completed && prior.Result.Report.Identity == request.Identity {
 		return *prior, true
 	}
 	r, err := store.Get(id)
-	return r, err == nil && r.State == reviews.Completed && r.Result != nil
+	return r, err == nil && r.State == sessions.Completed && r.Result != nil
 }
 
-func reviewName(r reviews.Record) string {
+func reviewName(r sessions.Record) string {
 	if r.Result != nil && r.Result.Report.Title != "" {
 		return oneParagraph(r.Result.Report.Title)
 	}
@@ -62,11 +62,11 @@ func reviewName(r reviews.Record) string {
 	return "Code review"
 }
 
-func working(r reviews.Record) bool {
+func working(r sessions.Record) bool {
 	return r.Scope.Working || r.Scope.Repository == "" && r.Result != nil && r.Result.Report.Identity.BaseSHA == r.HeadSHA
 }
 
-func scopeLabel(s reviews.Scope) string {
+func scopeLabel(s sessions.Scope) string {
 	switch {
 	case s.Working:
 		return "Working tree"
@@ -78,14 +78,14 @@ func scopeLabel(s reviews.Scope) string {
 	return "Committed changes"
 }
 
-func savedView(r reviews.Record, verbose bool) reviewView {
+func savedView(r sessions.Record, verbose bool) reviewView {
 	s := r.Scope
 	s.Working = working(r)
 	return reviewView{Scope: scopeLabel(s), PullRequestURL: r.PullRequestURL, ID: r.ID, Verbose: verbose}
 }
 
-func localResult(r reviews.Record) bool {
-	return r.Result != nil && !r.Scope.Automatic && (r.State == reviews.Completed || r.State == reviews.Partial)
+func localResult(r sessions.Record) bool {
+	return r.Result != nil && !r.Scope.Automatic && (r.State == sessions.Completed || r.State == sessions.Partial)
 }
 
 func canRecheck(rep report.Report) bool {
@@ -101,7 +101,7 @@ func canRecheck(rep report.Report) bool {
 }
 
 // onBranch requires the exact HEAD when a detached or older review lacks branch information.
-func onBranch(ctx context.Context, root, head, branch string, r reviews.Record) bool {
+func onBranch(ctx context.Context, root, head, branch string, r sessions.Record) bool {
 	if r.Scope.Branch == "" {
 		return r.HeadSHA == head
 	}
@@ -109,22 +109,22 @@ func onBranch(ctx context.Context, root, head, branch string, r reviews.Record) 
 }
 
 // chooseRecord offers the latest completed or partial result per thread in this checkout.
-func chooseRecord(out io.Writer, recheck, interactive bool) (reviews.Record, error) {
+func chooseRecord(out io.Writer, recheck, interactive bool) (sessions.Record, error) {
 	ctx := context.Background()
 	root, head, err := capture.Locate(ctx, ".")
 	if err != nil {
-		return reviews.Record{}, err
+		return sessions.Record{}, err
 	}
 	branch := capture.Branch(ctx, root, head)
-	store, err := reviews.Open(root)
+	store, err := sessions.Open(root)
 	if err != nil {
-		return reviews.Record{}, err
+		return sessions.Record{}, err
 	}
 	all, err := store.List(0)
 	if err != nil {
-		return reviews.Record{}, err
+		return sessions.Record{}, err
 	}
-	var candidates []reviews.Record
+	var candidates []sessions.Record
 	var choices []term.Choice
 	seen := map[string]bool{}
 	for _, r := range all {
@@ -144,22 +144,22 @@ func chooseRecord(out io.Writer, recheck, interactive bool) (reviews.Record, err
 	}
 	switch len(candidates) {
 	case 0:
-		return reviews.Record{}, errors.New("no matching findings on this branch. Open diffuse history to browse saved reviews")
+		return sessions.Record{}, errors.New("no matching findings on this branch. Open diffuse history to browse saved reviews")
 	case 1:
 		return candidates[0], nil
 	}
 	t := term.New(out)
 	if !interactive || !t.Interactive() || !term.Interactive() {
-		return reviews.Record{}, errors.New("multiple matching reviews. Choose one in diffuse history or specify a review ID")
+		return sessions.Record{}, errors.New("multiple matching reviews. Choose one in diffuse history or specify a review ID")
 	}
 	i, err := t.Select("Choose a review", choices, 0, os.Stdin)
 	if err != nil {
-		return reviews.Record{}, err
+		return sessions.Record{}, err
 	}
 	return candidates[i], nil
 }
 
-func pickFeedback(out, stderr io.Writer, record *reviews.Record) int {
+func pickFeedback(out, stderr io.Writer, record *sessions.Record) int {
 	t := term.New(out)
 	if !t.Interactive() || !term.Interactive() {
 		fmt.Fprintln(stderr, "Use diffuse review feedback ID NUMBER {accept|dismiss} 'reason' or ID NUMBER clear")

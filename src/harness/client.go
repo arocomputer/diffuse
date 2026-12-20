@@ -150,7 +150,7 @@ func New(cfg Config) (*Client, error) {
 		Verification, VerificationClosing                     string
 		RequestBytes, ResponseBytes, ReceivedBytes, DiffBytes int
 	}{profile, system(), closing, reminder, definitions, tools.Definitions(true, true), verificationPrompt, verificationClosing, maxRequestBytes, maxResponseBytes, maxReceivedBytes, maxDiffBytes})
-	hash := sha256.Sum256(append(data, providerIdentity(cfg.Protocol)...))
+	hash := sha256.Sum256(append(data, behavior()...))
 	profile.Digest = hex.EncodeToString(hash[:])
 	return &Client{config: cfg, profile: profile}, nil
 }

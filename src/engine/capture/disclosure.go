@@ -20,6 +20,8 @@ type Policy struct {
 	PriorDeny []string // Saved exclusions still apply if a file disappears and later returns.
 }
 
+const agentConfiguration = "agent configuration"
+
 // Exclusion records withheld context without quoting sensitive content.
 type Exclusion struct {
 	Path   string `json:"path"`
@@ -73,13 +75,13 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	out := Snapshot{Request: input.Request, Files: map[string]File{}, BaseFiles: map[string]File{}, Diffs: map[string]string{}, GuidanceIgnored: input.GuidanceIgnored}
 	out.Request.ChangedFiles = append([]string(nil), input.Request.ChangedFiles...)
 	out.Request.Lines = nil
-	out.Request.ExcludedFiles = nil
+	out.Request.ExcludedFiles, out.Request.AgentFiles = nil, nil
 	changed := map[string]bool{}
 	for _, name := range input.Request.ChangedFiles {
 		changed[name] = true
 	}
 	var excluded []Exclusion
-	withheld := map[string]bool{}
+	withheld, agent := map[string]bool{}, map[string]bool{}
 	for _, name := range ordered {
 		if !safePath(name) {
 			return Snapshot{}, nil, fmt.Errorf("unsafe disclosure path")
@@ -100,6 +102,7 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 		if reason != "" {
 			excluded = append(excluded, Exclusion{name, reason})
 			withheld[name] = true
+			agent[name] = reason == agentConfiguration
 			if (name == out.Request.GuidancePath || out.Request.GuidancePath == "" && name == GuidancePath) && out.Request.Guidance != "" {
 				out.Request.Guidance = ""
 				out.GuidanceIgnored = reason
@@ -129,6 +132,9 @@ func Disclose(input Snapshot, policy Policy) (Snapshot, []Exclusion, error) {
 	for _, name := range out.Request.ChangedFiles {
 		if withheld[name] {
 			out.Request.ExcludedFiles = append(out.Request.ExcludedFiles, name)
+			if agent[name] {
+				out.Request.AgentFiles = append(out.Request.AgentFiles, name)
+			}
 		}
 	}
 	for _, line := range input.Request.Lines {
@@ -222,7 +228,7 @@ func sensitive(name string, contents ...[]byte) string {
 		return "sensitive path"
 	}
 	if base == "agents.md" && !guide || base == "claude.md" || base == "opencode.json" || base == "opencode.jsonc" || strings.Contains("/"+lower, "/.claude/") || strings.Contains("/"+lower, "/.opencode/") || strings.Contains("/"+lower, "/.codex/") || base == ".mcp.json" {
-		return "agent configuration"
+		return agentConfiguration
 	}
 	for _, content := range contents {
 		if bytes.Contains(content, []byte("PRIVATE KEY-----")) || bytes.Contains(content, []byte("ghp_")) || bytes.Contains(content, []byte("github_pat_")) || bytes.Contains(content, []byte("AKIA")) {

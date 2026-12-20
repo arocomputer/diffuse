@@ -76,6 +76,8 @@ type Request struct {
 	ChangedFiles  []string       `json:"changed_files"`
 	Lines         []ChangedLine  `json:"lines"`
 	ExcludedFiles []string       `json:"excluded_files,omitempty"`
+	// AgentFiles are the excluded files that only configure coding agents. They don't stop a review from completing.
+	AgentFiles []string `json:"agent_files,omitempty"`
 	// Instructions supplies operator guidance for this run.
 	Instructions string `json:"instructions,omitempty"`
 	// Guidance comes from the base revision and cannot override disclosure policy.

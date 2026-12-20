@@ -5,8 +5,8 @@ The root `main.go` delegates to `cli`. Follow a review from
 [the loop](harness/review.go) and [validation](engine/report/validate.go).
 
 The CLI separates [flags](cli/review/flags.go), [model selection](cli/review/models.go), [local output](cli/review/output.go)
-and [PR publishing](cli/review/publish.go). The [review ID](store/reviews/identity.go)
-identifies saved results by the prepared request, scope and execution profiles. [History](store/reviews/reviews.go)
+and [PR publishing](cli/review/publish.go). The [review ID](store/sessions/identity.go)
+identifies saved results by the prepared request, scope and execution profiles. [History](store/sessions/sessions.go)
 serializes record and log updates across processes. Model calls run outside the lock.
 The [history browser](cli/review/browser.go) opens saved reports through the
 review renderer. When requested, [GitHub history](runner/history.go) reads
@@ -24,7 +24,7 @@ published summaries with the operator's account.
 | `engine` | Prepare the change, validate the result and derive the view for renderers |
 | `engine/capture` | Git, frozen source, diffs, [local excerpts](engine/capture/excerpts.go), guidance and disclosure filtering |
 | `engine/report` | Pure change identity, finding, fingerprint and report contracts |
-| `store/config`, `store/home`, `store/reviews` | Operator settings, model catalog cache, saved credentials, private file writes and local history |
+| `store/config`, `store/home`, `store/sessions` | Operator settings, model catalog cache, saved credentials, private file writes and local history |
 | `publish/github` | GitHub API, duplicate suppression, summaries, inline comments and checks |
 
 The [Diffuse Worker](services/index.ts) handles GitHub App requests separately

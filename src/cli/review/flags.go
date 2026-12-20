@@ -8,7 +8,7 @@ import (
 
 	"github.com/arocomputer/diffuse/src/engine"
 	"github.com/arocomputer/diffuse/src/store/config"
-	"github.com/arocomputer/diffuse/src/store/reviews"
+	"github.com/arocomputer/diffuse/src/store/sessions"
 )
 
 type pathFlags []string
@@ -28,7 +28,7 @@ func validFormat(format string) bool {
 
 type options struct {
 	selected                   func(string)
-	prior                      *reviews.Record
+	prior                      *sessions.Record
 	resume                     bool
 	directory                  string
 	level, authorLab           string
