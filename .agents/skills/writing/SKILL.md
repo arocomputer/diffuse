@@ -64,7 +64,7 @@ Then count. A release paragraph is three sentences at most. A README opening is 
 
 ## Finish
 
-Run the **unslop** skill on the result. It wins every conflict but one: a release title may keep one figure of speech, against its rule 32.
+Run the **unslop** skill on the result. It comes from [pstack](https://github.com/cursor/plugins/tree/main/pstack), which this plugin needs. It wins every conflict but one: a release title may keep one figure of speech, against its rule 32.
 
 **Reply:** what you rewrote, what you cut and why, where the celebration went, and each line you wanted but couldn't write, with the fact it needs.
 
