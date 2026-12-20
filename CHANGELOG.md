@@ -27,21 +27,22 @@ rejects any other shape.
 
 Shorter follow-up reviews
 
-### New
+Follow-up reviews on GitHub list each earlier finding once with its location. They explain only the
+ones that aren't fixed.
 
-- Review with Claude Code and the account it's signed in to. Run `diffuse login claude`. It works
-  for reviews you start yourself, and Claude can use only Diffuse's review tools.
+### Highlights
+
+- **Review with Claude Code.** Run `diffuse login claude` to use the account it's signed in to. It
+  works for reviews you start yourself, and Claude can use only Diffuse's review tools.
+- **No more Bun.** Git is the only other program to install, and a review starts without launching a
+  second one.
+- **More room to think.** Reviews have ten minutes to finish by default instead of five, and hosted
+  models can write longer replies. Change the limit with `diffuse settings`.
 
 ### Improved
 
-- Reviews no longer need Bun. Git is the only other program to install, and a review starts without
-  launching a second one.
-- Reviews now have ten minutes to finish by default instead of five, for models that think longer.
-  Change it with `diffuse settings`.
-- Hosted models can write longer replies, so ones that think a lot get cut off less often.
 - Changing agent instructions such as `CLAUDE.md` no longer makes a review partial when everything
   else was read. They're still never sent, and the review lists them as withheld.
-- Follow-up reviews on GitHub list each earlier finding once with its location. They explain only the ones that aren't fixed.
 
 ### Fixed
 
