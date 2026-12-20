@@ -3,7 +3,7 @@ name: labels
 # Sync shared labels and the areas defined in .github/labels.json.
 on:
   push:
-    branches: [main]
+    branches: [dev]
     paths: [.github/labels.json, .github/workflows/labels.yml]
   schedule:
     - cron: "17 6 * * 1"

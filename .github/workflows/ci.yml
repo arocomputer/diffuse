@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
   pull_request:
   workflow_dispatch:
 
@@ -13,7 +13,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Pull requests only read these caches. Each job saves its own after it passes on main.
+# Pull requests only read these caches. Each job saves its own after it passes on dev.
 env:
   GO_CACHE: |
     ~/.cache/go-build
@@ -47,7 +47,7 @@ jobs:
             printf '%s\n' "$changes"
             exit 1
           fi
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/dev'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.GO_CACHE }}
@@ -82,7 +82,7 @@ jobs:
         uses: ./.github/actions/go
       - run: ./x shell
       - run: ./x unused
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/dev'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.GO_CACHE }}
@@ -108,13 +108,13 @@ jobs:
         run: |
           test -x "$RUNNER_TEMP/gitleaks/gitleaks"
           PATH="$RUNNER_TEMP/gitleaks:$PATH" ./x security
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/dev'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.GO_CACHE }}
           key: ${{ steps.go.outputs.key }}
 
-  # The one check main's ruleset requires: it passes only when every job above did.
+  # The one check dev's ruleset requires: it passes only when every job above did.
   gate:
     name: ci
     if: always()

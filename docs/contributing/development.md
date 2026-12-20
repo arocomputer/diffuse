@@ -33,7 +33,7 @@ license in the deployed bundle. The CLI does not include this package.
 
 ## Commands
 
-Base work on `main` (the default branch; `v1` is a preserved snapshot) and see
+Base work on `dev` (the default branch; `v1` is a preserved snapshot) and see
 [CONTRIBUTING](../../CONTRIBUTING.md) for the branch and PR workflow.
 
 | Command | Behavior |
@@ -67,7 +67,7 @@ never rewrite source, and they do not load an operator `.env`.
 
 ## Running it
 
-`go run . review --base main` runs the working tree's code; `go install .` puts a
+`go run . review --base dev` runs the working tree's code; `go install .` puts a
 `diffuse` on `PATH` (in `go env GOBIN`, else `go env GOPATH`/bin). Both use
 `~/.diffuse` for provider settings and review history. To isolate a test run, point
 `DIFFUSE_HOME` at another directory. When a review saves tool events, the `log` line points to the
@@ -135,14 +135,14 @@ and zizmor checks (`workflows`) and the secret scanner over all refs, using the
 default rules and reviewed fingerprints in `.github/secrets.allow` (`secrets`).
 
 Any failure, cancellation or skipped job fails the gate. GitHub requires three
-exact check names for merges to `main`: `workflows` and `secrets` from guard, and
+exact check names for merges to `dev`: `workflows` and `secrets` from guard, and
 `ci`. Do not add path filters or a merge
 queue that would leave it pending. External actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
 provider secret.
 
 The Go jobs [restore](../../.github/actions/go/action.yml) the module and build caches their
-own job last saved on `main`. Pull requests never save one, so a branch can't change
+own job last saved on `dev`. Pull requests never save one, so a branch can't change
 what another build reads. Tests always run again. Release builds use no cache.
 
 Run `./x workflows` for local workflow and shell lint. For the additional
@@ -152,7 +152,7 @@ There is no container image.
 
 ## Repository policy
 
-`main` is the default branch; `v1` is the preserved Python snapshot, and v2 contains no v1
+`dev` is the default branch; `v1` is the preserved Python snapshot, and v2 contains no v1
 code. Work goes through a `<type>/<slug>` branch and a PR. The server enforces: required
 PR, the [required CI checks](#ci), resolved conversations, linear history, squash-only merges, no
 force pushes and no branch deletion, with the approval count currently zero. Settings
@@ -214,7 +214,7 @@ models to consider. Refresh the snapshot
 
 aro.computer publishes the guides that [docs/README.md](../README.md) links, in that order, at
 `/diffuse/docs`, and [CHANGELOG.md](../../CHANGELOG.md) at `/diffuse/changelog`. Merging a change to
-either on `main` runs the [docs](../../.github/workflows/docs.yml) workflow, which asks the site to copy
+either on `dev` runs the [docs](../../.github/workflows/docs.yml) workflow, which asks the site to copy
 them. Nothing is edited on the site's side.
 
 - A `## ` heading in docs/README.md starts a group at the next guide it links.
@@ -231,14 +231,14 @@ this folder, which the site doesn't publish.
 Releases run as one workflow, [Release](../../.github/workflows/release.yml), the way every Aro
 repository's do (see [arocomputer/actions](https://github.com/arocomputer/actions/tree/main/release)).
 Tags must be canonical `v0.MINOR.PATCH` (no leading zeroes, suffixes or prereleases), on
-`main`. The module path has no `/v2` suffix, so a `v2.x.y` tag would break
+`dev`. The module path has no `/v2` suffix, so a `v2.x.y` tag would break
 `go install …@VERSION`. A move to v1 requires a separate policy and workflow change.
 
 1. The owner chooses the version. On GitHub, open Actions, **release**, **Run workflow** and
    type it, or run `gh workflow run release.yml -f tag=v0.MINOR.PATCH`. A pull request opens
    that moves the `## Unreleased` notes in [CHANGELOG.md](../../CHANGELOG.md) under a dated
    heading. Run it again with the same version to include changes merged since.
-2. Review the pull request. Merging it releases the version. Once `ci` passes on main,
+2. Review the pull request. Merging it releases the version. Once `ci` passes on dev,
    `thearobot` tags the commit from the `Automations` environment. If tagging fails,
    rerun the failed run.
 3. The tag starts the workflow again. **verify** checks the tag and runs `./x setup` and
@@ -285,7 +285,7 @@ workflow's GitHub OIDC identity, and each archive an SBOM attestation. Every act
 pinned by commit SHA. Only the release job has `id-token: write` and can publish; it runs in
 the `Release` environment, which only `v0.*` tags can use, waits for the owner's approval and
 holds a copy of the bot's token for the tap. Tagging uses the bot's token from `Automations`,
-which only `main` can use. Two jobs, `ready` and `done`, keep one comment on the release's
+which only `dev` can use. Two jobs, `ready` and `done`, keep one comment on the release's
 pull request: the link to approve it, then where to get it or what failed. Other jobs have
 only read access.
 
