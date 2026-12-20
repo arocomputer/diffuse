@@ -467,9 +467,15 @@ header, Bedrock and Vertex request signing remain unsupported. The offline
 suite uses fake providers.
 
 A review stops at 48 model requests or 256 tool calls. For `deepseek-v4.1-flash`
-on OpenCode Go, Diffuse requests low reasoning effort and up to 8,192 completion
-tokens per turn. Reasoning and tool calls share that limit. Other API-key models
-default to 4,096 completion tokens per turn.
+on OpenCode Go, Diffuse requests low reasoning effort. Built-in hosted providers get up
+to 16,384 completion tokens per turn, which reasoning and tool calls share. Local and
+custom endpoints get 4,096, because their context windows may be small.
+
+A reply cut off at that limit is discarded and retried once, with a reminder to think
+less and make fewer calls. A hosted provider that sends nothing for a quarter of the time
+budget, and at least a minute, counts as a brief failure and is retried. Loopback servers
+are exempt because loading a model can take minutes. When the conversation exceeds the
+model's context window, the review stops and says so.
 
 ## Credentials
 

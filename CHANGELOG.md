@@ -28,12 +28,16 @@ Shorter follow-up reviews
   launching a second one.
 - Reviews now have ten minutes to finish by default instead of five, for models that think longer.
   Change it with `diffuse settings`.
+- Hosted models can write longer replies, so ones that think a lot get cut off less often.
 - Follow-up reviews on GitHub list each earlier finding once with its location. They explain only the ones that aren't fixed.
 
 ### Fixed
 
 - Gemini gets its own reasoning signatures back with each tool result, so it can continue its earlier
   thinking instead of starting over.
+- A provider that goes silent no longer uses up the whole review. Diffuse tries again.
+- One reply cut off for length no longer ends the review. Diffuse asks again, once.
+- When a change is too long for the model, the error says so instead of `HTTP 400`.
 
 ## v0.1.0 · 2026-12-19
 

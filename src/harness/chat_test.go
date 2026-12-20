@@ -319,9 +319,13 @@ func TestInterruptedChatKeepsOnlyEarlierFindings(t *testing.T) {
 		"oversized": ":" + strings.Repeat("x", maxResponseBytes) + "\n\n" + finish,
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, _ := replay(t, Config{}, chatTurn(call{"1", "read", readHead}), chatTurn(call{"2", "report", reportArgs("after")}), end)
+			turns := []string{chatTurn(call{"1", "read", readHead}), chatTurn(call{"2", "report", reportArgs("after")}), end}
+			if name == "truncated" {
+				turns = append(turns, end) // One retry, which fails the same way.
+			}
+			r, _ := replay(t, Config{}, turns...)
 			if name == "truncated" && (r.Report.Reason != "Provider reached the completion token limit" ||
-				!r.Stats.UsageKnown || r.Stats.PromptTokens != 30 || r.Stats.CompletionTokens != 15) {
+				!r.Stats.UsageKnown || r.Stats.PromptTokens != 40 || r.Stats.CompletionTokens != 20) {
 				t.Fatalf("lost stop reason or usage: %s, %+v", r.Report.Reason, r.Stats)
 			}
 			if r.Report.Outcome != report.Partial || len(r.Report.Findings) != 1 || r.Concluded {
@@ -369,6 +373,14 @@ func TestOversizedInputFailsBeforeDisclosure(t *testing.T) {
 	r := client.Run(t.Context(), request, source)
 	if r.Report.Outcome != report.Failed || r.Stats.Requests != 0 {
 		t.Fatal(r.Report)
+	}
+}
+
+func TestTruncatedReplyIsRetriedWithAdvice(t *testing.T) {
+	cut := strings.Replace(chatTurn(call{"lost", "finish", finishDone}), `"finish_reason":"tool_calls"`, `"finish_reason":"length"`, 1)
+	r, bodies := replay(t, Config{}, cut, chatTurn(call{"1", "finish", finishDone}))
+	if !r.Concluded || r.Stats.Retries != 1 || !strings.Contains(string(bodies[1]), "It hit the output limit") || strings.Contains(string(bodies[1]), "lost") {
+		t.Fatalf("%+v", r)
 	}
 }
 

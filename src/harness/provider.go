@@ -5,6 +5,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -54,6 +55,7 @@ type turn struct {
 	Received   int
 	Rejected   bool
 	Retry      bool
+	Truncated  bool // The reply hit the output limit, so it's worth only one retry.
 	RetryAfter *time.Duration
 }
 
@@ -114,6 +116,10 @@ func (c *Client) converse(ctx context.Context, system, user string, diff tools.R
 	endpoint := ai.Endpoint{
 		Key: key, App: app(), HTTPClient: &http.Client{Transport: w},
 		Limits: ai.Limits{Request: maxRequestBytes, Response: maxResponseBytes, Event: maxResponseBytes},
+	}
+	// A local server can be silent for minutes while it loads a model.
+	if stall := max(minStall, c.config.Timeout/4); !net.ParseIP(target.Hostname()).IsLoopback() {
+		endpoint.Timeout = ai.Timeout{FirstByte: stall, Idle: stall}
 	}
 	// Ai recognizes Gemini by its API root, which replays thought signatures.
 	root := func(path string) string { return strings.TrimSuffix(c.config.Endpoint, path) }
@@ -186,7 +192,10 @@ func (c *conversation) next(ctx context.Context, pending update, stats *engine.S
 		return reply, err
 	}
 	switch {
+	case response.Stop == "model_context_window_exceeded":
+		return reply, errOverflow
 	case response.Outcome == ai.OutcomeTruncated:
+		reply.Retry, reply.Truncated, reply.RetryAfter = true, true, new(time.Duration)
 		return reply, errors.New("Provider reached the completion token limit")
 	case response.Outcome == ai.OutcomeRefused:
 		return reply, errors.New("Provider declined the review")
@@ -220,12 +229,26 @@ func tokenUsage(response ai.Reply) (engine.TokenUsage, error) {
 	}, nil
 }
 
+var errOverflow = errors.New("Conversation exceeds the model's context window. Choose a model with a larger one")
+
+// minStall leaves slow models time to start when the review's budget is short.
+var minStall = time.Minute
+
+// stalled reports whether the provider went silent for too long.
+func stalled(failure *ai.Error) bool {
+	return failure.Code == "first_byte_timeout" || failure.Code == "idle_timeout"
+}
+
 // explain never quotes err, whose text may echo source or credentials.
 func (w *wire) explain(err error) error {
 	var failure *ai.Error
 	switch {
 	case w.oversized || errors.As(err, &failure) && failure.Code == "request_limit":
 		return errors.New("Conversation exceeds request byte budget")
+	case ai.Overflowed(err):
+		return errOverflow
+	case failure != nil && stalled(failure):
+		return errors.New("Provider stopped responding")
 	case w.status != 0 && w.status != http.StatusOK:
 		return fmt.Errorf("Provider returned HTTP %d", w.status)
 	}
@@ -239,7 +262,7 @@ func (w *wire) retryable(err error) (bool, *time.Duration) {
 	if !errors.As(err, &failure) {
 		return false, nil
 	}
-	retry := w.disconnected
+	retry := w.disconnected || stalled(failure)
 	switch w.status {
 	case 0:
 	case http.StatusOK:
@@ -258,7 +281,7 @@ func (w *wire) retryable(err error) (bool, *time.Duration) {
 var backoff = time.Second
 
 func (t turn) waitRetry(ctx context.Context, retries int) bool {
-	if !t.Retry || retries >= 2 {
+	if !t.Retry || retries >= 2 || t.Truncated && retries >= 1 {
 		return false
 	}
 	delay := backoff << retries

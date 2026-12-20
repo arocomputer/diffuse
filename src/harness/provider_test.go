@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"io"
@@ -138,7 +139,7 @@ func TestOpenCodeGoKeepsASessionPerReview(t *testing.T) {
 	session := ""
 	offline(t, func(r *http.Request, body string) (int, string) {
 		id := r.Header.Get("x-opencode-session")
-		if !strings.Contains(body, `"reasoning_effort":"low"`) || !strings.Contains(body, `"max_completion_tokens":8192`) ||
+		if !strings.Contains(body, `"reasoning_effort":"low"`) || !strings.Contains(body, `"max_completion_tokens":16384`) ||
 			id == "" || session != "" && session != id || !strings.HasPrefix(r.UserAgent(), "diffuse/") {
 			t.Errorf("wrong OpenCode Go request, session %q then %q", session, id)
 		}
@@ -210,5 +211,55 @@ func TestOnlyTemporaryConnectionFailuresAreRetried(t *testing.T) {
 				t.Fatalf("%d attempts: %+v", attempts, r.Report)
 			}
 		})
+	}
+}
+
+// silence is a response body that sends nothing until the request is cancelled.
+type silence struct{ ctx context.Context }
+
+func (s silence) Read([]byte) (int, error) {
+	<-s.ctx.Done()
+	return 0, s.ctx.Err()
+}
+
+func (silence) Close() error { return nil }
+
+func TestStalledReplyIsRetriedWithinTheReview(t *testing.T) {
+	original, wait, floor := transport, backoff, minStall
+	backoff, minStall = time.Millisecond, time.Millisecond
+	defer func() { transport, backoff, minStall = original, wait, floor }()
+	attempts := 0
+	transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		attempts++
+		switch attempts {
+		case 1: // No response at all.
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		case 2: // A response that goes quiet.
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: silence{r.Context()}}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(chatTurn(call{"1", "finish", finishDone})))}, nil
+	})
+	client, err := New(Config{Endpoint: "https://example.invalid/v1/chat/completions", Model: "test", APIKey: "fake", Timeout: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, source := reviewInput()
+	if r := client.Run(t.Context(), request, source); !r.Concluded || r.Stats.Retries != 2 {
+		t.Fatalf("%d attempts: %+v", attempts, r.Report)
+	}
+}
+
+func TestContextOverflowIsExplainedWithoutQuotingTheProvider(t *testing.T) {
+	offline(t, func(*http.Request, string) (int, string) {
+		return 400, `{"error":{"message":"maximum context length exceeded by PRIVATE SOURCE"}}`
+	})
+	client, err := New(Config{Endpoint: "https://example.invalid/v1/chat/completions", Model: "test", APIKey: "fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, source := reviewInput()
+	if r := client.Run(t.Context(), request, source); r.Stats.Requests != 1 || r.Report.Reason != errOverflow.Error() {
+		t.Fatalf("%+v", r)
 	}
 }

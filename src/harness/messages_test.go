@@ -87,7 +87,11 @@ func TestMessagesRejectsIncompleteFinish(t *testing.T) {
 	for _, reason := range []string{"max_tokens", "refusal", "pause_turn", "stop_sequence", "end_turn"} {
 		t.Run(reason, func(t *testing.T) {
 			body := strings.Replace(finish, `"stop_reason":"tool_use"`, `"stop_reason":"`+reason+`"`, 1)
-			r, _ := replay(t, Config{Protocol: Messages}, messagesTurn(call{"1", "read", readHead}), body)
+			turns := []string{messagesTurn(call{"1", "read", readHead}), body}
+			if reason == "max_tokens" {
+				turns = append(turns, body)
+			}
+			r, _ := replay(t, Config{Protocol: Messages}, turns...)
 			if r.Report.Outcome != report.Partial || r.Concluded {
 				t.Fatal(r.Report)
 			}

@@ -154,4 +154,5 @@ local servers and custom URLs.
 | 429 | You've hit a limit. Try again later. |
 
 During a review, Diffuse retries a brief provider failure up to twice, with the same
-provider and model. It never switches to another by itself.
+provider and model. That includes a hosted provider that goes silent. A reply that's cut off
+for length is retried once. It never switches to another by itself.
