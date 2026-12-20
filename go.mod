@@ -3,7 +3,7 @@ module github.com/arocomputer/diffuse
 go 1.27.5
 
 require (
-	aro.computer/ai v0.0.0-20261219235639-d5db69bfd3b8
+	aro.computer/ai v0.1.2
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1

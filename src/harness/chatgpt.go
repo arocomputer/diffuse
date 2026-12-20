@@ -115,7 +115,7 @@ func LoginChatGPT(ctx context.Context, prompt LoginPrompt, preferred string) (st
 			return planError("login")
 		}
 		// The grant is worth saving even if its models can't be listed yet.
-		visible, _ := chatgpt.Models(ctx, account.AccessToken, "")
+		visible, _ := chatgpt.Models(ctx, account.AccessToken)
 		for _, m := range visible {
 			if config.HostedModelID(config.ChatGPT + "/" + m.Slug) {
 				models = append(models, m.Slug)
@@ -153,7 +153,7 @@ func LogoutChatGPT() (bool, error) {
 	defer cancel()
 	revoked := true
 	err := config.UpdatePlan(ctx, func(p *config.Plan) error {
-		revoked = chatgpt.Revoke(ctx, planAccount(*p), "")
+		revoked = chatgpt.Revoke(ctx, planAccount(*p))
 		*p = config.Plan{Host: p.Host, Client: p.Client, Subject: p.Subject}
 		return nil
 	})
@@ -170,7 +170,7 @@ func planKey(ctx context.Context, budget time.Duration) (string, error) {
 			return errors.New("run 'diffuse login chatgpt' to sign in")
 		}
 		if p.Expires <= time.Now().Add(budget+time.Minute).UnixMilli() {
-			account, err := chatgpt.Refresh(ctx, planAccount(*p), "")
+			account, err := chatgpt.Refresh(ctx, planAccount(*p))
 			next, ok := grant(*p, account)
 			if err != nil || !ok {
 				return planError("refresh")
