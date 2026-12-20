@@ -1,50 +1,39 @@
 # Install Diffuse
 
 Diffuse runs on macOS and Linux, on Intel and ARM. Reviews need Git on your
-`PATH`. Version 0.1.0 also needs [Bun](https://bun.sh) 1.4.5. Later versions don't.
+`PATH`. Install it with Homebrew, or use a [release archive](#release-archives) or
+[build from source](#from-source). Then [set it up](#set-up).
 
-Check [GitHub Releases](https://github.com/arocomputer/diffuse/releases) for published
-versions. If the version you want is still in development, [build it from source](#from-source).
-
-## From source
-
-You need Go 1.27.5. From a checkout you trust, build the program and put it on your `PATH`.
+## Homebrew
 
 ```sh
-git clone https://github.com/arocomputer/diffuse.git
-cd diffuse
-mkdir -p "$HOME/.local/bin"
-GOBIN="$HOME/.local/bin" go install .
+brew install arocomputer/tap/diffuse
 ```
+
+This installs the latest release from
+[Aro's Homebrew tap](https://github.com/arocomputer/homebrew-tap).
 
 ## Set up
 
-1. Run `diffuse version`. If your shell can't find it, check that `~/.local/bin` is on
-   your `PATH` and open a new terminal.
+1. Run `diffuse version`. If your shell can't find it, check that the folder you
+   installed it in is on your `PATH` and open a new terminal.
 2. Run `diffuse login` and choose a provider. [Connect a provider](providers.md)
    compares the choices.
 3. Run `diffuse doctor`. It checks your setup without calling a model.
 
 Once that passes, [run your first review](first.md).
 
-## Homebrew
-
-Install a published version from
-[Aro's Homebrew tap](https://github.com/arocomputer/homebrew-tap).
-
-```sh
-brew install arocomputer/tap/diffuse
-```
-
 ## Release archives
 
 Each release includes an archive for `linux` and `darwin`, on `amd64` and `arm64`.
-Check the archive before you install it. This example uses `v0.1.0` on an Apple silicon Mac.
+Check the archive before you install it. This example installs `v0.1.1` on an Apple silicon
+Mac and needs the [GitHub CLI](https://cli.github.com). Other versions are on
+[GitHub Releases](https://github.com/arocomputer/diffuse/releases).
 
 ```sh
 (
 set -e
-version=v0.1.0
+version=v0.1.1
 archive="diffuse_${version}_darwin_arm64.tar.gz"
 gh release download "$version" --repo arocomputer/diffuse -p "$archive" -p SHA256SUMS
 gh attestation verify "$archive" --repo arocomputer/diffuse \
@@ -59,6 +48,17 @@ install -m 755 "${archive%.tar.gz}/diffuse" "$HOME/.local/bin/diffuse"
 
 The attestation shows that Diffuse's release workflow built the archive. The checksum
 shows that it's the file the release lists. Stop if either check fails.
+
+## From source
+
+You need Go 1.27.5. From a checkout you trust, build the program and put it on your `PATH`.
+
+```sh
+git clone https://github.com/arocomputer/diffuse.git
+cd diffuse
+mkdir -p "$HOME/.local/bin"
+GOBIN="$HOME/.local/bin" go install .
+```
 
 ## Updating
 

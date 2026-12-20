@@ -6,15 +6,15 @@ source and reports concrete regressions on the changed lines. You choose the
 model endpoint. Local reviews need no Diffuse service. The optional shared
 GitHub bot uses a token exchange. Diffuse sends no telemetry.
 
-**Pre-release.** Offline tests exercise streamed reviews and GitHub publication.
-Delivery to a real PR still needs verification.
+**Early release.** Diffuse is at v0.1, so commands and settings can still change.
 
 ## Quick start
 
-Install Go 1.27.5 and Git. From a trusted checkout, run the following.
+You need macOS or Linux, with Git. To use a release archive or build from source
+instead, see [Install Diffuse](docs/install.md).
 
 ```sh
-go install .
+brew install arocomputer/tap/diffuse
 diffuse login                          # choose a hosted provider and sign in
 diffuse settings                       # switch models, manage accounts and set a timeout
 diffuse doctor                         # check configuration without a model call
@@ -92,6 +92,7 @@ The [guides](docs/README.md) are the user documentation, and aro.computer publis
 
 | Read | For |
 | --- | --- |
+| [Install Diffuse](docs/install.md) | Homebrew, release archives, source, updating |
 | [Your first review](docs/first.md) | Preview, run and read a review |
 | [Connect a provider](docs/providers.md) | ChatGPT plans, API keys, local models |
 | [Review local changes](docs/reviews.md) | Scope, rechecks, second opinions, saved reviews |
