@@ -1,18 +1,12 @@
 [
   {
     "from": "arocomputer/plugins",
-    "at": "d5b205e9570d31995ec1aa447711d382ed91e130",
+    "at": "732608b4d7ca2a1277b5d19f1acdfcafce96a4b1",
     "skills": {
       "writing": "writing/skills/writing",
-      "decomment": "decomment/skills/decomment"
-    }
-  },
-  {
-    "from": "cursor/plugins",
-    "at": "37a77f767cd0a409a746e00bff005f6a9166d218",
-    "skills": {
-      "unslop/SKILL.md": "pstack/skills/unslop/SKILL.md",
-      "unslop/LICENSE": "pstack/LICENSE"
+      "decomment": "decomment/skills/decomment",
+      "unslop/SKILL.md": "unslop/skills/unslop/SKILL.md",
+      "unslop/LICENSE": "unslop/LICENSE"
     }
   }
 ]

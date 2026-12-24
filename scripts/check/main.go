@@ -229,8 +229,44 @@ func checkNames(root string) error {
 	return nil
 }
 
+var skillName = regexp.MustCompile(`(?m)^name: (.+)$`)
+var skillDescription = regexp.MustCompile(`(?m)^description: .+$`)
+var skillExplicit = regexp.MustCompile(`(?m)^disable-model-invocation: true$`)
+
+func checkSkills(root string) error {
+	base := filepath.Join(root, ".agents", "skills")
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(base, entry.Name(), "SKILL.md")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		name := skillName.FindSubmatch(data)
+		if name == nil || strings.TrimSpace(string(name[1])) != entry.Name() {
+			return fmt.Errorf("%s: name must match its folder", path)
+		}
+		if !skillDescription.Match(data) {
+			return fmt.Errorf("%s: missing description", path)
+		}
+		if skillExplicit.Match(data) {
+			policy, err := os.ReadFile(filepath.Join(base, entry.Name(), "agents", "openai.yaml"))
+			if err != nil || !strings.Contains(string(policy), "allow_implicit_invocation: false") {
+				return fmt.Errorf("%s: explicit-only skill needs agents/openai.yaml", path)
+			}
+		}
+	}
+	return nil
+}
+
 func main() {
-	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkImports, checkNames} {
+	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkImports, checkNames, checkSkills} {
 		if err := check("."); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

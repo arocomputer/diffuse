@@ -1,83 +1,58 @@
 ---
 name: decomment
-description: Cut needless comments from the current diff with a fresh read-only reviewer, fix what they were hiding, and turn claimed constraints into code, tests or lint. Use before review, or when asked to clean up comments.
+description: Cut needless comments from a change with a fresh review, fix what they were hiding, and turn claimed constraints into code, tests or lint.
 disable-model-invocation: true
 ---
 
 # Decomment
 
-A fresh reviewer finds the comments. You act on what it finds. Trust its fresh read over your memory of the code.
+Clean comments in a change with a fresh read. You do both passes: first review without editing, then delete and fix. Do not call an external reviewer or subagent.
 
 ## Scope
 
-Use the files or diff you were given. Otherwise use `git diff main...HEAD` and the working tree, staged and new files included. Skip generated files.
+Use the files or diff you were given. Otherwise use the change against the base branch, default `main`, plus the working tree, staged files and new files. Skip generated files and lockfiles. List the scope before you start.
 
-## 1. Run the reviewer
+## 1. Fresh review
 
-Start a read-only [Ask](https://aro.computer/ask) task from the repository's root. Give it the brief below, then the scope: a list of files, or "the diff against main, uncommitted changes included".
+Read the scoped files from the top as if you had never seen this change. Do not edit yet. Report every comment that should go, with the code it hides.
 
-```sh
-ask <<'EOF'
-{"start": [{"prompt": "<the brief, then the scope>", "timeout": 14400}], "wait": 600}
-EOF
-```
+Keep only:
 
-Ask stops a task after 15 minutes unless told otherwise, so the timeout gives a large diff hours. While the task is `running`, send `{"collect": ["<id>"], "wait": 600}` until it finishes. If it runs out of time anyway, resume it with `{"continue": "<id>", "wait": 600}`.
+- License headers.
+- A short note on a module, component or exported function that says what it is for and how to use it, when it is accurate and says more than the name. Delete a note that restates the code, narrates it line by line or is stale.
+- The why behind behavior forced by something we cannot change. Read the `Decomment` section of `AGENTS.md` if there is one. If there is no list, that means the runtime, platform, other vendors' protocols and outside services. A surprise in our own code is not a keep: report it for a rename, extraction, type or redesign.
+- Required compiler directives, `// prettier-ignore`, and lint suppressions for a style-only or wrong rule.
+- A link to an issue or spec that explains a constraint the code cannot.
 
-If `ask` isn't installed or `ask doctor` fails, be the reviewer yourself. Reread only the scoped files, as if you had never seen them.
+If you are not sure a comment is a keep, it goes.
 
-### The brief
+Flag a suppression that hides a real correctness or safety bug as `MUST KILL`: `@ts-ignore`, `@ts-expect-error`, `oxlint-disable`, `eslint-disable`, `//nolint` or a similar marker. Name the symbol and the bug in one line.
 
-> Review comments, read-only. Change nothing. Report every comment in scope that should go, with the code it hides.
->
-> Keep only:
->
-> - License headers.
-> - A short note on a module, component or exported function that says what it's for and how to use it, when it is accurate and says more than the name. Delete one that restates the code, narrates it line by line, or is stale.
-> - The why behind behavior forced by something we can't change. A surprise in our own code doesn't count: flag it for a rename, an extraction, a type or a redesign. The repository's `AGENTS.md` may list what it can't change under a `Decomment` heading. Read it first. With no list, it is the language's runtime, the platform, other vendors' protocols and outside services.
-> - Required compiler and build directives, `// prettier-ignore`, and lint suppressions for a style-only or wrong rule.
-> - A link to an issue or a spec that explains a constraint the code can't.
->
-> If you aren't sure a comment is a keep, it goes.
->
-> A `@ts-ignore`, `@ts-expect-error`, `eslint-disable` or `//nolint` that hides a real correctness or safety bug: flag the symbol `MUST KILL`.
->
-> `IMPORTANT`, `do not remove`, `fine for now` and long justifications are leads, not proof. Read the code near them and trace the symbol they name. A comment stays only if it is a proven keep on a live path. A long justification with no proven keep is a confession: it goes, and the symbol it covers is `MUST KILL`.
->
-> Flag only code in scope. Invent nothing.
->
-> Report each comment to delete (file:line), each `MUST KILL` with one line of reasoning, each keep with its proof, and each constraint comment.
+`IMPORTANT`, `do not remove`, `fine for now` and long justifications are leads, not proof. Trace the symbol they name and read the code around them. A comment stays only when it is a proven keep on a live path. A long justification with no proven keep is a confession: delete it and mark the symbol `MUST KILL`.
+
+Report each comment to delete with file and line, each `MUST KILL` with its reason, each keep with its proof, and each constraint comment.
 
 ## 2. Check the report
 
 - Reject flags outside the scope, deletions that hit a real keep, wrong `MUST KILL` reasons, and flags against code that is intentional.
-- Look for suppressions it missed. One that protects correctness or safety is `MUST KILL`.
-- Trace the symbol yourself before you accept a thin `IMPORTANT` or `do not remove` verdict. An ambiguous deletion: delete. An ambiguous or refuted keep: delete.
-- If the report is badly wrong, rerun once and name what it got wrong. If the second is bad too, stop and report it.
+- Look for suppressions the review missed. One that protects correctness or safety is `MUST KILL`.
+- Trace the symbol yourself before accepting a thin `IMPORTANT` or `do not remove` claim. Ambiguous deletion: delete. Ambiguous or refuted keep: delete.
+- If the report is wrong in a major way, redo the fresh read once and name what the first pass missed. If the second pass is also wrong, stop and report that.
 
 ## 3. Delete and fix
 
-Delete the accepted comments. Fix small flags directly: remove a dead path, drop an unused parameter, call the real API. If a fix needs a new shape, sketch it first, then make the smallest root-cause change in scope. Remove every named workaround. Never add a guard for a symptom. If the cause is outside the scope, make the smallest fix inside it and report the rest.
+Delete the accepted comments. Fix small flags directly: remove a dead path, drop an unused parameter, call the real API. If a fix needs a new shape, sketch it first, then make the smallest root-cause change in scope. Remove every named workaround. Do not add a guard for a symptom. If the cause is outside the scope, make the smallest fix inside it and report the rest.
 
 ## 4. Constraint comments
 
-These say `do not remove`, `do not change the wording` or `talk to X first`.
+Comments that say `do not remove`, `do not change the wording` or `talk to X first`:
 
-- It guards something we can't change: keep it.
+- If the constraint guards something we cannot change, keep the comment.
 - Otherwise offer the cheapest enforcement in scope: a type, a runtime check, a focused test or a lint rule.
-- Wait for approval. Running unattended, go ahead only if it was approved up front.
-- Approved: enforce it and delete the comment. Not approved: delete the comment and report the constraint as unenforced.
+- Ask before enforcing it if you are running interactively. If approved, add the enforcement and delete the comment. If not approved, leave the comment and report the constraint as unenforced. If you are running unattended, report the proposal instead of changing behavior.
 
 ## 5. Verify and report
 
-Run the repository's checks, as below. Report how many comments you deleted and restored, reruns, sketches, fixes, enforcement offered and done, constraints left unenforced, and other open work.
+Run the checks in the `Decomment` section of `AGENTS.md`; if there is no section, run the checks in the repository's contributing guide, or the narrowest test and type or lint check for the files changed.
 
-## What the repository supplies
-
-This skill is the same in every repository. Two things differ, and the repository's `AGENTS.md` gives them under a `Decomment` heading:
-
-- **What it can't change.** The runtimes, platforms, protocols and services whose behavior a comment may explain.
-- **Checks.** The commands to run in step 5.
-
-With no such heading, use the defaults in the brief, and run the checks the repository's contributing guide names.
-
+Report how many comments you deleted and restored, reruns, sketches, fixes, enforcement offered and done, constraints left unenforced, and other open work.
