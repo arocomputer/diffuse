@@ -229,8 +229,55 @@ func checkNames(root string) error {
 	return nil
 }
 
+var skillName = regexp.MustCompile(`(?m)^name: (.+)$`)
+var agentDescription = regexp.MustCompile(`(?m)^description: .+$`)
+
+func checkAgentFiles(root string) error {
+	skills := filepath.Join(root, ".opencode", "skills")
+	entries, err := os.ReadDir(skills)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(skills, entry.Name(), "SKILL.md")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		name := skillName.FindSubmatch(data)
+		if name == nil || strings.TrimSpace(string(name[1])) != entry.Name() {
+			return fmt.Errorf("%s: name must match its folder", path)
+		}
+		if !agentDescription.Match(data) {
+			return fmt.Errorf("%s: missing description", path)
+		}
+	}
+	commands := filepath.Join(root, ".opencode", "commands")
+	files, err := os.ReadDir(commands)
+	if err != nil {
+		return err
+	}
+	for _, entry := range files {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		path := filepath.Join(commands, entry.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !agentDescription.Match(data) {
+			return fmt.Errorf("%s: missing description", path)
+		}
+	}
+	return nil
+}
+
 func main() {
-	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkImports, checkNames} {
+	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkImports, checkNames, checkAgentFiles} {
 		if err := check("."); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

@@ -125,27 +125,29 @@ release workflow opens is the release. Never choose a version, run that workflow
 pull request on your own: ask the owner which version to release and wait for their go-ahead.
 Never push a release tag or publish by hand.
 
+## Issues
+
+- A bug report includes the revision, OS and architecture, command, minimal synthetic reproduction and sanitized output. Never include secrets, `.env` files, credentials, complete capture manifests or private code.
+- A feature discussion says what review workflow or requirement Diffuse should support and what a useful result would look like.
+- Report vulnerabilities privately as [SECURITY.md](SECURITY.md) says.
+
 ## Skills
 
-Run a skill explicitly; none runs on its own. Use `$name` in Codex.
+Diffuse's own workflows live in `.opencode/skills/`. OpenCode offers each to the model when its description matches.
 
-| Skill | When |
+| Skill | Use |
 | --- | --- |
-| [decomment](.agents/skills/decomment/SKILL.md) | Before review, to trim the diff's comments and check the code behind them |
-| [writing](.agents/skills/writing/SKILL.md) | To write or rewrite prose with a human voice: release notes, READMEs, docs introductions |
-| [unslop](.agents/skills/unslop/SKILL.md) | To cut AI tells from any writing. `writing` runs it last. From pstack, kept unchanged |
+| [develop](.opencode/skills/develop/SKILL.md) | Run, debug or change capture, the harness, CLI, runner, publishing or Worker |
+| [tests](.opencode/skills/tests/SKILL.md) | Write and fix unit, CLI, service and golden-file tests |
+| [release](.opencode/skills/release/SKILL.md) | Changelog and release rules |
 
-Don't edit skills here. They are copies, pinned in `.agents/skills.json`:
-`decomment` and `writing` come from
-[arocomputer/plugins](https://github.com/arocomputer/plugins) and `unslop` from
-pstack. Change a skill in its source; the weekly `skills` workflow opens a pull
-request with the new version, and CI fails when a copy differs from its pin.
-Claude Code reads skills only from `.claude/skills`, which this repository
-doesn't keep. `CLAUDE.md` links to this file.
+Commands live in `.opencode/commands/`. They are explicit and take `$ARGUMENTS`: `/check`, `/review`, `/learn`, `/writing`, `/unslop` and `/decomment`.
+
+The prose commands are adapted from [arocomputer/plugins](https://github.com/arocomputer/plugins) and pstack's unslop by Lauren Tan; see [.opencode/commands/LICENSE](.opencode/commands/LICENSE) for their MIT license and credit.
 
 ## Decomment
 
-What the `decomment` skill needs to know about this repository.
+What the `/decomment` command needs to know about this repository.
 
 - **What we can't change:** Go, Bun, Git, OS sandboxes, provider protocols and GitHub.
 - **Checks:** `./x check`, `./x smoke` and `./x docs`.

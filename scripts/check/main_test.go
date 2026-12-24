@@ -101,3 +101,41 @@ func TestFileNamesAreOneLowercaseWord(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAgentFilesNameTheirFrontMatter(t *testing.T) {
+	root := t.TempDir()
+	skill := filepath.Join(root, ".opencode", "skills", "check")
+	if err := os.MkdirAll(skill, 0700); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(skill, "SKILL.md")
+	if err := os.WriteFile(page, []byte("---\nname: check\ndescription: Check things.\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	commands := filepath.Join(root, ".opencode", "commands")
+	if err := os.MkdirAll(commands, 0700); err != nil {
+		t.Fatal(err)
+	}
+	command := filepath.Join(commands, "review.md")
+	if err := os.WriteFile(command, []byte("---\ndescription: Review things.\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAgentFiles(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(page, []byte("---\nname: other\ndescription: Check things.\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAgentFiles(root); err == nil {
+		t.Fatal("accepted a skill whose name differs from its folder")
+	}
+	if err := os.WriteFile(page, []byte("---\nname: check\ndescription: Check things.\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(command, []byte("---\nname: review\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAgentFiles(root); err == nil {
+		t.Fatal("accepted a command without a description")
+	}
+}

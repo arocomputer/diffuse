@@ -1,0 +1,4 @@
+# Local state in this checkout. Project skills, commands and config are tracked.
+worktrees/
+references/
+node_modules/
