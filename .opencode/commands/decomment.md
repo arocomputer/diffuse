@@ -1,16 +1,16 @@
 ---
-name: decomment
-description: Cut needless comments from a change with a fresh review, fix what they were hiding, and turn claimed constraints into code, tests or lint.
-disable-model-invocation: true
+description: "Remove needless comments from the current change and fix what they hid"
 ---
 
-# Decomment
+Target: $ARGUMENTS
+
+If no target is given, use `git diff origin/dev...HEAD` plus the working tree, staged files and new files.
 
 Clean comments in a change with a fresh read. You do both passes: first review without editing, then delete and fix. Do not call an external reviewer or subagent.
 
 ## Scope
 
-Use the files or diff you were given. Otherwise use the change against the base branch, default `main`, plus the working tree, staged files and new files. Skip generated files and lockfiles. List the scope before you start.
+Use the files or diff you were given. Otherwise use the change against `origin/dev`, plus the working tree, staged files and new files. Skip generated files and lockfiles. List the scope before you start.
 
 ## 1. Fresh review
 

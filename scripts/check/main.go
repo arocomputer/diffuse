@@ -230,12 +230,11 @@ func checkNames(root string) error {
 }
 
 var skillName = regexp.MustCompile(`(?m)^name: (.+)$`)
-var skillDescription = regexp.MustCompile(`(?m)^description: .+$`)
-var skillExplicit = regexp.MustCompile(`(?m)^disable-model-invocation: true$`)
+var agentDescription = regexp.MustCompile(`(?m)^description: .+$`)
 
-func checkSkills(root string) error {
-	base := filepath.Join(root, ".agents", "skills")
-	entries, err := os.ReadDir(base)
+func checkAgentFiles(root string) error {
+	skills := filepath.Join(root, ".opencode", "skills")
+	entries, err := os.ReadDir(skills)
 	if err != nil {
 		return err
 	}
@@ -243,7 +242,7 @@ func checkSkills(root string) error {
 		if !entry.IsDir() {
 			continue
 		}
-		path := filepath.Join(base, entry.Name(), "SKILL.md")
+		path := filepath.Join(skills, entry.Name(), "SKILL.md")
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -252,21 +251,33 @@ func checkSkills(root string) error {
 		if name == nil || strings.TrimSpace(string(name[1])) != entry.Name() {
 			return fmt.Errorf("%s: name must match its folder", path)
 		}
-		if !skillDescription.Match(data) {
+		if !agentDescription.Match(data) {
 			return fmt.Errorf("%s: missing description", path)
 		}
-		if skillExplicit.Match(data) {
-			policy, err := os.ReadFile(filepath.Join(base, entry.Name(), "agents", "openai.yaml"))
-			if err != nil || !strings.Contains(string(policy), "allow_implicit_invocation: false") {
-				return fmt.Errorf("%s: explicit-only skill needs agents/openai.yaml", path)
-			}
+	}
+	commands := filepath.Join(root, ".opencode", "commands")
+	files, err := os.ReadDir(commands)
+	if err != nil {
+		return err
+	}
+	for _, entry := range files {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		path := filepath.Join(commands, entry.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !agentDescription.Match(data) {
+			return fmt.Errorf("%s: missing description", path)
 		}
 	}
 	return nil
 }
 
 func main() {
-	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkImports, checkNames, checkSkills} {
+	for _, check := range []func(string) error{checkLinks, checkPins, checkLicenses, checkImports, checkNames, checkAgentFiles} {
 		if err := check("."); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

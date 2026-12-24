@@ -1,16 +1,16 @@
 ---
-name: unslop
-description: Cut AI tells from any writing.
-disable-model-invocation: true
+description: "Edit prose to remove AI tells and make it read like a person wrote it"
 ---
 
-# Unslop
+Target: $ARGUMENTS
+
+If no target is given, use the changed prose in the diff against `origin/dev`, including the working tree.
 
 Edit prose to remove the patterns below. Preserve meaning, facts, links, commands, identifiers and the file's format. Leave code alone. Run this as a final pass over the text, not as a reason to rewrite the subject.
 
 ## How to pass
 
-1. Read the scope. Use the text or files you were given; otherwise use changed prose in the diff against the base branch, default `main`, including the working tree.
+1. Read the scope. Use the text or files you were given; otherwise use changed prose in the diff against `origin/dev`, including the working tree.
 2. Read it aloud in your head. Mark each sentence that uses a pattern below.
 3. Rewrite the smallest span that fixes it. Do not add a fact, remove a caveat or change a name.
 4. Compare before and after. If the meaning changed, fix it.

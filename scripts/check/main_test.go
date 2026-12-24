@@ -102,32 +102,40 @@ func TestFileNamesAreOneLowercaseWord(t *testing.T) {
 	}
 }
 
-func TestSkillsNameTheirFolderAndTellCodex(t *testing.T) {
+func TestAgentFilesNameTheirFrontMatter(t *testing.T) {
 	root := t.TempDir()
-	skill := filepath.Join(root, ".agents", "skills", "check")
+	skill := filepath.Join(root, ".opencode", "skills", "check")
 	if err := os.MkdirAll(skill, 0700); err != nil {
 		t.Fatal(err)
 	}
 	page := filepath.Join(skill, "SKILL.md")
-	if err := os.WriteFile(page, []byte("---\nname: check\ndescription: Check things.\ndisable-model-invocation: true\n---\n"), 0600); err != nil {
+	if err := os.WriteFile(page, []byte("---\nname: check\ndescription: Check things.\n---\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkSkills(root); err == nil {
-		t.Fatal("accepted an explicit-only skill without Codex policy")
-	}
-	if err := os.MkdirAll(filepath.Join(skill, "agents"), 0700); err != nil {
+	commands := filepath.Join(root, ".opencode", "commands")
+	if err := os.MkdirAll(commands, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(skill, "agents", "openai.yaml"), []byte("policy:\n  allow_implicit_invocation: false\n"), 0600); err != nil {
+	command := filepath.Join(commands, "review.md")
+	if err := os.WriteFile(command, []byte("---\ndescription: Review things.\n---\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkSkills(root); err != nil {
+	if err := checkAgentFiles(root); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(page, []byte("---\nname: other\ndescription: Check things.\n---\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkSkills(root); err == nil {
+	if err := checkAgentFiles(root); err == nil {
 		t.Fatal("accepted a skill whose name differs from its folder")
+	}
+	if err := os.WriteFile(page, []byte("---\nname: check\ndescription: Check things.\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(command, []byte("---\nname: review\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAgentFiles(root); err == nil {
+		t.Fatal("accepted a command without a description")
 	}
 }

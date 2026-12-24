@@ -1,16 +1,16 @@
 ---
-name: writing
-description: Write or rewrite prose the way a person would say it to the reader. Use on a changelog, release notes, a README, a docs page, a pull request description or an issue.
-disable-model-invocation: true
+description: "Write or rewrite Diffuse's prose: docs, changelog, pull requests, issues, release notes or interface text"
 ---
 
-# Writing
+Target: $ARGUMENTS
+
+If no target is given, use the prose in the current change against `origin/dev`, including working tree files.
 
 Write to one reader, the way you would say it to them. Keep every fact. Leave the reader with what changed and what to do.
 
 ## Scope
 
-Use the text or files you were given. Otherwise use the prose in the change against the base branch, default `main`, including working tree files. Prose is anything a person reads: Markdown, `CHANGELOG.md`, pull request and issue text, release notes, interface labels and error messages. Leave code, identifiers, commands, quoted output and legal text alone. Match the file's existing shape; a changelog parser or template may depend on it.
+Use the text or files you were given. Otherwise use the prose in the change against `origin/dev`, including working tree files. Prose is anything a person reads: Markdown, `CHANGELOG.md`, pull request and issue text, release notes, interface labels and error messages. Leave code, identifiers, commands, quoted output and legal text alone. Match the file's existing shape; a changelog parser or template may depend on it.
 
 ## Before you write
 
@@ -69,6 +69,6 @@ Then check the shape:
 
 ## Finish
 
-Run the `unslop` skill on the result. It comes from pstack's unslop, which this plugin needs. It wins every conflict except one: a release title may keep one figure of speech.
+Run the `unslop` command on the result. It comes from pstack's unslop, and wins every conflict except one: a release title may keep one figure of speech.
 
 Read the diff against the source facts. Check every command, path, link and number. Report what you changed and what you cut, and name any fact you could not fit.
