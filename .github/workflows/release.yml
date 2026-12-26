@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: arocomputer/actions/release/prepare@f8a4e7997bf43b3d928ef79d2a947dbf80e5b4d9 # release/prepare/v1.2.0
+      - uses: arocomputer/actions/release/prepare@e7fef4c93dd4a2f2096cee6c1344d5a8a5de5cd7 # release/prepare/v1.3.1
         with:
           tag: ${{ inputs.tag }}
           token: ${{ secrets.BOT_TOKEN }}
@@ -80,7 +80,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: arocomputer/actions/release/tag@6011ec78b0ff216939d65891061effd73ece6e7b # release/tag/v2.1.0
+      - uses: arocomputer/actions/release/tag@d58ca416996d2d2ff635fd036b509ea83652474d # release/tag/v2.3.0
         with:
           token: ${{ secrets.BOT_TOKEN }}
 
@@ -101,7 +101,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: grep -Eq '^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$VERSION"
       # On dev, with notes in CHANGELOG.md and CI passed on its commit.
-      - uses: arocomputer/actions/release/check@bf3ab39451da38f7d7371b6d68784576f3e83aef # release/check/v1.1.0
+      - uses: arocomputer/actions/release/check@24d9b7646549785cf893840673ccffa15b955b55 # release/check/v1.3.0
         with:
           tag: ${{ github.ref_name }}
           token: ${{ github.token }}
@@ -168,7 +168,7 @@ jobs:
       actions: read
       pull-requests: write
     steps:
-      - uses: arocomputer/actions/release/status@4051815e06a07518b89d8f6fc045279df2fc9aa6 # release/status/v1.0.0
+      - uses: arocomputer/actions/release/status@c697b590d6093a7b33126543e979812c25f6cddf # release/status/v1.2.0
         with:
           tag: ${{ github.ref_name }}
           state: ready
@@ -212,10 +212,10 @@ jobs:
           subject-path: dist/*.tar.gz
           sbom-path: dist/diffuse.cdx.json
       - id: notes
-        uses: arocomputer/actions/release/notes@a7c3be2b8aa96255e2ac978775bfdb6cbc2bc896 # release/notes/v1.0.0
+        uses: arocomputer/actions/release/notes@ccf6e77d85a53c09f4c5f303b190362952d9af75 # release/notes/v1.2.0
         with:
           tag: ${{ github.ref_name }}
-      - uses: arocomputer/actions/release/publish@c205a9963a0769fd95000eeaf9931dbe418648d7 # release/publish/v1.0.1
+      - uses: arocomputer/actions/release/publish@1a6add9ea6695b4cca2f055d152df0edb9db7cfe # release/publish/v1.2.1
         with:
           tag: ${{ github.ref_name }}
           files: |
@@ -279,7 +279,7 @@ jobs:
       actions: read
       pull-requests: write
     steps:
-      - uses: arocomputer/actions/release/status@4051815e06a07518b89d8f6fc045279df2fc9aa6 # release/status/v1.0.0
+      - uses: arocomputer/actions/release/status@c697b590d6093a7b33126543e979812c25f6cddf # release/status/v1.2.0
         with:
           tag: ${{ github.ref_name }}
           state: done
