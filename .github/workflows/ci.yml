@@ -51,7 +51,7 @@ jobs:
           while IFS= read -r path; do
             case "$path" in
               src/services/* | package.json | bun.lock | tsconfig.json | .bun-version) services=true ;;
-              main.go | go.mod | go.sum | .go-version | src/* | scripts/* | .husky/*) go=true ;;
+              main.go | go.mod | go.sum | .go-version | src/* | scripts/* | .githooks/*) go=true ;;
               .github/workflows/ci.yml | .github/actions/*) go=true services=true ;;
               # Prose and settings: ./x docs checks their links, and guard lints the other workflows.
               docs/* | .github/* | .opencode/* | .editorconfig) ;;
