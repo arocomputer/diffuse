@@ -115,7 +115,7 @@ See [development](docs/contributing/development.md) for what the checks do and d
 Keep workflow actions pinned by commit SHA. Local checks and CI must use
 the same `./x` commands. Keep the required check names `workflows`, `secrets`
 and `ci`. The aggregate must fail closed when
-required jobs fail, cancel or skip.
+a job fails, cancels or skips against the plan the `changes` job made.
 Dev's ruleset is `.github/rulesets/dev.json`: change it on GitHub too, then run
 `sh .github/rulesets/check.sh`. Do not add path filters that leave required
 checks pending, or a merge queue without `merge_group` support.
