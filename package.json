@@ -4,7 +4,6 @@
   "type": "module",
   "devDependencies": {
     "@types/node": "26.6.6",
-    "husky": "9.1.7",
     "jose": "6.3.1",
     "typescript": "7.0.2"
   }

@@ -69,7 +69,7 @@ identifiers rather than shortening multiword names into ambiguous abbreviations.
 image). Git, a C compiler, and Linux/POSIX filesystem support are required
 for the current capture/race tests. Install the Bun version in `.bun-version` and run
 `./x setup` before checking. It runs `bun install --frozen-lockfile --ignore-scripts` and
-installs the pre-commit and pre-push hooks with Husky. Only the GitHub App endpoints in
+points Git at the pre-commit and pre-push hooks in `.githooks`. Only the GitHub App endpoints in
 `src/services` need Bun; `./x go` runs every other check without it.
 `./x help` lists commands.
 

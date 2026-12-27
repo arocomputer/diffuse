@@ -12,8 +12,8 @@ provider credentials, `.env`, a database or model calls.
 
 Install Bun **1.4.5** as pinned in `.bun-version`. In a trusted development
 checkout, run `./x setup`. It downloads Go modules and runs
-`bun install --frozen-lockfile --ignore-scripts`. Setup runs the locked copy of
-Husky to set this checkout's `core.hooksPath` to `.husky/_`. The pre-commit hook
+`bun install --frozen-lockfile --ignore-scripts`. Setup sets this checkout's
+`core.hooksPath` to `.githooks`. The pre-commit hook
 checks staged files for conflict markers and Go formatting. It scans staged
 changes for secrets if Gitleaks is installed and warns if it is missing.
 The pre-push hook runs `go vet ./...`.
