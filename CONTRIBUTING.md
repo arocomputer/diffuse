@@ -1,4 +1,4 @@
-# Contributing to Diffuse v2
+# Contributing to Diffuse
 
 V2 is under active development. See the [README](README.md) for current features
 and limitations. See [development](docs/contributing/development.md) for build, test
@@ -63,7 +63,7 @@ go build .
 ./x audit       # additional installed tools; uses advisory network access
 ```
 
-`./x fmt` formats Go files. `./x fmt --check` is read-only. `./x check` leaves
+`./x format` formats Go files. `./x format --check` is read-only. `./x check` leaves
 source unchanged and includes `./x docs`, which checks documentation file links
 and toolchain pins. See [development](docs/contributing/development.md) for
 what the checks cover and what they miss.

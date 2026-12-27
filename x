@@ -16,10 +16,10 @@ Usage: ./x <command>
   services         check types and run the GitHub App endpoint tests with Bun
   test [args]      race-enabled go test (default ./... including release tools)
   manifest         build the SBOM and checksums for VERSION in dist
-  package-check    verify release archives and test the SBOM generator offline
+  package          verify release archives and test the SBOM generator offline
   browser          test review, Chromium recording and replay with local fixtures
   smoke            exercise the built CLI on a disposable repository
-  fmt [--check]    format Go sources or check them without writing
+  format [--check] format Go sources or check them without writing
   docs             check Markdown links, toolchain pins, licenses and source layout
   lint             check formatting, modules, vet, unused Go, workflows and shell
   unused           check unused Go symbols, assignments and unreachable functions
@@ -62,10 +62,10 @@ if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
     help|-h|--help) usage; exit 0 ;;
     test) ;;
-    fmt)
+    format)
         if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --check ]; }; then usage >&2; exit 2; fi
         ;;
-    browser|setup|check|go|services|lint|unused|shell|docs|smoke|audit|security|workflows|providers|manifest|package-check)
+    browser|setup|check|go|services|lint|unused|shell|docs|smoke|audit|security|workflows|providers|manifest|package)
         [ "$#" -eq 0 ] || { usage >&2; exit 2; }
         ;;
     *) usage >&2; exit 2 ;;
@@ -99,7 +99,7 @@ case "$command" in
         ./x services
         ;;
     go)
-        ./x fmt --check
+        ./x format --check
         ./x docs
         go mod tidy -diff
         go mod verify
@@ -117,7 +117,7 @@ case "$command" in
         fi
         ;;
     lint)
-        ./x fmt --check
+        ./x format --check
         go mod tidy -diff
         go vet ./...
         ./x unused
@@ -128,13 +128,13 @@ case "$command" in
         case "${1:-}" in "" | -*) set -- ./... "$@" ;; esac
         go test -race -count=1 "$@"
         ;;
-    fmt)
+    format)
         set -- "$@" main.go src scripts
         if [ "$1" = --check ]; then
             shift
             files=$(gofmt -l "$@")
             if [ -n "$files" ]; then
-                printf 'Run ./x fmt to format:\n%s\n' "$files" >&2
+                printf 'Run ./x format to format:\n%s\n' "$files" >&2
                 exit 1
             fi
         else
@@ -142,7 +142,7 @@ case "$command" in
         fi
         ;;
     manifest) sh scripts/release/manifest.sh ;;
-    package-check) go test -count=1 ./scripts/release/... ;;
+    package) go test -count=1 ./scripts/release/... ;;
     smoke|browser)
         binary=$(mktemp -d "${TMPDIR:-/tmp}/diffuse-smoke-bin.XXXXXX")
         trap 'rm -rf "$binary"' 0

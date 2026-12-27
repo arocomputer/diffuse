@@ -46,8 +46,8 @@ Base work on `dev` (the default branch; `v1` is a preserved snapshot) and see
 | `./x docs` | Markdown local-file links, Go version pins and dependency licenses; no URL fetching |
 | `./x lint` | Check formatting, tidy diff, vet, unused Go code, workflows and shell scripts |
 | `./x unused` | Check unused Go declarations, discarded assignments and unreachable functions in the CLI, application and scripts |
-| `./x fmt [--check]` | Write Go formatting or check it without writing |
-| `./x package-check` | Build and verify a native release archive and test the SBOM generator offline |
+| `./x format [--check]` | Write Go formatting or check it without writing |
+| `./x package` | Build and verify a native release archive and test the SBOM generator offline |
 | `./x smoke` | Build the program and test it against a disposable local repository; no model |
 | `./x providers` | Regenerate the provider table from models.dev (network; run when releasing) and print newer models to consider |
 | `./x browser` | Exercise recorded UI review against a disposable cart site with real Chromium and a scripted model. Requires [browser setup](../browser.md). |
@@ -263,7 +263,7 @@ and `go vet ./...` cover them. The packager stages each archive in a fresh
 temporary directory to keep files from previous builds out of the release.
 From the root, `VERSION=v0.1.0 GOOS=linux GOARCH=amd64
 scripts/release/package.sh [DIR]` builds one archive in `DIR` (default `dist`)
-without publishing. `./x package-check` builds in a temporary directory by default.
+without publishing. `./x package` builds in a temporary directory by default.
 To verify an existing archive, set `VERSION`, `DIFFUSE_PACKAGE_DIR` and
 `DIFFUSE_PACKAGE_PLATFORM` (for example `linux_amd64`) when running that check.
 The release workflow verifies the exact archive before uploading it. Local checks

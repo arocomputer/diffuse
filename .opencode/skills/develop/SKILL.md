@@ -25,10 +25,10 @@ Read `AGENTS.md`, `src/README.md` and the relevant guide under `docs/contributin
 ./x go
 ./x services
 ./x test ./src/cli/manage -run Setup
-./x fmt
+./x format
 ./x docs
 ./x smoke
-./x package-check
+./x package
 ./x audit
 ```
 
