@@ -9,7 +9,7 @@ usage() {
 Usage: ./x <command>
 
   setup            fetch Go modules, install locked Bun dependencies and the
-                   pre-commit and pre-push hooks (Husky)
+                   pre-commit and pre-push hooks
   check            run everything below that gates a change: go, then services
   go               check format, docs, modules, vet, race tests, native packaging
                    and the built CLI; needs no Bun
@@ -51,6 +51,12 @@ need_bun() {
     fi
 }
 
+# Hooks are installed per clone, so say when a check runs without them.
+hooks_hint() {
+    [ -n "${CI-}" ] || [ "$(git config core.hooksPath 2> /dev/null)" = .githooks ] ||
+        echo "x: this clone's Git hooks aren't installed; run ./x setup." >&2
+}
+
 command=${1:-check}
 if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
@@ -66,7 +72,7 @@ case "$command" in
 esac
 
 case "$command" in
-    shell) exec shellcheck x scripts/*/*.sh .husky/pre-commit .husky/pre-push ;;
+    shell) exec shellcheck x scripts/*/*.sh .githooks/pre-commit .githooks/pre-push ;;
     workflows)
         actionlint -shellcheck=shellcheck
         exec ./x shell ;;
@@ -85,9 +91,10 @@ case "$command" in
     setup)
         go mod download
         bun install --frozen-lockfile --ignore-scripts
-        bun --no-install --no-env-file ./node_modules/husky/bin.js
+        git config core.hooksPath .githooks
         ;;
     check)
+        hooks_hint
         ./x go
         ./x services
         ;;
