@@ -21,9 +21,65 @@ env:
     ~/go/pkg/mod
 
 jobs:
+  # Which jobs this change calls for, so the others are skipped. Go code runs
+  # unit and lint, the GitHub App endpoints run services, and a change to
+  # neither runs docs alone. A path this doesn't know, or a run by hand, runs
+  # both: add a new folder here only once it's clear which checks read it.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      services: ${{ steps.plan.outputs.services }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request is checked as its merge into dev, whose first parent is dev.
+          # --no-renames lists both sides of a move, so a file moved out of src still counts.
+          case "$EVENT" in
+            pull_request) git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/paths" ;;
+            push) git diff --name-only --no-renames "$BEFORE" HEAD > "$RUNNER_TEMP/paths" || echo . > "$RUNNER_TEMP/paths" ;;
+            *) echo . > "$RUNNER_TEMP/paths" ;;
+          esac
+          go=false services=false
+          while IFS= read -r path; do
+            case "$path" in
+              src/services/* | package.json | bun.lock | tsconfig.json | .bun-version) services=true ;;
+              main.go | go.mod | go.sum | .go-version | src/* | scripts/* | .githooks/*) go=true ;;
+              .github/workflows/ci.yml | .github/actions/*) go=true services=true ;;
+              # Prose and settings: ./x docs checks their links, and guard lints the other workflows.
+              docs/* | .github/* | .opencode/* | .editorconfig) ;;
+              README.md | AGENTS.md | CLAUDE.md | CHANGELOG.md | CONTRIBUTING.md | SECURITY.md | TRADEMARKS.md) ;;
+              *) go=true services=true ;;
+            esac
+          done < "$RUNNER_TEMP/paths"
+          printf 'go=%s\nservices=%s\n' "$go" "$services" | tee -a "$GITHUB_OUTPUT"
+
+  # The link, pin, license and layout checks on their own, for a change that
+  # skips unit, whose ./x go would otherwise run them.
+  docs:
+    needs: changes
+    if: needs.changes.outputs.go != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+      - run: ./x docs
   # ./x go on each platform Diffuse ships for.
   unit:
     name: unit (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +111,8 @@ jobs:
 
   # The GitHub App endpoints, the only part of Diffuse that uses Bun.
   services:
+    needs: changes
+    if: needs.changes.outputs.services == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -69,6 +127,8 @@ jobs:
       - run: ./x services
 
   lint:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -111,11 +171,12 @@ jobs:
           path: ${{ env.GO_CACHE }}
           key: ${{ steps.go.outputs.key }}
 
-  # The one check dev's ruleset requires: it passes only when every job above did.
+  # The one check dev's ruleset requires. It passes only when audit and every
+  # job the change calls for passed, and the rest were skipped by plan.
   gate:
     name: ci
     if: always()
-    needs: [unit, services, lint, audit]
+    needs: [changes, docs, unit, services, lint, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -123,4 +184,15 @@ jobs:
       - name: Require every job
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+        run: |
+          jq -e '
+            (.changes.outputs // {}) as $plan
+            | def called(part):
+                if $plan[part] == "true" then true elif $plan[part] == "false" then false
+                else error("the plan says nothing about " + part) end;
+            def want(run): if run then "success" else "skipped" end;
+            .changes.result == "success" and .audit.result == "success"
+            and .unit.result == want(called("go")) and .lint.result == want(called("go"))
+            and .docs.result == want(called("go") | not)
+            and .services.result == want(called("services"))
+          ' <<< "$NEEDS"
