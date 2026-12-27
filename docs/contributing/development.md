@@ -123,7 +123,11 @@ the base is missing.
 
 ## CI
 
-The required `ci` check collects the results of four jobs. The `unit` matrix
+The required `ci` check collects the results of the jobs a change calls for, which
+the `changes` job picks from the paths it touches. Go code runs `unit` and `lint`,
+the endpoints under `src/services` run `services`, and a change to neither runs
+`docs`, which is `./x docs` alone. `audit` always runs, and a path `changes`
+doesn't know runs everything. The `unit` matrix
 runs `./x go` on Linux amd64 (`linux`), Linux arm64
 (`linux-arm`) and macOS arm64 (`macos`), then checks that the checkout stayed
 clean. The `services` job runs `./x services`. The `lint` job runs `./x shell` and `./x unused`. The `audit` job reuses
@@ -134,9 +138,10 @@ The [guard](../../.github/workflows/guard.yml) workflow runs Aro's pinned action
 and zizmor checks (`workflows`) and the secret scanner over all refs, using the
 default rules and reviewed fingerprints in `.github/secrets.allow` (`secrets`).
 
-Any failure, cancellation or skipped job fails the gate. GitHub requires three
+Any failure or cancellation fails the gate, and so does a job that skips when the
+change called for it. GitHub requires three
 exact check names for merges to `dev`: `workflows` and `secrets` from guard, and
-`ci`. Do not add path filters or a merge
+`ci`. Do not add workflow-level path filters or a merge
 queue that would leave it pending. External actions are pinned by full commit SHA,
 workflows are read-only by default and do not persist credentials, and no test uses a
 provider secret.
