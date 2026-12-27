@@ -1,10 +1,13 @@
 #!/bin/sh
+# Before each commit: stop a commit that adds a secret, as CI's secret
+# scan would after the push, so it never leaves this machine.
 if command -v gitleaks > /dev/null; then
   gitleaks git --pre-commit --staged --redact --verbose --no-banner --log-level warn --ignore-gitleaks-allow --exit-code 1
 else
   echo "pre-commit: Gitleaks isn't installed, so staged changes weren't scanned for secrets." >&2
 fi
 
+# Stop leftover merge conflict markers in staged files.
 markers=$(git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 -r git --literal-pathspecs grep --cached -nE '^(<{7}|>{7})( |$)' -- || true)
 if [ -n "$markers" ]; then
   printf '%s\npre-commit: resolve these merge conflict markers.\n' "$markers" >&2

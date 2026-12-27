@@ -51,6 +51,12 @@ need_bun() {
     fi
 }
 
+# Hooks are installed per clone, so say when a check runs without them.
+hooks_hint() {
+    [ -n "${CI-}" ] || [ "$(git config core.hooksPath 2> /dev/null)" = .githooks ] ||
+        echo "x: this clone's Git hooks aren't installed; run ./x setup." >&2
+}
+
 command=${1:-check}
 if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
@@ -88,6 +94,7 @@ case "$command" in
         git config core.hooksPath .githooks
         ;;
     check)
+        hooks_hint
         ./x go
         ./x services
         ;;
