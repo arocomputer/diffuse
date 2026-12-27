@@ -141,7 +141,7 @@ Diffuse's own workflows live in `.opencode/skills/`. OpenCode offers each to the
 | [tests](.opencode/skills/tests/SKILL.md) | Write and fix unit, CLI, service and golden-file tests |
 | [release](.opencode/skills/release/SKILL.md) | Changelog and release rules |
 
-Commands live in `.opencode/commands/`. They are explicit and take `$ARGUMENTS`: `/check`, `/review`, `/learn`, `/writing`, `/unslop` and `/decomment`.
+Commands live in `.opencode/commands/`. They are explicit and take `$ARGUMENTS`: `/check`, `/review`, `/learn`, `/writing`, `/unslop`, `/decomment` and `/optimize`.
 
 The prose commands are adapted from [arocomputer/plugins](https://github.com/arocomputer/plugins) and pstack's unslop by Lauren Tan; see [.opencode/commands/LICENSE](.opencode/commands/LICENSE) for their MIT license and credit.
 
@@ -150,4 +150,12 @@ The prose commands are adapted from [arocomputer/plugins](https://github.com/aro
 What the `/decomment` command needs to know about this repository.
 
 - **What we can't change:** Go, Bun, Git, OS sandboxes, provider protocols and GitHub.
+- **Checks:** `./x check`, `./x smoke` and `./x docs`.
+
+## Optimize
+
+What the `/optimize` command needs to know about this repository.
+
+- **Contracts:** the CLI's commands and output, and what a review publishes to GitHub.
+- **Benchmarks:** none. Count the Git and model calls a review makes, or time `./x smoke`.
 - **Checks:** `./x check`, `./x smoke` and `./x docs`.
