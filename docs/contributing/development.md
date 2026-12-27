@@ -124,10 +124,10 @@ the base is missing.
 ## CI
 
 The required `ci` check collects the results of the jobs a change calls for, which
-the `changes` job picks from the paths it touches. Go code runs `unit` and `lint`,
+the `plan` job picks from the paths it touches. Go code runs `unit` and `lint`,
 the endpoints under `src/services` run `services`, and a change to neither runs
-`docs`, which is `./x docs` alone. `audit` always runs, and a path `changes`
-doesn't know runs everything. The `unit` matrix
+`docs`, which is `./x docs` alone. `audit` always runs, and a path no rule
+matches runs everything. The `unit` matrix
 runs `./x go` on Linux amd64 (`linux`), Linux arm64
 (`linux-arm`) and macOS arm64 (`macos`), then checks that the checkout stayed
 clean. The `services` job runs `./x services`. The `lint` job runs `./x shell` and `./x unused`. The `audit` job reuses
