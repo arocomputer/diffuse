@@ -42,9 +42,10 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           # A pull request is checked as its merge into dev, whose first parent is dev.
+          # --no-renames lists both sides of a move, so a file moved out of src still counts.
           case "$EVENT" in
-            pull_request) git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/paths" ;;
-            push) git diff --name-only "$BEFORE" HEAD > "$RUNNER_TEMP/paths" || echo . > "$RUNNER_TEMP/paths" ;;
+            pull_request) git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/paths" ;;
+            push) git diff --name-only --no-renames "$BEFORE" HEAD > "$RUNNER_TEMP/paths" || echo . > "$RUNNER_TEMP/paths" ;;
             *) echo . > "$RUNNER_TEMP/paths" ;;
           esac
           go=false services=false
@@ -186,9 +187,12 @@ jobs:
         run: |
           jq -e '
             (.changes.outputs // {}) as $plan
-            | def want(run): if run then "success" else "skipped" end;
+            | def called(part):
+                if $plan[part] == "true" then true elif $plan[part] == "false" then false
+                else error("the plan says nothing about " + part) end;
+            def want(run): if run then "success" else "skipped" end;
             .changes.result == "success" and .audit.result == "success"
-            and .unit.result == want($plan.go == "true") and .lint.result == want($plan.go == "true")
-            and .docs.result == want($plan.go != "true")
-            and .services.result == want($plan.services == "true")
+            and .unit.result == want(called("go")) and .lint.result == want(called("go"))
+            and .docs.result == want(called("go") | not)
+            and .services.result == want(called("services"))
           ' <<< "$NEEDS"
