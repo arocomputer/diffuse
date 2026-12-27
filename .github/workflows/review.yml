@@ -1,4 +1,4 @@
-name: Diffuse review
+name: review
 
 on:
   workflow_call:

@@ -1,6 +1,6 @@
-# Working on Diffuse v2
+# Working on Diffuse
 
-Diffuse v2 uses Go for a self-hosted, operator-controlled reviewer.
+Diffuse uses Go for a self-hosted, operator-controlled reviewer.
 Implemented: capture and disclosure filtering, one review harness with five core tools, rechecks, optional browser reproduction and verification,
 three streaming model protocols, report validation, provider configuration,
 local review history, automatic reviews on an approved machine and CI publishing.
@@ -76,13 +76,13 @@ points Git at the pre-commit and pre-push hooks in `.githooks`. Only the GitHub 
 ```sh
 ./x check           # ./x go and ./x services
 ./x go              # docs/pins, formatting, module consistency, vet, race tests, smoke
-./x package-check   # native release archive and SBOM tests, without publishing
+./x package         # native release archive and SBOM tests, without publishing
 ./x smoke           # the built program against disposable local Git input
 ./x docs            # local Markdown file links and toolchain pin consistency
 ./x audit           # installed audit tools; advisory lookup uses the network
 ```
 
-`./x fmt` writes Go formatting; `./x fmt --check` does not. Do not reformat
+`./x format` writes Go formatting; `./x format --check` does not. Do not reformat
 unrelated code. Run check (including smoke) after code changes and docs after documentation changes.
 Report missing infrastructure; never claim an unexecuted or skipped check passed.
 See [development](docs/contributing/development.md) for what the checks do and do not prove.
