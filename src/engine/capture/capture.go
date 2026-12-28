@@ -203,7 +203,8 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		return Snapshot{}, err
 	}
 	changeHash := sha256.Sum256(change)
-	request.Identity = report.ChangeIdentity{BaseSHA: base, HeadSHA: head, WorkspaceDigest: workspaceDigest, DiffDigest: hex.EncodeToString(changeHash[:]), ContextDigest: contextDigest(before, files, nil, nil)}
+	// Disclose adds the context digest, which covers only admitted bytes.
+	request.Identity = report.ChangeIdentity{BaseSHA: base, HeadSHA: head, WorkspaceDigest: workspaceDigest, DiffDigest: hex.EncodeToString(changeHash[:])}
 	snapshot.Request = request
 	return snapshot, nil
 }
