@@ -183,11 +183,11 @@ func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 			case "r":
-				if e.recheck {
+				if e.recheck() {
 					m.confirm = true
 				}
 			case "f":
-				if e.feedback {
+				if e.feedback() {
 					m.action = "feedback"
 					return m, tea.Quit
 				}
@@ -451,10 +451,10 @@ func (m *browser) hint(width int) string {
 		if e.URL != "" {
 			keys = append(keys, "o GitHub")
 		}
-		if e.recheck {
+		if e.recheck() {
 			keys = append(keys, "r recheck")
 		}
-		if e.feedback {
+		if e.feedback() {
 			keys = append(keys, "f feedback")
 		}
 	} else {

@@ -26,6 +26,7 @@ rejects any other shape.
 ### Improved
 
 - Reviews and dry runs of changes with many files start sooner.
+- `diffuse history` opens faster in checkouts with many saved reviews.
 
 ## v0.1.1 · 2026-12-20
 

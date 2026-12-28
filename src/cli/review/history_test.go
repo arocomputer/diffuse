@@ -1,6 +1,7 @@
 package review
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -54,7 +55,29 @@ func TestRecheckFollowsTheBranchAndOriginalScope(t *testing.T) {
 	if code, _, err := invoke(t, args...); code != 0 {
 		t.Fatalf("removed exclusion blocked recheck: %s", err)
 	}
+	offered := func() bool {
+		ctx, cancel := context.WithCancel(t.Context())
+		all, err := entries(ctx, "")
+		cancel() // Keys must outlive the time allowed for listing.
+		if err != nil || len(all) != 1 {
+			t.Fatal(all, err)
+		}
+		m := newBrowser(term.With(io.Discard, true, false), all)
+		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		footer := strings.Contains(m.View().Content, "r recheck")
+		m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+		if m.confirm != footer {
+			t.Fatal("the footer and the recheck key disagree")
+		}
+		return m.confirm
+	}
+	if !offered() {
+		t.Fatal("history did not offer a recheck on the reviewed branch")
+	}
 	fixtureGit(t, dir, "switch", "-qc", "unrelated")
+	if offered() {
+		t.Fatal("history offered a recheck on another branch")
+	}
 	if code, _, _ := invoke(t, args...); code != 2 || calls.Load() != 1 {
 		t.Fatalf("reused another branch's review or made a model call: %d, %d calls", code, calls.Load())
 	}
