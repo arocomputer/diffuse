@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -164,14 +165,45 @@ func readBlob(r *bufio.Reader, id string, remaining int) ([]byte, error) {
 	return content, nil
 }
 
-// diff runs in the temporary directory to keep repository-local Git settings out of the patch.
-func (g gitReader) diff() ([]byte, error) {
-	out, err := g.execute(maxFileBytes, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--unified=3", "--", "before", "after")
+// diff returns one patch per name, using a single Git process for them all. It runs in the
+// temporary directory to keep repository-local Git settings out of the patches, and numbers
+// the files so that Git's path order matches names.
+func (g gitReader) diff(before, after map[string]File, names []string) ([][]byte, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	for side, files := range map[string]map[string]File{"before": before, "after": after} {
+		if err := os.Mkdir(filepath.Join(g.directory, side), 0700); err != nil {
+			return nil, err
+		}
+		for i, name := range names {
+			if err := os.WriteFile(filepath.Join(g.directory, side, fmt.Sprintf("%08d", i)), files[name].Content, 0600); err != nil {
+				return nil, err
+			}
+		}
+	}
+	out, err := g.execute(len(names)*maxFileBytes, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--unified=3", "--", "before", "after")
 	var exit *exec.ExitError
 	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
 		return nil, fmt.Errorf("captured diff failed: %w", err)
 	}
-	return out, nil
+	// Every source line in a patch has a prefix, so only a header can start with "diff".
+	patches := make([][]byte, 0, len(names))
+	for len(out) > 0 {
+		end := len(out)
+		if i := bytes.Index(out, []byte("\ndiff --git ")); i >= 0 {
+			end = i + 1
+		}
+		if end > maxFileBytes {
+			return nil, fmt.Errorf("captured diff failed: Git output exceeds capture limit")
+		}
+		patches = append(patches, out[:end])
+		out = out[end:]
+	}
+	if len(patches) != len(names) {
+		return nil, fmt.Errorf("captured diff failed: unexpected Git output")
+	}
+	return patches, nil
 }
 
 // Locate returns the repository root and full HEAD commit without reading source files.

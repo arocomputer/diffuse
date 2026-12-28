@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -147,6 +146,7 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		ordered = append(ordered, name)
 	}
 	sort.Strings(ordered)
+	var diffed []string
 	for _, name := range ordered {
 		a, aExists := before[name]
 		b, bExists := files[name]
@@ -158,25 +158,24 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		if sameContent || a.Mode == symlinkMode || b.Mode == symlinkMode || !textSource(a.Content) || !textSource(b.Content) {
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(temp, "before"), a.Content, 0600); err != nil {
-			return Snapshot{}, err
-		}
-		if err := os.WriteFile(filepath.Join(temp, "after"), b.Content, 0600); err != nil {
-			return Snapshot{}, err
-		}
-		differ := g
-		differ.directory = temp
-		differ.isolated = true
-		patch, err := differ.diff()
-		if err != nil {
-			return Snapshot{}, err
-		}
-		lines, err := changedLines(name, patch)
+		diffed = append(diffed, name)
+	}
+	differ := g
+	differ.directory = temp
+	differ.isolated = true
+	patches, err := differ.diff(before, files, diffed)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	for i, name := range diffed {
+		lines, err := changedLines(name, patches[i])
 		if err != nil {
 			return Snapshot{}, err
 		}
 		request.Lines = append(request.Lines, lines...)
-		snapshot.Diffs[name] = unifiedDiff(name, aExists, bExists, patch)
+		_, inBase := before[name]
+		_, inHead := files[name]
+		snapshot.Diffs[name] = unifiedDiff(name, inBase, inHead, patches[i])
 	}
 	if !options.Committed {
 		indexAfter, err := g.run(maxFileBytes, "ls-files", "--stage", "-v", "-z")

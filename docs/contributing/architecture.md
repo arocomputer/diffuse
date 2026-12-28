@@ -17,7 +17,9 @@ Capture reads Git without modifying your index or object database, in an allowli
 environment with no hooks, filters, filesystem monitors, lazy fetches or external diffs.
 For each committed tree, one `git cat-file --batch` process streams blobs in
 listing order. Capture checks each object ID, type and size before allocating
-the file and rejects incomplete or unexpected output.
+the file and rejects incomplete or unexpected output. A single `git diff`
+process compares every changed text file in a private temporary directory, away
+from the repository's Git settings.
 
 - **Committed work.** By default, Diffuse reads every file from committed objects.
   It ignores the index and worktree, so staged, unstaged and untracked edits stay

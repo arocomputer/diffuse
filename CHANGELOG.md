@@ -23,6 +23,10 @@ rejects any other shape.
 
 ## Unreleased
 
+### Improved
+
+- Reviews and dry runs of changes with many files start sooner.
+
 ## v0.1.1 · 2026-12-20
 
 Shorter follow-up reviews
