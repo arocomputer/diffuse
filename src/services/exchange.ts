@@ -123,20 +123,24 @@ function github(path: string, token: string, method = "GET", body?: object) {
   })
 }
 
+// The three checks are independent, so they run together. Any failure denies the grant.
 async function administrator(repo: string, id: number, token: string, admin: Admin) {
   const path = "/repos/" + repo
-  const identity = await github(path, token)
-  if (!identity.ok) return false
-  const current = await identity.json()
-  if (current.id !== id || current.full_name !== repo) return false
-  const role = await github(path + "/collaborators/" + admin.login + "/permission", token)
-  if (!role.ok) return false
-  const account = await role.json()
-  if (account.permission !== "admin" || String(account.user?.id) !== admin.user) return false
-  const keys = await github("/users/" + admin.login + "/ssh_signing_keys?per_page=100", token)
-  if (!keys.ok) return false
-  const entries = await keys.json()
-  return Array.isArray(entries) && entries.some((entry) => entry.key === admin.key)
+  const responses = await Promise.all([
+    github(path, token),
+    github(path + "/collaborators/" + admin.login + "/permission", token),
+    github("/users/" + admin.login + "/ssh_signing_keys?per_page=100", token),
+  ])
+  if (!responses.every((response) => response.ok)) return false
+  const [current, account, keys] = await Promise.all(responses.map((response) => response.json()))
+  return (
+    current.id === id &&
+    current.full_name === repo &&
+    account.permission === "admin" &&
+    String(account.user?.id) === admin.user &&
+    Array.isArray(keys) &&
+    keys.some((entry) => entry.key === admin.key)
+  )
 }
 
 function scoped(

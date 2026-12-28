@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -36,8 +37,13 @@ type entry struct {
 	Updated                      time.Time `json:"updated_at"`
 	store                        sessions.Store
 	thread, search, remote, head string
-	recheck, feedback            bool
+	findings                     bool
+	eligible                     func() bool // Nil unless the report could be rechecked from its branch.
 }
+
+// recheck asks Git on first use because most listed reports are never opened.
+func (e entry) recheck() bool  { return e.eligible != nil && e.eligible() }
+func (e entry) feedback() bool { return e.findings && e.recheck() }
 
 func pullParts(path string) (string, string) {
 	i := strings.LastIndex(path, "/pull/")
@@ -89,22 +95,31 @@ func savedEntry(s sessions.Store, r sessions.Record) entry {
 }
 
 func entries(ctx context.Context, repo string) ([]entry, error) {
-	root, head, _ := capture.Locate(ctx, ".")
-	var local *sessions.Store
-	var branch string
-	if root != "" {
-		local, _ = sessions.Open(root)
-		branch = capture.Branch(ctx, root, head)
+	// The browser can stay open longer than ctx allows for listing.
+	browsing := context.WithoutCancel(ctx)
+	type checkout struct {
+		store              *sessions.Store
+		root, head, branch string
 	}
+	current := sync.OnceValue(func() (c checkout) {
+		if c.root, c.head, _ = capture.Locate(browsing, "."); c.root != "" {
+			c.store, _ = sessions.Open(c.root)
+			c.branch = capture.Branch(browsing, c.root, c.head)
+		}
+		return c
+	})
 	var all []entry
 	err := sessions.Metadata(func(s sessions.Store, r sessions.Record) {
 		if repo != "" && !strings.HasPrefix(strings.ToLower(r.PullRequestURL), "https://github.com/"+strings.ToLower(repo)+"/pull/") {
 			return
 		}
 		e := savedEntry(s, r)
-		if local != nil && *local == s && localResult(r) && canRecheck(r.Result.Report) && onBranch(ctx, root, head, branch, r) {
-			e.recheck = true
-			e.feedback = len(r.Result.Report.Findings) > 0
+		if localResult(r) && canRecheck(r.Result.Report) {
+			e.findings = len(r.Result.Report.Findings) > 0
+			e.eligible = sync.OnceValue(func() bool {
+				c := current()
+				return c.store != nil && *c.store == s && onBranch(browsing, c.root, c.head, c.branch, r)
+			})
 		}
 		all = append(all, e)
 	})

@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -109,17 +108,26 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	total := 0
 	var files map[string]File
 	var listing []byte
+	var committed []treeEntry
 	if options.Committed {
-		files, err = g.tree(head, &total)
+		committed, err = g.list(head)
 	} else {
 		files, listing, err = g.working(options.IncludeUntracked, &total)
 	}
 	if err != nil {
 		return Snapshot{}, err
 	}
-	before, err := g.tree(base, &total)
+	baseline, err := g.list(base)
 	if err != nil {
 		return Snapshot{}, err
+	}
+	trees, err := g.read(&total, committed, baseline)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	before := trees[1]
+	if options.Committed {
+		files = trees[0]
 	}
 	request := report.Request{ChangedFiles: []string{}, Lines: []report.ChangedLine{}}
 	snapshot := Snapshot{Files: files, BaseFiles: before, Diffs: map[string]string{}}
@@ -147,6 +155,7 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		ordered = append(ordered, name)
 	}
 	sort.Strings(ordered)
+	var diffed []string
 	for _, name := range ordered {
 		a, aExists := before[name]
 		b, bExists := files[name]
@@ -158,25 +167,24 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		if sameContent || a.Mode == symlinkMode || b.Mode == symlinkMode || !textSource(a.Content) || !textSource(b.Content) {
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(temp, "before"), a.Content, 0600); err != nil {
-			return Snapshot{}, err
-		}
-		if err := os.WriteFile(filepath.Join(temp, "after"), b.Content, 0600); err != nil {
-			return Snapshot{}, err
-		}
-		differ := g
-		differ.directory = temp
-		differ.isolated = true
-		patch, err := differ.diff()
-		if err != nil {
-			return Snapshot{}, err
-		}
-		lines, err := changedLines(name, patch)
+		diffed = append(diffed, name)
+	}
+	differ := g
+	differ.directory = temp
+	differ.isolated = true
+	patches, err := differ.diff(before, files, diffed)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	for i, name := range diffed {
+		lines, err := changedLines(name, patches[i])
 		if err != nil {
 			return Snapshot{}, err
 		}
 		request.Lines = append(request.Lines, lines...)
-		snapshot.Diffs[name] = unifiedDiff(name, aExists, bExists, patch)
+		_, inBase := before[name]
+		_, inHead := files[name]
+		snapshot.Diffs[name] = unifiedDiff(name, inBase, inHead, patches[i])
 	}
 	if !options.Committed {
 		indexAfter, err := g.run(maxFileBytes, "ls-files", "--stage", "-v", "-z")
@@ -204,7 +212,8 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 		return Snapshot{}, err
 	}
 	changeHash := sha256.Sum256(change)
-	request.Identity = report.ChangeIdentity{BaseSHA: base, HeadSHA: head, WorkspaceDigest: workspaceDigest, DiffDigest: hex.EncodeToString(changeHash[:]), ContextDigest: contextDigest(before, files, nil, nil)}
+	// Disclose adds the context digest, which covers only admitted bytes.
+	request.Identity = report.ChangeIdentity{BaseSHA: base, HeadSHA: head, WorkspaceDigest: workspaceDigest, DiffDigest: hex.EncodeToString(changeHash[:])}
 	snapshot.Request = request
 	return snapshot, nil
 }

@@ -434,3 +434,28 @@ func TestExcludedGuidanceNeverReachesTheRequest(t *testing.T) {
 		t.Fatalf("guidance = %q (%q)", admitted.Request.Guidance, admitted.GuidanceIgnored)
 	}
 }
+
+func TestPatchesStayWithTheirFiles(t *testing.T) {
+	dir := fixture(t)
+	text := "diff --git a/x b/x\n@@ -1 +1 @@\n"
+	names := []string{"B.txt", "a/z.txt", "a.txt", "code.txt"}
+	if err := os.Mkdir(filepath.Join(dir, "a"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		write(t, dir, name, text+name+"\n")
+	}
+	got, err := Capture(t.Context(), dir, Options{IncludeUntracked: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if !strings.HasPrefix(got.Diffs[name], "--- ") || strings.Count(got.Diffs[name], "\n+") != 4 || !strings.HasSuffix(got.Diffs[name], "\n+"+name+"\n") {
+			t.Fatalf("wrong patch for %s:\n%s", name, got.Diffs[name])
+		}
+	}
+	last := got.Request.Lines[len(got.Request.Lines)-1]
+	if last.Path != "code.txt" || last.Text != "code.txt" || last.Line != 3 {
+		t.Fatalf("wrong changed line: %+v", last)
+	}
+}
