@@ -108,17 +108,26 @@ func Capture(ctx context.Context, directory string, options Options) (Snapshot, 
 	total := 0
 	var files map[string]File
 	var listing []byte
+	var committed []treeEntry
 	if options.Committed {
-		files, err = g.tree(head, &total)
+		committed, err = g.list(head)
 	} else {
 		files, listing, err = g.working(options.IncludeUntracked, &total)
 	}
 	if err != nil {
 		return Snapshot{}, err
 	}
-	before, err := g.tree(base, &total)
+	baseline, err := g.list(base)
 	if err != nil {
 		return Snapshot{}, err
+	}
+	trees, err := g.read(&total, committed, baseline)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	before := trees[1]
+	if options.Committed {
+		files = trees[0]
 	}
 	request := report.Request{ChangedFiles: []string{}, Lines: []report.ChangedLine{}}
 	snapshot := Snapshot{Files: files, BaseFiles: before, Diffs: map[string]string{}}

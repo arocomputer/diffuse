@@ -76,15 +76,14 @@ func (g gitReader) revision(ref string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// tree reads committed objects directly, avoiding smudge filters and checkout hooks.
-func (g gitReader) tree(revision string, total *int, paths ...string) (map[string]File, error) {
+type treeEntry struct{ path, mode, id string }
+
+func (g gitReader) list(revision string, paths ...string) ([]treeEntry, error) {
 	listing, err := g.run(maxFileBytes, append([]string{"ls-tree", "-r", "-z", revision, "--"}, paths...)...)
 	if err != nil {
 		return nil, err
 	}
-	type blob struct{ path, mode, id string }
-	var blobs []blob
-	var ids strings.Builder
+	var entries []treeEntry
 	for entry := range bytes.SplitSeq(listing, []byte{0}) {
 		if len(entry) == 0 {
 			continue
@@ -94,20 +93,37 @@ func (g gitReader) tree(revision string, total *int, paths ...string) (map[strin
 		if !ok || len(fields) != 3 || fields[1] != "blob" || !supportedMode(fields[0]) || !safePath(name) {
 			return nil, fmt.Errorf("unsupported committed tree entry")
 		}
-		if len(blobs) >= maxFiles {
+		if len(entries) >= maxFiles {
 			return nil, fmt.Errorf("committed tree exceeds %d files", maxFiles)
 		}
-		blobs = append(blobs, blob{name, fields[0], fields[2]})
-		ids.WriteString(fields[2])
-		ids.WriteByte('\n')
+		entries = append(entries, treeEntry{name, fields[0], fields[2]})
 	}
-	files := make(map[string]File, len(blobs))
+	return entries, nil
+}
+
+// read loads committed objects directly, avoiding smudge filters and checkout hooks. Each
+// distinct blob is read once and shared, but every file counts toward the total.
+func (g gitReader) read(total *int, trees ...[]treeEntry) ([]map[string]File, error) {
+	blobs := map[string][]byte{}
+	var ids strings.Builder
+	for _, entries := range trees {
+		for _, e := range entries {
+			if _, ok := blobs[e.id]; !ok {
+				blobs[e.id] = nil
+				ids.WriteString(e.id + "\n")
+			}
+		}
+	}
+	out := make([]map[string]File, len(trees))
+	for i := range out {
+		out[i] = make(map[string]File, len(trees[i]))
+	}
 	if len(blobs) == 0 {
-		return files, nil
+		return out, nil
 	}
 	cmd := g.command("cat-file", "--batch")
 	cmd.Stdin = strings.NewReader(ids.String())
-	out, err := cmd.StdoutPipe()
+	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
 	}
@@ -120,17 +136,25 @@ func (g gitReader) tree(revision string, total *int, paths ...string) (map[strin
 			cmd.Wait()
 		}
 	}()
-	r := bufio.NewReader(out)
-	for _, b := range blobs {
-		content, err := readBlob(r, b.id, maxTotalBytes-*total)
-		if err != nil {
-			if g.ctx.Err() != nil {
-				return nil, g.ctx.Err()
+	r := bufio.NewReader(pipe)
+	for i, entries := range trees {
+		for _, e := range entries {
+			if blobs[e.id] == nil {
+				content, err := readBlob(r, e.id, maxTotalBytes-*total)
+				if err != nil {
+					if g.ctx.Err() != nil {
+						return nil, g.ctx.Err()
+					}
+					return nil, err
+				}
+				blobs[e.id] = content
 			}
-			return nil, err
+			content := blobs[e.id]
+			if *total += len(content); *total > maxTotalBytes {
+				return nil, fmt.Errorf("captured source exceeds 64 MiB")
+			}
+			out[i][e.path] = File{Mode: e.mode, Content: content}
 		}
-		*total += len(content)
-		files[b.path] = File{Mode: b.mode, Content: content}
 	}
 	if _, err := r.ReadByte(); err != io.EOF {
 		return nil, fmt.Errorf("unexpected git cat-file output")
@@ -138,7 +162,7 @@ func (g gitReader) tree(revision string, total *int, paths ...string) (map[strin
 	if err := cmd.Wait(); err != nil {
 		return nil, fmt.Errorf("git cat-file failed: %w", err)
 	}
-	return files, nil
+	return out, nil
 }
 
 // Git frames each batch result with an object header and a mandatory LF after the raw bytes.

@@ -88,10 +88,15 @@ func linkedTree(ctx context.Context, dir string, total *int, paths ...string) (S
 	}
 	defer os.RemoveAll(temp)
 	g := gitReader{ctx: ctx, executable: git, directory: root, home: temp}
-	files, err := g.tree(head, total, paths...)
+	entries, err := g.list(head, paths...)
 	if err != nil {
 		return Snapshot{}, err
 	}
+	trees, err := g.read(total, entries)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	files := trees[0]
 	tree, _, err := Disclose(Snapshot{Files: files, BaseFiles: files}, Policy{})
 	tree.Request.Identity.HeadSHA = head
 	return tree, err
